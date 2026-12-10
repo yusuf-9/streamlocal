@@ -1,11 +1,12 @@
 {
-  "name": "segment-server",
+  "name": "streamlocal",
   "version": "1.0.0",
-  "private": true,
+  "description": "",
+  "main": "index.js",
   "scripts": {
-    "start": "node server.js"
+    "test": "echo \"Error: no test specified\" && exit 1"
   },
-  "dependencies": {
-    "express": "^4.21.0"
-  }
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
 }

@@ -1,0 +1,24 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "cloudflare-starter",
+	"main": "./worker/index.ts",
+	"compatibility_date": "2026-12-07",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"upload_source_maps": true,
+	"vars": {
+		"R2_BUCKET_NAME": "streamlocal-test"
+	},
+	"assets": {
+		"not_found_handling": "single-page-application",
+		"binding": "ASSETS"
+	},
+	"r2_buckets": [
+		{
+			"bucket_name": "streamlocal-test",
+			"binding": "FILES",
+			"remote": true
+		}
+	]
+}
