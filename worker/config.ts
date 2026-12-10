@@ -1,75 +1,107 @@
 import { z } from "zod";
 import type { Env } from "./types";
 
-const ConfigSchema = z.object({
-  APP_ENV: z.enum(["development", "production"]).default("development"),
-  MAX_PARTICIPANTS: z.coerce.number().int().min(2).max(12).default(12),
-  MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(2_147_483_648),
-  ROOM_TTL_SECONDS: z.coerce.number().int().positive().default(86_400),
+const ApplicationConfigSchema = z.object({
+  environment: z.enum(["development", "production"]).default("development"),
+  maxParticipants: z.coerce.number().int().min(2).max(12).default(12),
+  maxUploadBytes: z.coerce.number().int().positive().default(2_147_483_648),
+  roomTtlSeconds: z.coerce.number().int().positive().default(86_400),
 });
 
-export function readConfig(env: Env) {
-  const parsed = ConfigSchema.safeParse(env);
-  if (!parsed.success) throw new Error("Worker configuration is invalid.");
-  return parsed.data;
+const RequiredSecret = z.string().trim().min(1);
+
+export interface ApplicationConfig {
+  environment: "development" | "production";
+  maxParticipants: number;
+  maxUploadBytes: number;
+  roomTtlSeconds: number;
 }
 
-const nonEmpty = z.string().trim().min(1);
-
-function requireValues<T extends z.ZodType>(
-  schema: T,
-  value: unknown,
-  message: string,
-): z.infer<T> {
-  const result = schema.safeParse(value);
-  if (!result.success) throw new Error(message);
-  return result.data;
+export interface RealtimeSfuConfig {
+  appId: string;
+  appSecret: string;
 }
 
-export function readRealtimeSfuConfig(env: Env) {
-  return requireValues(
-    z.object({ appId: nonEmpty, appSecret: nonEmpty }),
-    {
-      appId: env.REALTIME_SFU_APP_ID,
-      appSecret: env.REALTIME_SFU_APP_SECRET,
-    },
-    "Realtime SFU configuration is incomplete.",
-  );
+export interface TurnConfig {
+  keyId: string;
+  keySecret: string;
 }
 
-export function readTurnConfig(env: Env) {
-  return requireValues(
-    z.object({ keyId: nonEmpty, keySecret: nonEmpty }),
-    {
-      keyId: env.REALTIME_TURN_KEY_ID,
-      keySecret: env.REALTIME_TURN_KEY_SECRET,
-    },
-    "Realtime TURN configuration is incomplete.",
-  );
+export interface TurnstileConfig {
+  secretKey: string;
 }
 
-export function readR2SignerConfig(env: Env) {
-  return requireValues(
-    z.object({
-      accountId: nonEmpty,
-      bucketName: nonEmpty,
-      accessKeyId: nonEmpty,
-      secretAccessKey: nonEmpty,
-    }),
-    {
-      accountId: env.R2_ACCOUNT_ID,
-      bucketName: env.R2_BUCKET_NAME,
-      accessKeyId: env.R2_ACCESS_KEY_ID,
-      secretAccessKey: env.R2_SECRET_ACCESS_KEY,
-    },
-    "R2 signing configuration is incomplete.",
-  );
+export interface R2SignerConfig {
+  accountId: string;
+  bucketName: string;
+  accessKeyId: string;
+  secretAccessKey: string;
 }
 
-export function readTurnstileConfig(env: Env) {
-  return requireValues(
-    z.object({ secretKey: nonEmpty }),
-    { secretKey: env.TURNSTILE_SECRET_KEY },
-    "Turnstile configuration is incomplete.",
-  );
+/** Validates Worker bindings once, then exposes grouped app and service configuration. */
+export default class Config {
+  public readonly app: ApplicationConfig;
+
+  constructor(private readonly env: Env) {
+    this.app = this.validateApplicationConfig();
+  }
+
+  public getRealtimeSfuConfig(): RealtimeSfuConfig {
+    return this.validateServiceConfig(
+      z.object({ appId: RequiredSecret, appSecret: RequiredSecret }),
+      { appId: this.env.REALTIME_SFU_APP_ID, appSecret: this.env.REALTIME_SFU_APP_SECRET },
+      "Realtime SFU configuration is incomplete.",
+    );
+  }
+
+  public getTurnConfig(): TurnConfig {
+    return this.validateServiceConfig(
+      z.object({ keyId: RequiredSecret, keySecret: RequiredSecret }),
+      { keyId: this.env.REALTIME_TURN_KEY_ID, keySecret: this.env.REALTIME_TURN_KEY_SECRET },
+      "Realtime TURN configuration is incomplete.",
+    );
+  }
+
+  public getTurnstileConfig(): TurnstileConfig {
+    return this.validateServiceConfig(
+      z.object({ secretKey: RequiredSecret }),
+      { secretKey: this.env.TURNSTILE_SECRET_KEY },
+      "Turnstile configuration is incomplete.",
+    );
+  }
+
+  public getR2SignerConfig(): R2SignerConfig {
+    return this.validateServiceConfig(
+      z.object({
+        accountId: RequiredSecret,
+        bucketName: RequiredSecret,
+        accessKeyId: RequiredSecret,
+        secretAccessKey: RequiredSecret,
+      }),
+      {
+        accountId: this.env.R2_ACCOUNT_ID,
+        bucketName: this.env.R2_BUCKET_NAME,
+        accessKeyId: this.env.R2_ACCESS_KEY_ID,
+        secretAccessKey: this.env.R2_SECRET_ACCESS_KEY,
+      },
+      "R2 signing configuration is incomplete.",
+    );
+  }
+
+  private validateApplicationConfig(): ApplicationConfig {
+    const result = ApplicationConfigSchema.safeParse({
+      environment: this.env.APP_ENV,
+      maxParticipants: this.env.MAX_PARTICIPANTS,
+      maxUploadBytes: this.env.MAX_UPLOAD_BYTES,
+      roomTtlSeconds: this.env.ROOM_TTL_SECONDS,
+    });
+    if (!result.success) throw new Error("Worker application configuration is invalid.");
+    return result.data;
+  }
+
+  private validateServiceConfig<T extends z.ZodType>(schema: T, input: unknown, message: string): z.infer<T> {
+    const result = schema.safeParse(input);
+    if (!result.success) throw new Error(message);
+    return result.data;
+  }
 }

@@ -1,5 +1,4 @@
-import type { Env } from "../types";
-import { readRealtimeSfuConfig } from "../config";
+import Config, { type RealtimeSfuConfig } from "../config";
 
 export interface SfuDescription {
   type: "offer" | "answer";
@@ -19,9 +18,10 @@ export interface RealtimeSfuService {
 }
 
 export class CloudflareRealtimeSfu implements RealtimeSfuService {
-  private readonly config: ReturnType<typeof readRealtimeSfuConfig>;
-  constructor(env: Env) {
-    this.config = readRealtimeSfuConfig(env);
+  private readonly config: RealtimeSfuConfig;
+
+  constructor(config: Config) {
+    this.config = config.getRealtimeSfuConfig();
   }
   async createSession(): Promise<{ sessionId: string }> {
     void this.config;
@@ -31,6 +31,8 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
     _sessionId: string,
     _description: SfuDescription,
   ): Promise<SfuDescription> {
+    void _sessionId;
+    void _description;
     void this.config;
     throw new Error("Realtime SFU adapter is not configured for phase 0.");
   }

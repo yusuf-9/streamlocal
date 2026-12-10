@@ -19,7 +19,7 @@ export class MemorySqlFake implements SqlStorageLike {
     }
   >();
 
-  exec<T = Row>(query: string, ...bindings: (string | number)[]): Iterable<T> {
+  exec(query: string, ...bindings: SqlStorageValue[]): Iterable<Row> {
     const normalized = query.replace(/\s+/g, " ").trim().toUpperCase();
     if (normalized.startsWith("CREATE TABLE")) return [];
     if (normalized.startsWith("INSERT OR IGNORE INTO ROOM_DATA")) {
@@ -32,9 +32,7 @@ export class MemorySqlFake implements SqlStorageLike {
       return [];
     }
     if (normalized.startsWith("SELECT ROOM_ID FROM ROOM_DATA"))
-      return (this.room
-        ? [{ room_id: this.room.room_id }]
-        : []) as unknown as T[];
+      return this.room ? [{ room_id: this.room.room_id }] : [];
     if (normalized.startsWith("INSERT OR REPLACE INTO ROOM_RECORDS")) {
       const row = {
         record_id: String(bindings[0]),
@@ -48,12 +46,12 @@ export class MemorySqlFake implements SqlStorageLike {
     if (normalized.startsWith("SELECT * FROM ROOM_RECORDS WHERE RECORD_TYPE")) {
       return [...this.records.values()]
         .filter((row) => row.record_type === bindings[0])
-        .sort((a, b) => a.created_at - b.created_at) as unknown as T[];
+        .sort((a, b) => a.created_at - b.created_at);
     }
     if (normalized.startsWith("SELECT * FROM ROOM_RECORDS")) {
       return [...this.records.values()].sort(
         (a, b) => a.created_at - b.created_at,
-      ) as unknown as T[];
+      );
     }
     throw new Error(`Unsupported SQL in MemorySqlFake: ${query}`);
   }

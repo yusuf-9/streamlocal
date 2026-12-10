@@ -41,17 +41,17 @@ Do not claim support for every codec, 4K, remuxes, or arbitrary files. Compatibi
 
 ### Roles and permissions
 
-| Capability | Host | Viewer |
-|---|---:|---:|
-| Load or replace the video | Yes | No |
-| Choose one audio track and an optional text subtitle track | Yes | No |
-| Play, pause, and seek shared playback | Yes | No |
-| Mute/unmute own microphone | Yes | Yes |
-| Adjust movie volume locally | Yes | Yes |
-| Adjust each remote participant's voice volume locally | Yes | Yes |
-| Toggle subtitles locally | Yes | Yes |
-| Send text chat | Yes | Yes |
-| Mute or remove another participant | No | No |
+| Capability                                                 | Host | Viewer |
+| ---------------------------------------------------------- | ---: | -----: |
+| Load or replace the video                                  |  Yes |     No |
+| Choose one audio track and an optional text subtitle track |  Yes |     No |
+| Play, pause, and seek shared playback                      |  Yes |     No |
+| Mute/unmute own microphone                                 |  Yes |    Yes |
+| Adjust movie volume locally                                |  Yes |    Yes |
+| Adjust each remote participant's voice volume locally      |  Yes |    Yes |
+| Toggle subtitles locally                                   |  Yes |    Yes |
+| Send text chat                                             |  Yes |    Yes |
+| Mute or remove another participant                         |   No |     No |
 
 - **[Decided]** One video per room at a time.
 - **[Decided]** Only the host controls shared playback.
@@ -63,17 +63,17 @@ Do not claim support for every codec, 4K, remuxes, or arbitrary files. Compatibi
 
 All values must live in validated Worker configuration, not be duplicated as constants in the UI and server.
 
-| Limit | v0.1 value | Status |
-|---|---:|---|
-| Participants, including disconnected grace reservations | 12 | Decided |
-| Input file size | 2 GiB maximum | Decided |
-| Room, video, and chat expiry | 24 hours after room creation | Decided |
-| Initial uploaded buffer before automatic playback | About 2 minutes | Decided |
-| Unexpected participant reconnect grace | 2 minutes | Decided |
-| Minimum uploaded buffer before a global upload wait | About 20–30 seconds | Proposed |
-| Buffer to refill before global playback resumes | About 2 minutes | Proposed |
-| Chat message length and message rate | To configure | Proposed |
-| Room create/join rate limits | To configure | Proposed |
+| Limit                                                   |                   v0.1 value | Status   |
+| ------------------------------------------------------- | ---------------------------: | -------- |
+| Participants, including disconnected grace reservations |                           12 | Decided  |
+| Input file size                                         |                2 GiB maximum | Decided  |
+| Room, video, and chat expiry                            | 24 hours after room creation | Decided  |
+| Initial uploaded buffer before automatic playback       |              About 2 minutes | Decided  |
+| Unexpected participant reconnect grace                  |                    2 minutes | Decided  |
+| Minimum uploaded buffer before a global upload wait     |          About 20–30 seconds | Proposed |
+| Buffer to refill before global playback resumes         |              About 2 minutes | Proposed |
+| Chat message length and message rate                    |                 To configure | Proposed |
+| Room create/join rate limits                            |                 To configure | Proposed |
 
 ### Landing page and room entry
 
@@ -153,16 +153,16 @@ For an interrupted upload, persist an upload manifest and deterministic segment 
 
 ## 3. Cloudflare service map
 
-| Service | Responsibility |
-|---|---|
-| Workers | Static asset entry point, HTTP APIs, authentication, rate limiting, Turnstile verification, R2 upload signing, media authorization/redirects, and server-side validation. |
-| Durable Objects (SQLite-backed) | One authoritative coordinator per room: state, WebSockets, participant presence, host succession, playback, upload manifest, chat, reconnect deadlines, and room expiry alarm. |
-| R2 private bucket | HLS init data, media segments, WebVTT subtitle, and playlists, partitioned by room/video prefix. No public bucket access. |
-| Cloudflare Realtime SFU | WebRTC voice forwarding for authorized room participants. |
-| Cloudflare Realtime TURN | Short-lived ICE relay credentials for restrictive client networks. |
-| Turnstile | Bot challenge before room creation and other expensive actions selected by product policy. Server verifies each challenge token. |
-| Worker rate limiting / edge controls | IP-based controls for room creation, join attempts, and other abuse-prone endpoints. Room-scoped message limits are also enforced by the Durable Object. |
-| Cron Trigger or Durable Object alarm | Expiry cleanup and retry of R2 prefix deletion. The expiry check itself is synchronous on requests and never waits for cleanup. |
+| Service                              | Responsibility                                                                                                                                                                 |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Workers                              | Static asset entry point, HTTP APIs, authentication, rate limiting, Turnstile verification, R2 upload signing, media authorization/redirects, and server-side validation.      |
+| Durable Objects (SQLite-backed)      | One authoritative coordinator per room: state, WebSockets, participant presence, host succession, playback, upload manifest, chat, reconnect deadlines, and room expiry alarm. |
+| R2 private bucket                    | HLS init data, media segments, WebVTT subtitle, and playlists, partitioned by room/video prefix. No public bucket access.                                                      |
+| Cloudflare Realtime SFU              | WebRTC voice forwarding for authorized room participants.                                                                                                                      |
+| Cloudflare Realtime TURN             | Short-lived ICE relay credentials for restrictive client networks.                                                                                                             |
+| Turnstile                            | Bot challenge before room creation and other expensive actions selected by product policy. Server verifies each challenge token.                                               |
+| Worker rate limiting / edge controls | IP-based controls for room creation, join attempts, and other abuse-prone endpoints. Room-scoped message limits are also enforced by the Durable Object.                       |
+| Cron Trigger or Durable Object alarm | Expiry cleanup and retry of R2 prefix deletion. The expiry check itself is synchronous on requests and never waits for cleanup.                                                |
 
 Use a SQLite-backed Durable Object class for new rooms, with `state.storage.sql` for relational room data and alarms for durable deadlines. Use the Hibernation WebSocket API so idle room sockets need not keep the JavaScript object active; rehydrate all needed state from storage/serialized socket attachments. [SQLite-backed DO storage](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/) and [DO WebSocket hibernation](https://developers.cloudflare.com/durable-objects/best-practices/websockets/).
 
@@ -295,23 +295,23 @@ All request and response bodies are versioned, validated JSON except media bodie
 
 ### HTTP routes
 
-| Method and path | Purpose / authorization |
-|---|---|
-| `GET /` and static assets | Landing page and SPA assets. |
-| `POST /api/rooms` | Verify Turnstile and rate limit; create room and host membership; return room ID/link and session cookie. |
-| `GET /api/rooms/:roomId` | Return room snapshot, participant roster, playback/video summary, server time, and expiry; requires active room session after join, with a limited pre-join room status response as needed. |
-| `POST /api/rooms/:roomId/join` | Verify bot/rate policy, validate name/capacity/expiry, reserve or create participant identity, set session cookie, return snapshot and voice setup details. |
-| `POST /api/rooms/:roomId/session/renew` | Renew valid active participant session without changing participant identity. |
-| `POST /api/rooms/:roomId/turn-credentials` | Return short-lived TURN ICE servers to an authorized participant. |
-| `POST /api/rooms/:roomId/videos` | Host-only; create/replace upload record and validate size/track metadata. |
-| `POST /api/rooms/:roomId/videos/:videoId/upload-urls` | Host-only; issue bounded signed PUT URLs for specific missing objects. |
-| `POST /api/rooms/:roomId/videos/:videoId/progress` | Host-only; validate segment order/metadata and update uploaded-through state and live playlist. |
-| `POST /api/rooms/:roomId/videos/:videoId/complete` | Host-only; mark complete and persist final VOD playlist. |
-| `GET /api/rooms/:roomId/chat?cursor=...` | Return authorized paginated history. |
-| `GET /media/:roomId/:videoId/:objectName` | Validate participant and manifest, then redirect media requests to a short-lived signed R2 URL. |
-| `GET /playlists/:roomId/:videoId/live.m3u8` | Authorize and return current no-store playlist with stable media paths. |
-| `GET /playlists/:roomId/:videoId/playlist.m3u8` | Authorize and return completed playlist. |
-| `GET /api/health` | Health check with no sensitive configuration. |
+| Method and path                                       | Purpose / authorization                                                                                                                                                                     |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /` and static assets                             | Landing page and SPA assets.                                                                                                                                                                |
+| `POST /api/rooms`                                     | Verify Turnstile and rate limit; create room and host membership; return room ID/link and session cookie.                                                                                   |
+| `GET /api/rooms/:roomId`                              | Return room snapshot, participant roster, playback/video summary, server time, and expiry; requires active room session after join, with a limited pre-join room status response as needed. |
+| `POST /api/rooms/:roomId/join`                        | Verify bot/rate policy, validate name/capacity/expiry, reserve or create participant identity, set session cookie, return snapshot and voice setup details.                                 |
+| `POST /api/rooms/:roomId/session/renew`               | Renew valid active participant session without changing participant identity.                                                                                                               |
+| `POST /api/rooms/:roomId/turn-credentials`            | Return short-lived TURN ICE servers to an authorized participant.                                                                                                                           |
+| `POST /api/rooms/:roomId/videos`                      | Host-only; create/replace upload record and validate size/track metadata.                                                                                                                   |
+| `POST /api/rooms/:roomId/videos/:videoId/upload-urls` | Host-only; issue bounded signed PUT URLs for specific missing objects.                                                                                                                      |
+| `POST /api/rooms/:roomId/videos/:videoId/progress`    | Host-only; validate segment order/metadata and update uploaded-through state and live playlist.                                                                                             |
+| `POST /api/rooms/:roomId/videos/:videoId/complete`    | Host-only; mark complete and persist final VOD playlist.                                                                                                                                    |
+| `GET /api/rooms/:roomId/chat?cursor=...`              | Return authorized paginated history.                                                                                                                                                        |
+| `GET /media/:roomId/:videoId/:objectName`             | Validate participant and manifest, then redirect media requests to a short-lived signed R2 URL.                                                                                             |
+| `GET /playlists/:roomId/:videoId/live.m3u8`           | Authorize and return current no-store playlist with stable media paths.                                                                                                                     |
+| `GET /playlists/:roomId/:videoId/playlist.m3u8`       | Authorize and return completed playlist.                                                                                                                                                    |
+| `GET /api/health`                                     | Health check with no sensitive configuration.                                                                                                                                               |
 
 Worker routing should use explicit route parsing and method checks. Unknown API routes return JSON 404; the SPA fallback handles only non-API paths.
 
@@ -447,23 +447,23 @@ All deadlines are persisted. A DO restart/hibernation must not restart or lose a
 
 ### Required error states
 
-| Failure | Required behavior |
-|---|---|
-| File exceeds 2 GiB | Reject before FFmpeg starts; show actual and allowed size. |
-| Unsupported input/codec | Plain-language error and allow another selection. |
-| No selectable audio | Explain the input is unsupported for this version. |
-| Image subtitle | Show unavailable reason; do not silently burn it in. |
-| Subtitle conversion fails | Continue only if user chooses no subtitles or another supported track. |
-| Mic denied/unavailable | Join as listener; show permission help. |
-| Room full | Explain 12 participant cap and retry later. |
-| Room expired | Expired screen; create-room action. |
-| Upload fails | Retry affected object; preserve confirmed progress and show host-only details. |
-| Host disconnects during upload | Visible two-minute timer; resume or clear partial video on deadline. |
-| One viewer stalls | Pause that viewer only; resync when buffered. |
-| Global upload headroom falls low | Pause all with waiting message; resume at refill policy. |
-| Media cookie/session invalid | Refresh session if valid participant; otherwise return to room join. Never fall back to public R2. |
-| Signed R2 GET expires/fails | Retry through stable Worker URL to obtain a fresh redirect. |
-| Turnstile fails | Explain and allow retry. |
+| Failure                          | Required behavior                                                                                  |
+| -------------------------------- | -------------------------------------------------------------------------------------------------- |
+| File exceeds 2 GiB               | Reject before FFmpeg starts; show actual and allowed size.                                         |
+| Unsupported input/codec          | Plain-language error and allow another selection.                                                  |
+| No selectable audio              | Explain the input is unsupported for this version.                                                 |
+| Image subtitle                   | Show unavailable reason; do not silently burn it in.                                               |
+| Subtitle conversion fails        | Continue only if user chooses no subtitles or another supported track.                             |
+| Mic denied/unavailable           | Join as listener; show permission help.                                                            |
+| Room full                        | Explain 12 participant cap and retry later.                                                        |
+| Room expired                     | Expired screen; create-room action.                                                                |
+| Upload fails                     | Retry affected object; preserve confirmed progress and show host-only details.                     |
+| Host disconnects during upload   | Visible two-minute timer; resume or clear partial video on deadline.                               |
+| One viewer stalls                | Pause that viewer only; resync when buffered.                                                      |
+| Global upload headroom falls low | Pause all with waiting message; resume at refill policy.                                           |
+| Media cookie/session invalid     | Refresh session if valid participant; otherwise return to room join. Never fall back to public R2. |
+| Signed R2 GET expires/fails      | Retry through stable Worker URL to obtain a fresh redirect.                                        |
+| Turnstile fails                  | Explain and allow retry.                                                                           |
 
 ---
 
@@ -575,4 +575,3 @@ The implementation is ready for v0.1 only when the following flows are verified 
 3. HLS.js and native HLS redirect, Range, cookie, and R2 CORS behavior across target browsers.
 4. Reliable retry/resume semantics for partially uploaded segments and a file fingerprint that balances correctness with processing time.
 5. Durable Object alarms plus cleanup retry strategy for large segment prefixes.
-

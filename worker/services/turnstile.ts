@@ -1,20 +1,18 @@
-import { readTurnstileConfig } from "../config";
-import type { Env } from "../types";
+import Config, { type TurnstileConfig } from "../config";
 
 export interface TurnstileVerifier {
   verify(token: string, clientIp?: string): Promise<boolean>;
 }
 
-export interface TurnstileConfig {
-  secretKey: string;
-}
-
 export class CloudflareTurnstileVerifier implements TurnstileVerifier {
   private readonly config: TurnstileConfig;
-  constructor(env: Env) {
-    this.config = readTurnstileConfig(env);
+
+  constructor(config: Config) {
+    this.config = config.getTurnstileConfig();
   }
   async verify(_token: string, _clientIp?: string): Promise<boolean> {
+    void _token;
+    void _clientIp;
     void this.config;
     throw new Error("Turnstile verification is activated with room creation.");
   }

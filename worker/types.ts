@@ -1,3 +1,5 @@
+import type { Room } from "./rooms/Room";
+
 export interface Env {
   ASSETS: Fetcher;
   ROOMS: DurableObjectNamespace<Room>;
@@ -15,8 +17,4 @@ export interface Env {
   REALTIME_SFU_APP_SECRET?: string;
   REALTIME_TURN_KEY_ID?: string;
   REALTIME_TURN_KEY_SECRET?: string;
-}
-
-export interface Room {
-  fetch(request: Request): Promise<Response>;
 }

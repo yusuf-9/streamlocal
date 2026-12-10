@@ -4,7 +4,7 @@ Working title. Status: draft for v0.1. Last updated: 10 Dec 2026.
 
 ## How to read this document
 
-This is a product spec: features, user journeys, and rules of behavior. It is meant to be handed to an AI coding agent as the source of truth for *what* to build.
+This is a product spec: features, user journeys, and rules of behavior. It is meant to be handed to an AI coding agent as the source of truth for _what_ to build.
 
 Every rule carries one of two tags:
 
@@ -42,31 +42,31 @@ A prototype of the media pipeline already works: FFmpeg WebAssembly runs in the 
 
 ## 2. Glossary
 
-| Term | Meaning |
-|---|---|
-| Room | A shared space with a link, a voice call, a text chat, and at most one video. |
-| Host | The one participant who can load a video and control playback. |
-| Viewer | Any non-host participant. |
-| Participant | Host or viewer currently in the room. |
-| Buffer | Amount of video uploaded ahead of the current playback position. |
-| Dormant room | A room with no participants that has not yet expired. |
-| Expiry | The moment a room, its video, and its chat are permanently deleted. |
+| Term         | Meaning                                                                       |
+| ------------ | ----------------------------------------------------------------------------- |
+| Room         | A shared space with a link, a voice call, a text chat, and at most one video. |
+| Host         | The one participant who can load a video and control playback.                |
+| Viewer       | Any non-host participant.                                                     |
+| Participant  | Host or viewer currently in the room.                                         |
+| Buffer       | Amount of video uploaded ahead of the current playback position.              |
+| Dormant room | A room with no participants that has not yet expired.                         |
+| Expiry       | The moment a room, its video, and its chat are permanently deleted.           |
 
 ---
 
 ## 3. Roles and permissions
 
-| Capability | Host | Viewer |
-|---|---|---|
-| Load or replace the video | Yes | No |
-| Choose audio and subtitle track | Yes | No |
-| Play, pause, seek | Yes | No |
-| Mute or unmute own microphone | Yes | Yes |
-| Adjust movie volume (local) | Yes | Yes |
-| Adjust each person's voice volume (local) | Yes | Yes |
-| Turn subtitles on or off (local) | Yes | Yes |
-| Send chat messages | Yes | Yes |
-| Mute or remove other participants | No | No |
+| Capability                                | Host | Viewer |
+| ----------------------------------------- | ---- | ------ |
+| Load or replace the video                 | Yes  | No     |
+| Choose audio and subtitle track           | Yes  | No     |
+| Play, pause, seek                         | Yes  | No     |
+| Mute or unmute own microphone             | Yes  | Yes    |
+| Adjust movie volume (local)               | Yes  | Yes    |
+| Adjust each person's voice volume (local) | Yes  | Yes    |
+| Turn subtitles on or off (local)          | Yes  | Yes    |
+| Send chat messages                        | Yes  | Yes    |
+| Mute or remove other participants         | No   | No     |
 
 - **[Decided]** No participant can mute or remove another participant in v0.1. See Known Risks.
 
@@ -108,7 +108,7 @@ A prototype of the media pipeline already works: FFmpeg WebAssembly runs in the 
 - **[Decided]** Participants can mute their own microphone at any time. Joining defaults to **unmuted**.
 - **[Decided]** Maximum 12 participants per room.
 - **[Proposed]** The participant list shows who is speaking and who is muted, so the room stays readable at 12 people.
-- **[Proposed]** Each participant can lower or silence any single other person *for themselves only*.
+- **[Proposed]** Each participant can lower or silence any single other person _for themselves only_.
 - **[Proposed]** Movie volume and voice volume are separate controls.
 - **[Proposed]** Echo cancellation and noise suppression are enabled on the microphone by default.
 
@@ -152,7 +152,7 @@ A prototype of the media pipeline already works: FFmpeg WebAssembly runs in the 
 
 ### 4.8 Leaving, returning, and expiry
 
-- **[Decided]** When everyone leaves, the uploaded video is **kept until a fixed expiry** (about 24 hours), not deleted immediately. The room is *dormant*, not finished. Anyone with the link can return.
+- **[Decided]** When everyone leaves, the uploaded video is **kept until a fixed expiry** (about 24 hours), not deleted immediately. The room is _dormant_, not finished. Anyone with the link can return.
 - **[Proposed]** The expiry clock starts when the upload finishes, and the expiry time is visible in the room. (Alternative: 24 hours from last activity. Friendlier, but weakens the cost ceiling.)
 - **[Proposed]** A dormant room has no host. The first person to rejoin becomes host.
 - **[Proposed]** Playback position is remembered, so returning participants resume where they stopped.
@@ -181,18 +181,18 @@ The processing happens in the host's browser, so nobody else can finish the uplo
 
 ## 6. Limits summary
 
-| Limit | Value | Status |
-|---|---|---|
-| Participants per room | 12 | Decided |
-| Maximum file size | 2 GB (make this a config value) | Decided |
-| Room, video, and chat retention | About 24 hours | Decided |
-| Initial buffer before auto-start | About 2 minutes of video | Decided |
-| Host disconnect grace during upload | About 2 minutes | Decided |
-| Host disconnect grace after upload | About 30 seconds | Proposed |
-| Minimum buffer before "Waiting for upload" pause | About 20 to 30 seconds | Proposed |
-| Videos per room | 1 | Proposed |
-| Chat message length and rate | Limited (values to be set) | Proposed |
-| Rooms created per IP per day | Limited (value to be set) | Proposed |
+| Limit                                            | Value                           | Status   |
+| ------------------------------------------------ | ------------------------------- | -------- |
+| Participants per room                            | 12                              | Decided  |
+| Maximum file size                                | 2 GB (make this a config value) | Decided  |
+| Room, video, and chat retention                  | About 24 hours                  | Decided  |
+| Initial buffer before auto-start                 | About 2 minutes of video        | Decided  |
+| Host disconnect grace during upload              | About 2 minutes                 | Decided  |
+| Host disconnect grace after upload               | About 30 seconds                | Proposed |
+| Minimum buffer before "Waiting for upload" pause | About 20 to 30 seconds          | Proposed |
+| Videos per room                                  | 1                               | Proposed |
+| Chat message length and rate                     | Limited (values to be set)      | Proposed |
+| Rooms created per IP per day                     | Limited (value to be set)       | Proposed |
 
 ---
 
@@ -210,18 +210,18 @@ The goal is to stop bots and abusers from running up usage bills. A static landi
 
 ## 8. Error and empty states to design
 
-| Situation | Expected behavior |
-|---|---|
-| File over 2 GB | Rejected immediately with size and limit shown |
-| Unsupported file or codec | Plain-language error, host can pick another file |
-| Image-based subtitle track | Shown as unavailable in the track picker |
-| Microphone denied or missing | Joins as listener with a banner (Proposed) |
-| Room full | "Room is full" screen |
-| Room expired | "This room has expired" page with create-new button |
-| Host disconnected during upload | Countdown shown to everyone |
-| Upload falls behind playback | Pause for everyone with "Waiting for upload" |
-| One viewer stalls | Only that viewer pauses, then catches up |
-| Bot check fails | Clear message and retry option |
+| Situation                       | Expected behavior                                   |
+| ------------------------------- | --------------------------------------------------- |
+| File over 2 GB                  | Rejected immediately with size and limit shown      |
+| Unsupported file or codec       | Plain-language error, host can pick another file    |
+| Image-based subtitle track      | Shown as unavailable in the track picker            |
+| Microphone denied or missing    | Joins as listener with a banner (Proposed)          |
+| Room full                       | "Room is full" screen                               |
+| Room expired                    | "This room has expired" page with create-new button |
+| Host disconnected during upload | Countdown shown to everyone                         |
+| Upload falls behind playback    | Pause for everyone with "Waiting for upload"        |
+| One viewer stalls               | Only that viewer pauses, then catches up            |
+| Bot check fails                 | Clear message and retry option                      |
 
 ---
 

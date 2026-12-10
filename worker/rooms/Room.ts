@@ -1,24 +1,25 @@
 import { DurableObject } from "cloudflare:workers";
 import { SqliteRoomRepository } from "./repository";
 import type { Env } from "../types";
-import { readConfig } from "../config";
+import Config from "../config";
 import { parseProtocolMessage } from "./protocol";
 import { PROTOCOL_VERSION } from "../../src/types/protocol";
 
 const MAX_MESSAGE_BYTES = 16_384;
 
 export class Room extends DurableObject<Env> {
+  private readonly config: Config;
   private readonly repository: SqliteRoomRepository;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.config = new Config(env);
     this.repository = new SqliteRoomRepository(ctx.storage.sql);
   }
 
   async initialize(roomId: string): Promise<void> {
-    const config = readConfig(this.env);
     const createdAt = Date.now();
-    const expiresAt = createdAt + config.ROOM_TTL_SECONDS * 1000;
+    const expiresAt = createdAt + this.config.app.roomTtlSeconds * 1000;
     this.repository.initializeRoom(roomId, createdAt, expiresAt);
     await this.ctx.storage.setAlarm(expiresAt);
   }

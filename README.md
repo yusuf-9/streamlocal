@@ -2,6 +2,10 @@
 
 Single deployable Cloudflare Worker with a Vite/React client. The Worker owns HTTP routing and the SQLite-backed room coordinator; browser code imports only shared protocol types. The client in this phase is an app shell, with product flows added in later phases.
 
+## Server conventions
+
+The server follows the class based structure in `reference/`: `Config` groups and validates Worker settings, `WorkerServer` owns request routing and error handling, and `RoomService` and the Cloudflare adapters encapsulate platform integrations. Dependencies are passed through constructors so tests can supply deterministic fakes. Configuration comes from the Cloudflare `env` object, with secrets stored as Worker secrets; the server does not read `process.env`.
+
 ## Starter template choice
 
 Cloudflare does not publish one starter with this entire product stack pre-wired. The closest base is its [React + Vite + Workers starter](https://github.com/cloudflare/templates/tree/main/react-starter-template), which provides the requested SPA, Worker API, Workers Assets, and Vite development loop. The official [Durable Chat template](https://github.com/cloudflare/templates/tree/main/durable-chat-template) is a useful reference for per-room SQLite and WebSocket patterns, but uses PartyKit and does not set up private R2, Realtime SFU/TURN, or Turnstile. This project keeps the React starter shape and adds the services Streamlocal needs directly.

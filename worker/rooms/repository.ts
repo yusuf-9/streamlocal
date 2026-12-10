@@ -13,10 +13,7 @@ export interface RoomStore {
 }
 
 export interface SqlStorageLike {
-  exec<T = Record<string, unknown>>(
-    query: string,
-    ...bindings: (string | number)[]
-  ): Iterable<T>;
+  exec(query: string, ...bindings: SqlStorageValue[]): Iterable<Record<string, unknown>>;
 }
 
 export class SqliteRoomRepository implements RoomStore {
@@ -31,11 +28,9 @@ export class SqliteRoomRepository implements RoomStore {
   }
 
   readRoomId(): string | null {
-    const row = [
-      ...this.sql.exec<{ room_id: string }>(
-        "SELECT room_id FROM room_data LIMIT 1",
-      ),
-    ][0];
+    const row = [...this.sql.exec("SELECT room_id FROM room_data LIMIT 1")][0] as
+      | { room_id: string }
+      | undefined;
     return row?.room_id ?? null;
   }
 
@@ -50,26 +45,16 @@ export class SqliteRoomRepository implements RoomStore {
 
   listRecords(recordType?: string): RoomRecord[] {
     const rows = recordType
-      ? this.sql.exec<{
-          record_id: string;
-          record_type: string;
-          payload: string;
-          created_at: number;
-        }>(
+      ? this.sql.exec(
           "SELECT * FROM room_records WHERE record_type = ? ORDER BY created_at",
           recordType,
         )
-      : this.sql.exec<{
-          record_id: string;
-          record_type: string;
-          payload: string;
-          created_at: number;
-        }>("SELECT * FROM room_records ORDER BY created_at");
+      : this.sql.exec("SELECT * FROM room_records ORDER BY created_at");
     return [...rows].map((row) => ({
-      recordId: row.record_id,
-      recordType: row.record_type,
-      payload: JSON.parse(row.payload) as unknown,
-      createdAt: row.created_at,
+      recordId: String(row.record_id),
+      recordType: String(row.record_type),
+      payload: JSON.parse(String(row.payload)) as unknown,
+      createdAt: Number(row.created_at),
     }));
   }
 
