@@ -25,7 +25,7 @@ const snapshot = {
 
 function createServer() {
   const rooms = {
-    create: vi.fn(async () => snapshot),
+    create: vi.fn(async () => ({ snapshot, token: "created-token" })),
     status: vi.fn(async () => ({
       roomId: snapshot.roomId,
       status: "active" as const,
@@ -33,8 +33,9 @@ function createServer() {
       participantCount: 1,
       maxParticipants: 12,
     })),
-    join: vi.fn(async () => snapshot),
+    join: vi.fn(async () => ({ snapshot, token: "joined-token" })),
     restore: vi.fn(async () => snapshot),
+    renew: vi.fn(async () => ({ snapshot, token: "renewed-token" })),
     leave: vi.fn(async () => undefined),
     upgradeSocket: vi.fn(async () => new Response(null, { status: 426 })),
     initializeDevelopmentRoom: vi.fn(async () => undefined),
@@ -53,10 +54,7 @@ function createServer() {
   const verifier = { verify: vi.fn(async () => true) };
   const server = new Server({
     config,
-    sessions: new SessionService(
-      config.app.roomTtlSeconds,
-      config.app.environment,
-    ),
+    sessions: new SessionService(config.jwt.secret),
     rooms,
     assets: { fetch: async () => new Response("app") },
     turnstile: verifier,
@@ -82,12 +80,11 @@ describe("Room HTTP routes", () => {
     expect(response.status).toBe(201);
     expect(verifier.verify).toHaveBeenCalledWith("challenge", undefined);
     expect(rooms.create).toHaveBeenCalledOnce();
-    expect(response.headers.get("Set-Cookie")).toContain("HttpOnly");
-    expect(response.headers.get("Set-Cookie")).toContain("SameSite=Lax");
-    expect(response.headers.get("Set-Cookie")).toContain("Path=/api/rooms/");
+    expect(response.headers.get("Set-Cookie")).toBeNull();
     expect(await response.json()).toMatchObject({
       version: 1,
       snapshot: { hostParticipantId: snapshot.hostParticipantId },
+      token: "created-token",
     });
   });
 
@@ -125,17 +122,20 @@ describe("Room HTTP routes", () => {
     });
   });
 
-  it("restores the participant snapshot from the room-scoped session cookie", async () => {
+  it("restores the participant snapshot from a bearer token", async () => {
     const { server, rooms } = createServer();
-    const cookieName = `sl_${snapshot.roomId.replaceAll("-", "")}`;
     const response = await server.fetch(
       new Request(`http://localhost/api/rooms/${snapshot.roomId}`, {
-        headers: { Cookie: `${cookieName}=session-token` },
+        headers: { Authorization: "Bearer session-token" },
       }),
     );
 
     expect(response.status).toBe(200);
-    expect(rooms.restore).toHaveBeenCalledOnce();
+    expect(rooms.restore).toHaveBeenCalledWith(
+      snapshot.roomId,
+      "session-token",
+      expect.any(Number),
+    );
     expect(await response.json()).toMatchObject({
       version: 1,
       kind: "joined",
@@ -143,7 +143,7 @@ describe("Room HTTP routes", () => {
     });
   });
 
-  it("joins with a listener-capable session and sets an HttpOnly cookie", async () => {
+  it("joins with a listener-capable session and returns a token", async () => {
     const { server, rooms } = createServer();
     const response = await server.fetch(
       new Request(`http://localhost/api/rooms/${snapshot.roomId}/join`, {
@@ -161,14 +161,39 @@ describe("Room HTTP routes", () => {
     expect(rooms.join).toHaveBeenCalledWith(
       snapshot.roomId,
       "Sam",
-      expect.any(String),
       expect.any(Number),
       false,
     );
-    expect(response.headers.get("Set-Cookie")).toContain("HttpOnly");
+    expect(response.headers.get("Set-Cookie")).toBeNull();
     expect(await response.json()).toMatchObject({
       version: 1,
       snapshot: { roomId: snapshot.roomId },
+      token: "joined-token",
+    });
+  });
+
+  it("renews an authenticated session with a fresh token", async () => {
+    const { server, rooms } = createServer();
+    const response = await server.fetch(
+      new Request(
+        `http://localhost/api/rooms/${snapshot.roomId}/session/renew`,
+        {
+          method: "POST",
+          headers: { Authorization: "Bearer session-token" },
+        },
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(rooms.renew).toHaveBeenCalledWith(
+      snapshot.roomId,
+      "session-token",
+      expect.any(Number),
+    );
+    expect(await response.json()).toMatchObject({
+      version: 1,
+      snapshot: { roomId: snapshot.roomId },
+      token: "renewed-token",
     });
   });
 

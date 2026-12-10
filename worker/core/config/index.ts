@@ -10,6 +10,14 @@ const ApplicationConfigSchema = z.object({
 });
 
 const RequiredSecret = z.string().trim().min(1);
+const JwtSecret = z.string().trim().min(32);
+
+/**
+ * Local development only. Production deployments must provide JWT_SECRET as a
+ * Worker secret; the fallback is never used when APP_ENV is "production".
+ */
+const DEVELOPMENT_JWT_SECRET =
+  "streamlocal-development-jwt-secret-no-production-use";
 
 export interface ApplicationConfig {
   environment: "development" | "production";
@@ -17,6 +25,10 @@ export interface ApplicationConfig {
   maxUploadBytes: number;
   roomTtlSeconds: number;
   reconnectGraceSeconds: number;
+}
+
+export interface JwtConfig {
+  secret: string;
 }
 
 export interface RealtimeSfuConfig {
@@ -44,9 +56,11 @@ export interface R2SignerConfig {
 /** Validates Worker bindings once, then exposes grouped app and service configuration. */
 export default class Config {
   public readonly app: ApplicationConfig;
+  public readonly jwt: JwtConfig;
 
   constructor(private readonly env: Env) {
     this.app = this.validateApplicationConfig();
+    this.jwt = this.validateJwtConfig();
   }
 
   public getRealtimeSfuConfig(): RealtimeSfuConfig {
@@ -98,6 +112,19 @@ export default class Config {
         secretAccessKey: this.env.R2_SECRET_ACCESS_KEY,
       },
       "R2 signing configuration is incomplete.",
+    );
+  }
+
+  private validateJwtConfig(): JwtConfig {
+    const configured = this.env.JWT_SECRET?.trim();
+    const secret =
+      configured ||
+      (this.app.environment === "development" ? DEVELOPMENT_JWT_SECRET : "");
+
+    return this.validateServiceConfig(
+      z.object({ secret: JwtSecret }),
+      { secret },
+      "JWT configuration is incomplete. Set JWT_SECRET for this environment.",
     );
   }
 

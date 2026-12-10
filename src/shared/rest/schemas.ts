@@ -58,6 +58,7 @@ export const createRoomResponseSchema = z.object({
   roomId: z.string().uuid(),
   inviteUrl: z.string().url(),
   snapshot: roomSnapshotSchema,
+  token: z.string().min(1),
 });
 
 export const joinRoomRequestSchema = z.object({
@@ -72,6 +73,7 @@ export const joinRoomRequestSchema = z.object({
 export const joinRoomResponseSchema = z.object({
   version: z.literal(1),
   snapshot: roomSnapshotSchema,
+  token: z.string().min(1),
 });
 
 export const apiErrorSchema = z.object({

@@ -11,7 +11,7 @@ import {
   type ServerToClientMessage,
 } from "../../../src/shared/ws";
 import Config from "../config";
-import { cookieName, hashSession } from "../auth";
+import SessionService, { TokenError } from "../auth";
 import CustomError from "../../utility-types/error";
 import type { Env } from "../../types";
 import RoomRepository from "./repository";
@@ -21,11 +21,26 @@ import { normalizeName, uniqueName } from "./utils";
 const MAX_MESSAGE_BYTES = 16_384;
 
 const roomParticipantSchema = participantSchema.extend({
-  sessionHash: z.string().min(1),
   reconnectDeadline: z.number().nullable(),
 });
 
 type RoomParticipant = z.infer<typeof roomParticipantSchema>;
+
+const DEPARTED_RECORD_TYPE = "departed";
+
+/** How long a deliberate page departure can be undone by a refresh. */
+const DEPARTED_RESUME_WINDOW_MS = 30_000;
+
+const departedParticipantSchema = z.object({
+  participant: roomParticipantSchema,
+  joinedAt: z.number(),
+});
+
+type DepartedParticipant = z.infer<typeof departedParticipantSchema>;
+
+function departedRecordId(participantId: string): string {
+  return `${DEPARTED_RECORD_TYPE}:${participantId}`;
+}
 
 export interface RoomStatusView {
   roomId: string;
@@ -35,15 +50,23 @@ export interface RoomStatusView {
   maxParticipants: number;
 }
 
+/** A room snapshot paired with the participant's signed session token. */
+export interface RoomAccess {
+  snapshot: RoomSnapshot;
+  token: string;
+}
+
 /** Authoritative coordinator for one room. All room mutations run through here. */
 export class Room extends DurableObject<Env> {
   private readonly config: Config;
   private readonly repository: RoomRepository;
+  private readonly sessions: SessionService;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.config = new Config(env);
     this.repository = new RoomRepository(ctx.storage.sql);
+    this.sessions = new SessionService(this.config.jwt.secret);
   }
 
   public async initializeDevelopmentRoom(roomId: string): Promise<void> {
@@ -56,9 +79,8 @@ export class Room extends DurableObject<Env> {
   public async createRoom(
     roomId: string,
     displayName: string,
-    sessionHash: string,
     now: number,
-  ): Promise<RoomSnapshot> {
+  ): Promise<RoomAccess> {
     if (this.repository.readRoom()) {
       throw new CustomError(409, "ROOM_EXISTS", "Room already exists.");
     }
@@ -69,7 +91,6 @@ export class Room extends DurableObject<Env> {
       role: "host",
       presence: "active",
       microphoneAvailable: null,
-      sessionHash,
       reconnectDeadline: null,
     };
     const expiresAt = now + this.config.app.roomTtlSeconds * 1000;
@@ -77,7 +98,10 @@ export class Room extends DurableObject<Env> {
     this.repository.initializeRoom(roomId, now, expiresAt);
     this.writeParticipant(participant, now);
     await this.ctx.storage.setAlarm(expiresAt);
-    return this.snapshot(participant.id);
+    return {
+      snapshot: this.snapshot(participant.id),
+      token: await this.issueToken(participant.id, expiresAt, now),
+    };
   }
 
   public getStatus(now: number): RoomStatusView {
@@ -115,10 +139,9 @@ export class Room extends DurableObject<Env> {
 
   public async join(
     displayName: string,
-    sessionHash: string,
     now: number,
     microphoneAvailable = false,
-  ): Promise<RoomSnapshot> {
+  ): Promise<RoomAccess> {
     const room = this.repository.readRoom();
     if (!room || room.status !== "active" || room.expiresAt <= now) {
       throw new CustomError(410, "ROOM_EXPIRED", "This room link has expired.");
@@ -126,34 +149,6 @@ export class Room extends DurableObject<Env> {
 
     this.pruneExpired(now);
     const participants = this.participants();
-    const existing = participants.find(
-      (participant) =>
-        participant.sessionHash === sessionHash &&
-        (participant.reconnectDeadline === null ||
-          participant.reconnectDeadline > now),
-    );
-
-    for (const expired of participants.filter(
-      (participant) =>
-        participant.sessionHash === sessionHash &&
-        participant.reconnectDeadline !== null &&
-        participant.reconnectDeadline <= now,
-    )) {
-      this.repository.deleteRecord(expired.id);
-    }
-
-    if (existing) {
-      existing.presence = "active";
-      existing.reconnectDeadline = null;
-      existing.microphoneAvailable = microphoneAvailable;
-      if (!participants.some((participant) => participant.role === "host")) {
-        existing.role = "host";
-      }
-      this.writeParticipant(existing, this.recordCreatedAt(existing.id));
-      await this.scheduleAlarm();
-      this.broadcastParticipant(EVENTS.PARTICIPANT_UPDATED, existing);
-      return this.snapshot(existing.id);
-    }
 
     if (
       this.activeParticipants(now).length >= this.config.app.maxParticipants
@@ -177,69 +172,59 @@ export class Room extends DurableObject<Env> {
         : "host",
       presence: "active",
       microphoneAvailable,
-      sessionHash,
       reconnectDeadline: null,
     };
 
     this.writeParticipant(participant, now);
     this.broadcastParticipant(EVENTS.PARTICIPANT_JOINED, participant);
+    return {
+      snapshot: this.snapshot(participant.id),
+      token: await this.issueToken(participant.id, room.expiresAt, now),
+    };
+  }
+
+  public async restore(token: string, now: number): Promise<RoomSnapshot> {
+    const participant = await this.authenticatedParticipant(token, now);
+    await this.activateParticipant(participant);
     return this.snapshot(participant.id);
   }
 
-  public async restore(
-    sessionHash: string,
-    now: number,
-  ): Promise<RoomSnapshot> {
+  public async renew(token: string, now: number): Promise<RoomAccess> {
+    const participant = await this.authenticatedParticipant(token, now);
+    await this.activateParticipant(participant);
     const room = this.repository.readRoom();
-    if (!room || room.status !== "active" || room.expiresAt <= now) {
-      throw new CustomError(410, "ROOM_EXPIRED", "This room link has expired.");
+    if (!room) {
+      throw new CustomError(404, "ROOM_NOT_FOUND", "Room not found.");
     }
-
-    this.pruneExpired(now);
-    const participant = this.participants().find(
-      (entry) => entry.sessionHash === sessionHash,
-    );
-    if (!participant) {
-      throw new CustomError(
-        401,
-        "SESSION_INVALID",
-        "Your room session has ended.",
-      );
-    }
-    if (
-      participant.reconnectDeadline !== null &&
-      participant.reconnectDeadline <= now
-    ) {
-      throw new CustomError(
-        401,
-        "SESSION_EXPIRED",
-        "Your room session has ended.",
-      );
-    }
-
-    participant.presence = "active";
-    participant.reconnectDeadline = null;
-    if (!this.participants().some((entry) => entry.role === "host")) {
-      participant.role = "host";
-    }
-    this.writeParticipant(participant, this.recordCreatedAt(participant.id));
-    await this.scheduleAlarm();
-    this.broadcastParticipant(EVENTS.PARTICIPANT_UPDATED, participant);
-    return this.snapshot(participant.id);
+    return {
+      snapshot: this.snapshot(participant.id),
+      token: await this.issueToken(participant.id, room.expiresAt, now),
+    };
   }
 
-  public async leave(sessionHash: string): Promise<void> {
+  public async leave(token: string, now: number): Promise<void> {
+    const room = this.repository.readRoom();
+    if (!room) return;
+
+    let participantId: string;
+    try {
+      participantId = (await this.sessions.verifyToken(token, room.roomId, now))
+        .participantId;
+    } catch {
+      return;
+    }
+
     const participant = this.participants().find(
-      (entry) => entry.sessionHash === sessionHash,
+      (entry) => entry.id === participantId,
     );
     if (!participant) return;
-    this.removeParticipant(participant);
+    this.departParticipant(participant, now);
     await this.scheduleAlarm();
   }
 
   public async fetch(request: Request): Promise<Response> {
-    const sessionHash = await this.sessionHashFromRequest(request);
-    if (!sessionHash) {
+    const token = this.sessions.readSocketToken(request);
+    if (!token) {
       return this.jsonError(
         401,
         "SESSION_INVALID",
@@ -249,7 +234,7 @@ export class Room extends DurableObject<Env> {
 
     let snapshot: RoomSnapshot;
     try {
-      snapshot = await this.restore(sessionHash, Date.now());
+      snapshot = await this.restore(token, Date.now());
     } catch (error) {
       return this.jsonError(
         error instanceof CustomError ? error.statusCode : 401,
@@ -322,7 +307,7 @@ export class Room extends DurableObject<Env> {
 
     const participant = this.socketParticipant(socket);
     if (participant) {
-      this.removeParticipant(participant);
+      this.departParticipant(participant, Date.now());
       await this.scheduleAlarm();
     }
   }
@@ -364,6 +349,9 @@ export class Room extends DurableObject<Env> {
       }
       for (const participant of this.participants()) {
         this.repository.deleteRecord(participant.id);
+      }
+      for (const record of this.repository.listRecords(DEPARTED_RECORD_TYPE)) {
+        this.repository.deleteRecord(record.recordId);
       }
       return;
     }
@@ -492,6 +480,69 @@ export class Room extends DurableObject<Env> {
     }
   }
 
+  /**
+   * Removes the participant immediately but keeps a short-lived record so a
+   * page refresh with the same session token can restore them.
+   */
+  private departParticipant(participant: RoomParticipant, now: number): void {
+    this.repository.writeRecord({
+      recordId: departedRecordId(participant.id),
+      recordType: DEPARTED_RECORD_TYPE,
+      payload: {
+        participant,
+        joinedAt: this.recordCreatedAt(participant.id),
+      } satisfies DepartedParticipant,
+      createdAt: now,
+    });
+    this.removeParticipant(participant);
+  }
+
+  private reviveDepartedParticipant(
+    participantId: string,
+    now: number,
+  ): RoomParticipant | null {
+    const record = this.repository
+      .listRecords(DEPARTED_RECORD_TYPE)
+      .find((entry) => entry.recordId === departedRecordId(participantId));
+    if (!record) return null;
+
+    if (record.createdAt + DEPARTED_RESUME_WINDOW_MS <= now) {
+      this.repository.deleteRecord(record.recordId);
+      return null;
+    }
+
+    const parsed = departedParticipantSchema.safeParse(record.payload);
+    if (!parsed.success) {
+      this.repository.deleteRecord(record.recordId);
+      return null;
+    }
+
+    if (
+      this.activeParticipants(now).length >= this.config.app.maxParticipants
+    ) {
+      return null;
+    }
+
+    const participant = parsed.data.participant;
+    participant.presence = "active";
+    participant.reconnectDeadline = null;
+    // Another participant may have been promoted while this one was departed.
+    if (
+      participant.role === "host" &&
+      this.participants().some((entry) => entry.role === "host")
+    ) {
+      participant.role = "viewer";
+    }
+    this.repository.writeRecord({
+      recordId: participant.id,
+      recordType: "participant",
+      payload: participant,
+      createdAt: parsed.data.joinedAt,
+    });
+    this.repository.deleteRecord(record.recordId);
+    return participant;
+  }
+
   private pruneExpired(now: number): void {
     for (const participant of this.participants()) {
       if (
@@ -504,6 +555,12 @@ export class Room extends DurableObject<Env> {
       if (participant.role === "host") this.promoteHost();
       this.broadcastParticipant(EVENTS.PARTICIPANT_LEFT, participant);
     }
+
+    for (const record of this.repository.listRecords(DEPARTED_RECORD_TYPE)) {
+      if (record.createdAt + DEPARTED_RESUME_WINDOW_MS <= now) {
+        this.repository.deleteRecord(record.recordId);
+      }
+    }
   }
 
   private async scheduleAlarm(): Promise<void> {
@@ -514,24 +571,83 @@ export class Room extends DurableObject<Env> {
         ? []
         : [participant.reconnectDeadline],
     );
+    const departureDeadlines = this.repository
+      .listRecords(DEPARTED_RECORD_TYPE)
+      .map((record) => record.createdAt + DEPARTED_RESUME_WINDOW_MS);
     await this.ctx.storage.setAlarm(
-      Math.min(room.expiresAt, ...reconnectDeadlines),
+      Math.min(room.expiresAt, ...reconnectDeadlines, ...departureDeadlines),
     );
   }
 
-  private async sessionHashFromRequest(
-    request: Request,
-  ): Promise<string | null> {
+  private async issueToken(
+    participantId: string,
+    expiresAt: number,
+    now: number,
+  ): Promise<string> {
     const roomId = this.repository.readRoomId();
-    if (!roomId) return null;
-    const prefix = `${cookieName(roomId)}=`;
-    const cookie = request.headers
-      .get("Cookie")
-      ?.split(";")
-      .map((item) => item.trim())
-      .find((item) => item.startsWith(prefix));
-    const token = cookie?.slice(prefix.length);
-    return token ? hashSession(token) : null;
+    if (!roomId) {
+      throw new CustomError(404, "ROOM_NOT_FOUND", "Room not found.");
+    }
+    return this.sessions.createToken({ roomId, participantId }, expiresAt, now);
+  }
+
+  private async authenticatedParticipant(
+    token: string,
+    now: number,
+  ): Promise<RoomParticipant> {
+    const room = this.repository.readRoom();
+    if (!room || room.status !== "active" || room.expiresAt <= now) {
+      throw new CustomError(410, "ROOM_EXPIRED", "This room link has expired.");
+    }
+
+    let participantId: string;
+    try {
+      participantId = (await this.sessions.verifyToken(token, room.roomId, now))
+        .participantId;
+    } catch (error) {
+      if (error instanceof TokenError) {
+        throw new CustomError(401, error.code, error.message);
+      }
+      throw error;
+    }
+
+    this.pruneExpired(now);
+    const active = this.participants().find(
+      (entry) => entry.id === participantId,
+    );
+    const participant =
+      active ?? this.reviveDepartedParticipant(participantId, now);
+    if (!participant) {
+      throw new CustomError(
+        401,
+        "SESSION_INVALID",
+        "Your room session has ended.",
+      );
+    }
+    if (
+      participant.reconnectDeadline !== null &&
+      participant.reconnectDeadline <= now
+    ) {
+      throw new CustomError(
+        401,
+        "SESSION_EXPIRED",
+        "Your room session has ended.",
+      );
+    }
+    return participant;
+  }
+
+  private async activateParticipant(
+    participant: RoomParticipant,
+  ): Promise<void> {
+    participant.presence = "active";
+    participant.reconnectDeadline = null;
+    if (!this.participants().some((entry) => entry.role === "host")) {
+      participant.role = "host";
+    }
+    this.writeParticipant(participant, this.recordCreatedAt(participant.id));
+    await this.scheduleAlarm();
+    this.broadcastParticipant(EVENTS.PARTICIPANT_UPDATED, participant);
   }
 
   private socketParticipant(socket: WebSocket): RoomParticipant | undefined {

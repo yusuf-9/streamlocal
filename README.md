@@ -7,7 +7,7 @@ Single deployable Cloudflare Worker with a Vite/React client. The Worker owns HT
 The app follows the class-based structure in `reference/` while keeping a single deployable unit.
 
 - Shared transport contracts live in `src/shared/` (`rest/` for HTTP, `ws/` for the versioned socket protocol). Types are inferred from Zod schemas, and both client and Worker validate against them.
-- The Worker is composed in `worker/index.ts`: `Config` validates bindings, `SessionService` owns participant cookies, `RoomService` is the Durable Object gateway, and `Server` composes small routers under `worker/core/server/routers/`. The `Room` Durable Object (`worker/core/rooms/`) owns state through a `RoomRepository`.
+- The Worker is composed in `worker/index.ts`: `Config` validates bindings, `SessionService` signs and verifies participant JWTs with `jose`, `RoomService` is the Durable Object gateway, and `Server` composes small routers under `worker/core/server/routers/`. The `Room` Durable Object (`worker/core/rooms/`) owns state through a `RoomRepository`.
 - The client is organized as `src/app/` (composition, routing, providers), `src/common/` (HTTP adapter, API client, shared components, models, utils), and `src/modules/` (feature modules with their own components, hooks, store, services, and contexts).
 - Dependencies are passed through constructors or React context composition roots so tests can supply deterministic fakes. Configuration comes from the Cloudflare `env` object, with secrets stored as Worker secrets; the server does not read `process.env`.
 
@@ -19,7 +19,7 @@ Cloudflare does not publish one starter with this entire product stack pre-wired
 
 1. Install Node.js 20+ and npm, then run `npm install` from this directory.
 2. Run `npm run dev`. The Vite Cloudflare plugin runs the Worker and local bindings.
-3. Optional service credentials belong in `.dev.vars` (copy `.dev.vars.example`). For deployed room creation, set the public `TURNSTILE_SITE_KEY` Worker variable and the `TURNSTILE_SECRET_KEY` Worker secret. Never put secrets in `vars`, source code, or client configuration.
+3. Optional service credentials belong in `.dev.vars` (copy `.dev.vars.example`). For deployed room creation, set the public `TURNSTILE_SITE_KEY` Worker variable and the `TURNSTILE_SECRET_KEY` Worker secret. Deployed environments must also set a `JWT_SECRET` Worker secret (development falls back to a local-only secret). Never put secrets in `vars`, source code, or client configuration.
 4. Run `npm run build`, `npm run lint`, `npm run typecheck`, `npm test`, and `npm run format:check` before pushing.
 
 Wrangler provisions local SQLite-backed Durable Objects and local R2 emulation by default. No Cloudflare account is needed for local work. To test deployed services, create the named development R2 bucket and deploy with `npm run deploy`. Add integration secrets with `wrangler secret put <NAME> --env development`; production has its own bindings and secrets. The R2 bucket must remain private and be configured with CORS for the deployed application origin and local development origin when browser uploads are introduced.

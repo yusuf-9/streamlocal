@@ -1,71 +1,105 @@
-const SESSION_TOKEN_BYTES = 32;
+import { SignJWT, errors as jwtErrors, jwtVerify, type JWTPayload } from "jose";
 
-/** Hashes the opaque browser token so the room only ever stores a digest. */
-export async function hashSession(token: string): Promise<string> {
-  const bytes = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(token),
-  );
-  return Array.from(new Uint8Array(bytes), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
+const TOKEN_TYPE = "room-participant";
+const TOKEN_ALGORITHM = "HS256";
+
+export interface RoomTokenPayload extends JWTPayload {
+  type: typeof TOKEN_TYPE;
+  roomId: string;
+  participantId: string;
 }
 
-export function cookieName(roomId: string): string {
-  return `sl_${roomId.replaceAll("-", "")}`;
+export interface RoomTokenSubject {
+  roomId: string;
+  participantId: string;
 }
 
-function isSecureRequest(
-  requestUrl: string,
-  environment: "development" | "production",
-): boolean {
-  return (
-    environment === "production" || new URL(requestUrl).protocol === "https:"
-  );
-}
-
-/** Owns participant session token creation, hashing, and room-scoped cookies. */
+/**
+ * Issues and verifies room-scoped participant JWTs.
+ *
+ * Tokens are signed with HMAC-SHA256 so the Worker and Durable Object can
+ * verify them with Web Crypto only (no Node crypto or session table lookup).
+ */
 export default class SessionService {
-  constructor(
-    private readonly roomTtlSeconds: number,
-    private readonly environment: "development" | "production",
-  ) {}
+  private readonly key: Uint8Array;
 
-  public createToken(): string {
-    const bytes = crypto.getRandomValues(new Uint8Array(SESSION_TOKEN_BYTES));
-    return btoa(String.fromCharCode(...bytes))
-      .replaceAll("+", "-")
-      .replaceAll("/", "_")
-      .replaceAll("=", "");
+  constructor(secret: string) {
+    this.key = new TextEncoder().encode(secret);
   }
 
-  public async hash(token: string): Promise<string> {
-    return hashSession(token);
+  public async createToken(
+    subject: RoomTokenSubject,
+    expiresAt: number,
+    now = Date.now(),
+  ): Promise<string> {
+    return new SignJWT({
+      type: TOKEN_TYPE,
+      roomId: subject.roomId,
+      participantId: subject.participantId,
+    })
+      .setProtectedHeader({ alg: TOKEN_ALGORITHM, typ: "JWT" })
+      .setSubject(subject.participantId)
+      .setIssuedAt(Math.floor(now / 1000))
+      .setExpirationTime(Math.floor(expiresAt / 1000))
+      .sign(this.key);
   }
 
-  public readToken(roomId: string, request: Request): string | null {
-    const prefix = `${cookieName(roomId)}=`;
-    return (
-      request.headers
-        .get("Cookie")
-        ?.split(";")
-        .map((entry) => entry.trim())
-        .find((entry) => entry.startsWith(prefix))
-        ?.slice(prefix.length) ?? null
-    );
-  }
-
-  public createCookie(
-    roomId: string,
+  /** Verifies the signature, expiry, token type, and room binding. */
+  public async verifyToken(
     token: string,
-    requestUrl: string,
-  ): string {
-    const secure = isSecureRequest(requestUrl, this.environment);
-    return `${cookieName(roomId)}=${token}; Path=/api/rooms/${roomId}; HttpOnly; SameSite=Lax; Max-Age=${this.roomTtlSeconds}${secure ? "; Secure" : ""}`;
+    roomId: string,
+    now = Date.now(),
+  ): Promise<RoomTokenPayload> {
+    try {
+      const { payload } = await jwtVerify(token, this.key, {
+        algorithms: [TOKEN_ALGORITHM],
+        currentDate: new Date(now),
+      });
+      const participantId =
+        typeof payload.participantId === "string"
+          ? payload.participantId
+          : payload.sub;
+      if (
+        payload.type !== TOKEN_TYPE ||
+        payload.roomId !== roomId ||
+        typeof participantId !== "string" ||
+        participantId.length === 0
+      ) {
+        throw new Error("Invalid room token payload.");
+      }
+      return { ...payload, type: TOKEN_TYPE, roomId, participantId };
+    } catch (error) {
+      if (error instanceof jwtErrors.JWTExpired) {
+        throw new TokenError("SESSION_EXPIRED", "Your room session has ended.");
+      }
+      throw new TokenError("SESSION_INVALID", "Your room session has ended.");
+    }
   }
 
-  public clearCookie(roomId: string, requestUrl: string): string {
-    const secure = isSecureRequest(requestUrl, this.environment);
-    return `${cookieName(roomId)}=; Path=/api/rooms/${roomId}; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`;
+  /** Reads a bearer token from the Authorization header. */
+  public readToken(request: Request): string | null {
+    const header = request.headers.get("Authorization");
+    if (!header) return null;
+    const match = header.match(/^Bearer\s+(.+)$/i);
+    return match?.[1]?.trim() || null;
+  }
+
+  /**
+   * Browsers cannot set headers on a WebSocket handshake, so the client
+   * passes the same bearer token in the `access_token` query parameter.
+   */
+  public readSocketToken(request: Request): string | null {
+    const token = new URL(request.url).searchParams.get("access_token");
+    return token?.trim() || this.readToken(request);
+  }
+}
+
+export class TokenError extends Error {
+  constructor(
+    public readonly code: "SESSION_INVALID" | "SESSION_EXPIRED",
+    message: string,
+  ) {
+    super(message);
+    this.name = "TokenError";
   }
 }

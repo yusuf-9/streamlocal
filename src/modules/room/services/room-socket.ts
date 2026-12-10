@@ -21,6 +21,11 @@ const SESSION_ENDED_CODES = [
  * reconnection and renews the participant session before reconnecting.
  */
 export default class RoomSocketService {
+  private stopped = false;
+  private socket: WebSocket | null = null;
+  private retry = 0;
+  private retryTimer = 0;
+
   constructor(
     private readonly roomId: string,
     private readonly api: RoomsApi,
@@ -28,98 +33,145 @@ export default class RoomSocketService {
   ) {}
 
   public connect(): () => void {
-    let stopped = false;
-    let socket: WebSocket | null = null;
-    let retry = 0;
-    let retryTimer = 0;
-    const state = () => this.store.getState();
+    this.stopped = false;
+    this.retry = 0;
+    void this.open();
+    return () => this.disconnect();
+  }
 
-    const scheduleRetry = () => {
-      retry += 1;
-      retryTimer = window.setTimeout(
-        () => void connect(),
-        Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.min(retry, 4)),
-      );
-    };
+  /**
+   * Best-effort immediate departure used on page unload. Sends the leave
+   * protocol event instead of only dropping the socket so other participants
+   * see a leave rather than a reconnect.
+   */
+  public leave(): void {
+    if (this.stopped) return;
 
-    const connect = async (): Promise<void> => {
-      if (stopped) return;
+    const socket = this.socket;
+    this.stop();
 
+    if (socket?.readyState === WebSocket.OPEN) {
       try {
-        if (retry > 0) {
-          const renewed = await this.api.renewRoomSession(this.roomId);
-          state().setSnapshot(renewed.snapshot);
-        }
-        if (stopped) return;
-
-        const socketUrl = new URL(
-          `/api/rooms/${this.roomId}/socket`,
-          window.location.href,
+        socket.send(
+          JSON.stringify(
+            clientToServerMessageSchemas.PARTICIPANT_LEAVE.parse({
+              version: PROTOCOL_VERSION,
+              type: EVENTS.PARTICIPANT_LEAVE,
+            }),
+          ),
         );
-        socketUrl.protocol =
-          window.location.protocol === "https:" ? "wss:" : "ws:";
-        socket = new WebSocket(socketUrl);
+      } catch {
+        // The page is going away; a failed send falls back to the server's
+        // unexpected-disconnect grace period.
+      }
+    }
+    socket?.close(1000, "Participant left");
+  }
 
-        socket.onopen = () => {
-          retry = 0;
-          state().setConnection("Connected");
-          socket?.send(
-            JSON.stringify(
-              clientToServerMessageSchemas.ROOM_RESUME.parse({
-                version: PROTOCOL_VERSION,
-                type: EVENTS.ROOM_RESUME,
-              }),
-            ),
-          );
-        };
+  public disconnect(): void {
+    this.stop();
+    this.socket?.close();
+  }
 
-        socket.onmessage = (event) => {
-          let value: unknown;
-          try {
-            value = JSON.parse(String(event.data)) as unknown;
-          } catch {
-            return;
-          }
+  private stop(): void {
+    this.stopped = true;
+    window.clearTimeout(this.retryTimer);
+  }
 
-          const parsed = serverToClientMessageSchema.safeParse(value);
-          if (!parsed.success) return;
-          const message = parsed.data;
+  private state() {
+    return this.store.getState();
+  }
 
-          if (message.type === EVENTS.ROOM_SNAPSHOT) {
-            state().setSnapshot(message.snapshot);
-          } else if (message.type !== EVENTS.ERROR) {
-            state().applyParticipant(message.type, message.participant);
-          }
-        };
+  private scheduleRetry(): void {
+    this.retry += 1;
+    this.retryTimer = window.setTimeout(
+      () => void this.open(),
+      Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.min(this.retry, 4)),
+    );
+  }
 
-        socket.onclose = () => {
-          if (stopped) return;
-          state().setConnection("Reconnecting…");
-          scheduleRetry();
-        };
+  private async open(): Promise<void> {
+    if (this.stopped) return;
 
-        socket.onerror = () => socket?.close();
-      } catch (error) {
-        if (
-          error instanceof ApiRequestError &&
-          SESSION_ENDED_CODES.includes(error.code)
-        ) {
-          stopped = true;
-          state().endSession();
+    try {
+      if (this.retry > 0) {
+        const renewed = await this.api.renewRoomSession(this.roomId);
+        this.state().setSnapshot(renewed.snapshot);
+      }
+      if (this.stopped) return;
+
+      const token = this.api.getRoomToken(this.roomId);
+      if (!token) {
+        this.stopped = true;
+        this.state().endSession();
+        return;
+      }
+
+      const socketUrl = new URL(
+        `/api/rooms/${this.roomId}/socket`,
+        window.location.href,
+      );
+      socketUrl.protocol =
+        window.location.protocol === "https:" ? "wss:" : "ws:";
+      socketUrl.searchParams.set("access_token", token);
+      const socket = new WebSocket(socketUrl);
+      this.socket = socket;
+
+      socket.onopen = () => {
+        if (this.socket !== socket) return;
+        this.retry = 0;
+        this.state().setConnection("Connected");
+        socket.send(
+          JSON.stringify(
+            clientToServerMessageSchemas.ROOM_RESUME.parse({
+              version: PROTOCOL_VERSION,
+              type: EVENTS.ROOM_RESUME,
+            }),
+          ),
+        );
+      };
+
+      socket.onmessage = (event) => {
+        if (this.socket !== socket) return;
+
+        let value: unknown;
+        try {
+          value = JSON.parse(String(event.data)) as unknown;
+        } catch {
           return;
         }
-        if (stopped) return;
-        state().setConnection("Reconnecting…");
-        scheduleRetry();
+
+        const parsed = serverToClientMessageSchema.safeParse(value);
+        if (!parsed.success) return;
+        const message = parsed.data;
+
+        if (message.type === EVENTS.ROOM_SNAPSHOT) {
+          this.state().setSnapshot(message.snapshot);
+        } else if (message.type !== EVENTS.ERROR) {
+          this.state().applyParticipant(message.type, message.participant);
+        }
+      };
+
+      socket.onclose = () => {
+        if (this.socket !== socket || this.stopped) return;
+        this.state().setConnection("Reconnecting…");
+        this.scheduleRetry();
+      };
+
+      socket.onerror = () => socket.close();
+    } catch (error) {
+      if (
+        error instanceof ApiRequestError &&
+        SESSION_ENDED_CODES.includes(error.code)
+      ) {
+        this.stopped = true;
+        this.api.clearRoomSession(this.roomId);
+        this.state().endSession();
+        return;
       }
-    };
-
-    void connect();
-
-    return () => {
-      stopped = true;
-      window.clearTimeout(retryTimer);
-      socket?.close();
-    };
+      if (this.stopped) return;
+      this.state().setConnection("Reconnecting…");
+      this.scheduleRetry();
+    }
   }
 }

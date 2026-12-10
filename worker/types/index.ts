@@ -9,6 +9,7 @@ export interface Env {
   MAX_UPLOAD_BYTES: string;
   ROOM_TTL_SECONDS: string;
   RECONNECT_GRACE_SECONDS: string;
+  JWT_SECRET?: string;
   TURNSTILE_SITE_KEY?: string;
   R2_ACCOUNT_ID?: string;
   R2_BUCKET_NAME?: string;

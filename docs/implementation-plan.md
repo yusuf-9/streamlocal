@@ -32,7 +32,7 @@ Use `test-apps/cloudflare-starter` as the reference for media processing, upload
 **Work**
 
 - Build the landing page and create-room form, including display name and Turnstile flow.
-- Implement Worker room-create, room-status, join, session, and leave routes, with Durable Object persistence, room ID generation, expiry, capacity, participant identity, host role, and session cookie behavior.
+- Implement Worker room-create, room-status, join, session, and leave routes, with Durable Object persistence, room ID generation, expiry, capacity, participant identity, host role, and signed participant JWT behavior.
 - Build the join form and distinct room page shell. Handle expired/full links and useful next actions.
 - After room creation, show a copyable invite URL. Opening an invite link should resolve room status, collect a name when needed, join, and navigate into the room. Refresh/reconnect should restore the same participant session when valid.
 - Add room snapshot and participant roster plumbing over the shared room state/WebSocket protocol. Keep in-room media, audio, and chat controls out of this phase.

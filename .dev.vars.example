@@ -1,4 +1,6 @@
 # Add service credentials here for local integration work. Do not commit real values.
+# Required in production; development falls back to a local-only secret.
+JWT_SECRET=
 TURNSTILE_SECRET_KEY=
 TURNSTILE_SITE_KEY=
 REALTIME_SFU_APP_ID=

@@ -102,11 +102,9 @@ export default class RoomRouter {
     }
 
     const roomId = crypto.randomUUID();
-    const token = this.sessions.createToken();
-    const snapshot = await this.rooms.create(
+    const { snapshot, token } = await this.rooms.create(
       roomId,
       body.data.displayName,
-      await this.sessions.hash(token),
       Date.now(),
     );
 
@@ -116,9 +114,9 @@ export default class RoomRouter {
         roomId,
         inviteUrl: new URL(`/rooms/${roomId}`, url.origin).toString(),
         snapshot,
+        token,
       },
       201,
-      this.sessions.createCookie(roomId, token, request.url),
     );
   }
 
@@ -126,14 +124,10 @@ export default class RoomRouter {
     roomId: string,
     request: Request,
   ): Promise<Response> {
-    const token = this.sessions.readToken(roomId, request);
+    const token = this.sessions.readToken(request);
     if (token) {
       try {
-        const snapshot = await this.rooms.restore(
-          roomId,
-          await this.sessions.hash(token),
-          Date.now(),
-        );
+        const snapshot = await this.rooms.restore(roomId, token, Date.now());
         return jsonResponse({ version: 1, kind: "joined", snapshot });
       } catch (error) {
         if (
@@ -167,28 +161,21 @@ export default class RoomRouter {
       );
     }
 
-    const token =
-      this.sessions.readToken(roomId, request) ?? this.sessions.createToken();
-    const snapshot = await this.rooms.join(
+    const { snapshot, token } = await this.rooms.join(
       roomId,
       body.data.displayName,
-      await this.sessions.hash(token),
       Date.now(),
       body.data.microphoneAvailable,
     );
 
-    return jsonResponse(
-      { version: 1, snapshot },
-      200,
-      this.sessions.createCookie(roomId, token, request.url),
-    );
+    return jsonResponse({ version: 1, snapshot, token }, 200);
   }
 
   private async renewSession(
     roomId: string,
     request: Request,
   ): Promise<Response> {
-    const token = this.sessions.readToken(roomId, request);
+    const token = this.sessions.readToken(request);
     if (!token) {
       throw new CustomError(
         401,
@@ -197,29 +184,21 @@ export default class RoomRouter {
       );
     }
 
-    const snapshot = await this.rooms.restore(
+    const { snapshot, token: renewedToken } = await this.rooms.renew(
       roomId,
-      await this.sessions.hash(token),
+      token,
       Date.now(),
     );
-    return jsonResponse(
-      { version: 1, snapshot },
-      200,
-      this.sessions.createCookie(roomId, token, request.url),
-    );
+    return jsonResponse({ version: 1, snapshot, token: renewedToken }, 200);
   }
 
   private async leaveRoom(roomId: string, request: Request): Promise<Response> {
-    const token = this.sessions.readToken(roomId, request);
+    const token = this.sessions.readToken(request);
     if (token) {
-      await this.rooms.leave(roomId, await this.sessions.hash(token));
+      await this.rooms.leave(roomId, token, Date.now());
     }
 
-    return jsonResponse(
-      { version: 1, ok: true },
-      200,
-      this.sessions.clearCookie(roomId, request.url),
-    );
+    return jsonResponse({ version: 1, ok: true }, 200);
   }
 
   private async initializeDevelopmentRoom(

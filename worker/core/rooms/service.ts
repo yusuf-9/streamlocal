@@ -1,3 +1,4 @@
+import type { RoomAccess } from "./index";
 import type { RoomSnapshot } from "../../../src/shared/rest";
 import CustomError from "../../utility-types/error";
 import type { Env } from "../../types";
@@ -21,13 +22,10 @@ export default class RoomService {
   public async create(
     roomId: string,
     displayName: string,
-    sessionHash: string,
     now: number,
-  ): Promise<RoomSnapshot> {
+  ): Promise<RoomAccess> {
     return this.execute(() =>
-      this.namespace
-        .getByName(roomId)
-        .createRoom(roomId, displayName, sessionHash, now),
+      this.namespace.getByName(roomId).createRoom(roomId, displayName, now),
     );
   }
 
@@ -38,30 +36,43 @@ export default class RoomService {
   public async join(
     roomId: string,
     displayName: string,
-    sessionHash: string,
     now: number,
     microphoneAvailable = false,
-  ): Promise<RoomSnapshot> {
+  ): Promise<RoomAccess> {
     return this.execute(() =>
       this.namespace
         .getByName(roomId)
-        .join(displayName, sessionHash, now, microphoneAvailable),
+        .join(displayName, now, microphoneAvailable),
     );
   }
 
   public async restore(
     roomId: string,
-    sessionHash: string,
+    token: string,
     now: number,
   ): Promise<RoomSnapshot> {
     return this.execute(() =>
-      this.namespace.getByName(roomId).restore(sessionHash, now),
+      this.namespace.getByName(roomId).restore(token, now),
     );
   }
 
-  public async leave(roomId: string, sessionHash: string): Promise<void> {
+  public async renew(
+    roomId: string,
+    token: string,
+    now: number,
+  ): Promise<RoomAccess> {
     return this.execute(() =>
-      this.namespace.getByName(roomId).leave(sessionHash),
+      this.namespace.getByName(roomId).renew(token, now),
+    );
+  }
+
+  public async leave(
+    roomId: string,
+    token: string,
+    now: number,
+  ): Promise<void> {
+    return this.execute(() =>
+      this.namespace.getByName(roomId).leave(token, now),
     );
   }
 

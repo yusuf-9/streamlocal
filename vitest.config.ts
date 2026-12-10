@@ -13,5 +13,6 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["worker/**/*.test.ts", "src/**/*.test.ts"],
+    setupFiles: ["./worker/testing/vitest.setup.ts"],
   },
 });

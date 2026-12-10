@@ -26,17 +26,14 @@ export async function retryPromiseIfFails<T>(
   throw new Error("Unreachable code");
 }
 
-export function jsonResponse(
-  body: unknown,
-  status = 200,
-  cookie?: string,
-): Response {
-  const headers = new Headers({
-    "Cache-Control": "no-store",
-    "Content-Type": "application/json",
+export function jsonResponse(body: unknown, status = 200): Response {
+  return Response.json(body, {
+    status,
+    headers: {
+      "Cache-Control": "no-store",
+      "Content-Type": "application/json",
+    },
   });
-  if (cookie) headers.append("Set-Cookie", cookie);
-  return Response.json(body, { status, headers });
 }
 
 export async function readJsonBody(request: Request): Promise<unknown> {

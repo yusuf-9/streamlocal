@@ -10,10 +10,7 @@ export default {
     const config = new Config(env);
     return new Server({
       config,
-      sessions: new SessionService(
-        config.app.roomTtlSeconds,
-        config.app.environment,
-      ),
+      sessions: new SessionService(config.jwt.secret),
       rooms: new RoomService(env.ROOMS),
       assets: env.ASSETS,
     }).fetch(request);
