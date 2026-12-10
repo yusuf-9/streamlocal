@@ -4,8 +4,8 @@ import { useDependencies } from "@/app/contexts/dependency.context";
 import { routes } from "@/app/config/routes";
 import { usePublicConfig } from "@/app/providers/public-config.context";
 import type { Notice } from "@/common/models/notice";
-import { errorMessage, isLocalHost } from "@/common/utils";
-import TurnstileService from "../services/turnstile";
+import { errorMessage } from "@/common/utils";
+import TurnstileService from "@/common/services/turnstile";
 
 type Props = {
   onNotice: (notice: Notice) => void;
@@ -23,7 +23,6 @@ export default function useCreateRoom({ onNotice }: Props) {
   const requestChallenge = async (): Promise<string> => {
     const siteKey = config?.turnstileSiteKey;
     if (!siteKey) {
-      if (isLocalHost()) return "local-development";
       throw new Error(
         "The security check is not configured yet. Please try again later.",
       );

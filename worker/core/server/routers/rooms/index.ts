@@ -77,29 +77,7 @@ export default class RoomRouter {
       );
     }
 
-    const localChallenge =
-      this.isLocalDevelopment(url) &&
-      body.data.turnstileToken === "local-development";
-    const verifier =
-      this.turnstile ??
-      (localChallenge
-        ? undefined
-        : new CloudflareTurnstileVerifier(this.config));
-    const verified =
-      localChallenge ||
-      (verifier
-        ? await verifier.verify(
-            body.data.turnstileToken,
-            request.headers.get("CF-Connecting-IP") ?? undefined,
-          )
-        : false);
-    if (!verified) {
-      throw new CustomError(
-        403,
-        "TURNSTILE_FAILED",
-        "The security check could not be verified. Please try again.",
-      );
-    }
+    await this.verifyTurnstile(body.data.turnstileToken, request);
 
     const roomId = crypto.randomUUID();
     const { snapshot, token } = await this.rooms.create(
@@ -151,7 +129,10 @@ export default class RoomRouter {
     return jsonResponse(body);
   }
 
-  private async joinRoom(roomId: string, request: Request): Promise<Response> {
+  private async joinRoom(
+    roomId: string,
+    request: Request,
+  ): Promise<Response> {
     const body = joinRoomRequestSchema.safeParse(await readJsonBody(request));
     if (!body.success) {
       throw new CustomError(
@@ -161,6 +142,8 @@ export default class RoomRouter {
       );
     }
 
+    await this.verifyTurnstile(body.data.turnstileToken, request);
+
     const { snapshot, token } = await this.rooms.join(
       roomId,
       body.data.displayName,
@@ -169,6 +152,30 @@ export default class RoomRouter {
     );
 
     return jsonResponse({ version: 1, snapshot, token }, 200);
+  }
+
+  private async verifyTurnstile(token: string, request: Request): Promise<void> {
+    let verifier: TurnstileVerifier;
+    try {
+      verifier = this.turnstile ?? new CloudflareTurnstileVerifier(this.config);
+    } catch {
+      throw new CustomError(
+        503,
+        "TURNSTILE_NOT_CONFIGURED",
+        "The security check is not configured yet. Please try again later.",
+      );
+    }
+    const verified = await verifier.verify(
+      token,
+      request.headers.get("CF-Connecting-IP") ?? undefined,
+    );
+    if (!verified) {
+      throw new CustomError(
+        403,
+        "TURNSTILE_FAILED",
+        "The security check could not be verified. Please try again.",
+      );
+    }
   }
 
   private async renewSession(

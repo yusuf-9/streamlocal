@@ -4,13 +4,13 @@ export interface Env {
   ASSETS: Fetcher;
   ROOMS: DurableObjectNamespace<Room>;
   MEDIA: R2Bucket;
-  APP_ENV: string;
+  APP_ENV: "development" | "production";
   MAX_PARTICIPANTS: string;
   MAX_UPLOAD_BYTES: string;
   ROOM_TTL_SECONDS: string;
   RECONNECT_GRACE_SECONDS: string;
-  JWT_SECRET?: string;
-  TURNSTILE_SITE_KEY?: string;
+  JWT_SECRET: string;
+  TURNSTILE_SITE_KEY: string;
   R2_ACCOUNT_ID?: string;
   R2_BUCKET_NAME?: string;
   R2_ACCESS_KEY_ID?: string;

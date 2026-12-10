@@ -49,6 +49,8 @@ function createServer() {
     MAX_UPLOAD_BYTES: "2147483648",
     ROOM_TTL_SECONDS: "86400",
     RECONNECT_GRACE_SECONDS: "120",
+    JWT_SECRET: "test-jwt-secret-that-is-long-enough-for-validation",
+    TURNSTILE_SITE_KEY: "test-site-key",
   } as unknown as Env;
   const config = new Config(env);
   const verifier = { verify: vi.fn(async () => true) };
@@ -144,7 +146,7 @@ describe("Room HTTP routes", () => {
   });
 
   it("joins with a listener-capable session and returns a token", async () => {
-    const { server, rooms } = createServer();
+    const { server, rooms, verifier } = createServer();
     const response = await server.fetch(
       new Request(`http://localhost/api/rooms/${snapshot.roomId}/join`, {
         method: "POST",
@@ -153,11 +155,13 @@ describe("Room HTTP routes", () => {
           version: 1,
           displayName: "Sam",
           microphoneAvailable: false,
+          turnstileToken: "join-challenge",
         }),
       }),
     );
 
     expect(response.status).toBe(200);
+    expect(verifier.verify).toHaveBeenCalledWith("join-challenge", undefined);
     expect(rooms.join).toHaveBeenCalledWith(
       snapshot.roomId,
       "Sam",
@@ -225,7 +229,7 @@ describe("Room HTTP routes", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       version: 1,
-      turnstileSiteKey: null,
+      turnstileSiteKey: "test-site-key",
       maxParticipants: 12,
       maxUploadBytes: 2_147_483_648,
       roomTtlSeconds: 86_400,

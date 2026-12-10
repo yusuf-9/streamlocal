@@ -53,12 +53,14 @@ export default class RoomsApi {
     roomId: string,
     displayName: string,
     microphoneAvailable: boolean,
+    turnstileToken: string,
   ): Promise<JoinRoomResponse> {
     const result = joinRoomResponseSchema.parse(
       await this.http.post(`/api/rooms/${roomId}/join`, {
         version: 1,
         displayName,
         microphoneAvailable,
+        turnstileToken,
       }),
     );
     this.sessions.write(roomId, result.token);

@@ -28,7 +28,11 @@ describe("REST contracts", () => {
 
   it("defaults an absent microphone flag to listener mode", () => {
     expect(
-      joinRoomRequestSchema.parse({ version: 1, displayName: "Sam" })
+      joinRoomRequestSchema.parse({
+        version: 1,
+        displayName: "Sam",
+        turnstileToken: "challenge",
+      })
         .microphoneAvailable,
     ).toBe(false);
   });

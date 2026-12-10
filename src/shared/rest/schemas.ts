@@ -68,6 +68,7 @@ export const joinRoomRequestSchema = z.object({
     .transform(normalizeDisplayName)
     .pipe(z.string().min(1).max(40)),
   microphoneAvailable: z.boolean().default(false),
+  turnstileToken: z.string().min(1).max(4096),
 });
 
 export const joinRoomResponseSchema = z.object({

@@ -19,6 +19,8 @@ function createRoom(maxParticipants = 12) {
     MAX_UPLOAD_BYTES: "2147483648",
     ROOM_TTL_SECONDS: "86400",
     RECONNECT_GRACE_SECONDS: "120",
+    JWT_SECRET: "test-jwt-secret-that-is-long-enough-for-validation",
+    TURNSTILE_SITE_KEY: "test-site-key",
   } as unknown as Env;
   return { room: new Room(context, env), context };
 }

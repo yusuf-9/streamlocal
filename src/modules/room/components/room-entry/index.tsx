@@ -12,8 +12,16 @@ type Props = {
 export default function RoomEntry({ roomId }: Props) {
   const navigate = useNavigate();
   const config = usePublicConfig();
-  const { status, notice, busy, micNote, name, setName, join } =
-    useRoomEntry(roomId);
+  const {
+    status,
+    notice,
+    busy,
+    micNote,
+    name,
+    setName,
+    join,
+    challengeContainer,
+  } = useRoomEntry(roomId);
   const goHome = () => navigate(routes.home);
 
   if (!status && !notice) {
@@ -123,6 +131,12 @@ export default function RoomEntry({ roomId }: Props) {
             onChange={(event) => setName(event.target.value)}
             placeholder="What should we call you?"
             required
+          />
+          <div
+            id="join-turnstile-widget"
+            ref={challengeContainer}
+            className="challenge-widget challenge-hidden"
+            aria-live="polite"
           />
           <div className="mic-notice">
             <span aria-hidden="true">◉</span>

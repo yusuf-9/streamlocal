@@ -19,17 +19,17 @@ Cloudflare does not publish one starter with this entire product stack pre-wired
 
 1. Install Node.js 20+ and npm, then run `npm install` from this directory.
 2. Run `npm run dev`. The Vite Cloudflare plugin runs the Worker and local bindings.
-3. Optional service credentials belong in `.dev.vars` (copy `.dev.vars.example`). For deployed room creation, set the public `TURNSTILE_SITE_KEY` Worker variable and the `TURNSTILE_SECRET_KEY` Worker secret. Deployed environments must also set a `JWT_SECRET` Worker secret (development falls back to a local-only secret). Never put secrets in `vars`, source code, or client configuration.
+3. Copy `.dev.vars.example` to `.dev.vars` and fill in the required local values. `worker/core/config` is the runtime environment contract: required settings have no code defaults, and startup fails when they are missing or invalid. The example file documents that contract; Wrangler config only declares Cloudflare bindings and resources.
 4. Run `npm run build`, `npm run lint`, `npm run typecheck`, `npm test`, and `npm run format:check` before pushing.
 
-Wrangler provisions local SQLite-backed Durable Objects and local R2 emulation by default. No Cloudflare account is needed for local work. To test deployed services, create the named development R2 bucket and deploy with `npm run deploy`. Add integration secrets with `wrangler secret put <NAME> --env development`; production has its own bindings and secrets. The R2 bucket must remain private and be configured with CORS for the deployed application origin and local development origin when browser uploads are introduced.
+Wrangler provisions local SQLite-backed Durable Objects and local R2 emulation by default. The Worker and room settings run locally; both room creation and joining require a configured Turnstile widget and call Cloudflare's verification endpoint. Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in `.dev.vars` for local use. If the site key is missing, the client displays a configuration error; if server verification credentials are missing, room creation and joining fail closed with a configuration error. To deploy, configure `APP_ENV`, `MAX_PARTICIPANTS`, `MAX_UPLOAD_BYTES`, `ROOM_TTL_SECONDS`, and `RECONNECT_GRACE_SECONDS` as Worker variables for each environment, plus `TURNSTILE_SITE_KEY` as a variable and `JWT_SECRET` and `TURNSTILE_SECRET_KEY` as secrets. `TURNSTILE_SITE_KEY` must match the Turnstile widget allowed origins. Missing required app settings or `JWT_SECRET` stop Worker startup. Then create the named environment R2 bucket and deploy with `npm run deploy:production` (or `npm run deploy` for development). Add the Phase 2 integration secrets only when enabling those integrations. Keep R2 private; configure CORS for deployed and local origins when browser uploads are introduced.
 
 ## Cloudflare services
 
 - Workers serves static assets and API routes.
 - SQLite Durable Objects own room state and hibernating WebSockets.
 - A private R2 bucket is bound for later media storage.
-- Realtime SFU and TURN are typed server-side service boundaries for Phase 2. Room creation verifies Turnstile server-side; only its site key is public. Local `localhost` development accepts the fixed `local-development` challenge token.
+- Realtime SFU and TURN are typed server-side service boundaries for Phase 2. Room creation verifies Turnstile server-side; only its site key is public. Local development uses the same Turnstile challenge and verification flow as production.
 - Room expiry and reconnect reservations are enforced by the Durable Object. Edge rate limits and media cleanup remain later work.
 
 ## Environments

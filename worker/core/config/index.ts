@@ -2,22 +2,15 @@ import { z } from "zod";
 import type { Env } from "../../types";
 
 const ApplicationConfigSchema = z.object({
-  environment: z.enum(["development", "production"]).default("development"),
-  maxParticipants: z.coerce.number().int().min(2).max(12).default(12),
-  maxUploadBytes: z.coerce.number().int().positive().default(2_147_483_648),
-  roomTtlSeconds: z.coerce.number().int().positive().default(86_400),
-  reconnectGraceSeconds: z.coerce.number().int().positive().default(120),
+  environment: z.enum(["development", "production"]),
+  maxParticipants: z.coerce.number().int().min(2).max(12),
+  maxUploadBytes: z.coerce.number().int().positive(),
+  roomTtlSeconds: z.coerce.number().int().positive(),
+  reconnectGraceSeconds: z.coerce.number().int().positive(),
 });
 
 const RequiredSecret = z.string().trim().min(1);
 const JwtSecret = z.string().trim().min(32);
-
-/**
- * Local development only. Production deployments must provide JWT_SECRET as a
- * Worker secret; the fallback is never used when APP_ENV is "production".
- */
-const DEVELOPMENT_JWT_SECRET =
-  "streamlocal-development-jwt-secret-no-production-use";
 
 export interface ApplicationConfig {
   environment: "development" | "production";
@@ -116,14 +109,9 @@ export default class Config {
   }
 
   private validateJwtConfig(): JwtConfig {
-    const configured = this.env.JWT_SECRET?.trim();
-    const secret =
-      configured ||
-      (this.app.environment === "development" ? DEVELOPMENT_JWT_SECRET : "");
-
     return this.validateServiceConfig(
       z.object({ secret: JwtSecret }),
-      { secret },
+      { secret: this.env.JWT_SECRET },
       "JWT configuration is incomplete. Set JWT_SECRET for this environment.",
     );
   }

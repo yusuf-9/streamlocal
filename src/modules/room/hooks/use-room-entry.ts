@@ -1,14 +1,26 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import type { Notice } from "@/common/models/notice";
 import ApiRequestError from "@/common/models/api-error";
 import { errorMessage } from "@/common/utils";
 import type { RoomStatus } from "@/shared/rest";
+import TurnstileService from "@/common/services/turnstile";
+import { usePublicConfig } from "@/app/providers/public-config.context";
 import { useRoomDependencies } from "../contexts/dependencies.context";
 import { useRoomStore } from "../contexts/store.context";
 
 /** Coordinates pre-join status, microphone checks, and the join request. */
 export default function useRoomEntry(roomId: string) {
   const { api, microphone } = useRoomDependencies();
+  const config = usePublicConfig();
+  const challengeContainer = useRef<HTMLDivElement>(null);
+  const turnstile = useMemo(() => new TurnstileService(), []);
   const setSnapshot = useRoomStore((state) => state.setSnapshot);
   const [status, setStatus] = useState<RoomStatus | null>(null);
   const [name, setName] = useState("");
@@ -38,25 +50,48 @@ export default function useRoomEntry(roomId: string) {
     setNotice(null);
     setMicNote("");
 
-    let microphoneAvailable = false;
     try {
-      microphoneAvailable = await microphone.checkAvailability();
-      setMicNote(
-        microphoneAvailable
-          ? "Microphone permission is ready. Voice calling will be available in the next phase."
-          : "No microphone was found. You can still enter as a listener.",
+      if (!config?.turnstileSiteKey) {
+        throw new Error(
+          "The security check is not configured yet. Please try again later.",
+        );
+      }
+      const container = challengeContainer.current;
+      if (!container) {
+        throw new Error(
+          "The security check could not be loaded. Please try again.",
+        );
+      }
+      const token = await turnstile.challenge(
+        container,
+        config.turnstileSiteKey,
       );
-    } catch {
-      setMicNote(
-        "Microphone access was not granted. You can still enter as a listener.",
-      );
-    }
 
-    try {
-      const joined = await api.joinRoom(roomId, name, microphoneAvailable);
+      let microphoneAvailable = false;
+      try {
+        microphoneAvailable = await microphone.checkAvailability();
+        setMicNote(
+          microphoneAvailable
+            ? "Microphone permission is ready. Voice calling will be available in the next phase."
+            : "No microphone was found. You can still enter as a listener.",
+        );
+      } catch {
+        setMicNote(
+          "Microphone access was not granted. You can still enter as a listener.",
+        );
+      }
+
+      const joined = await api.joinRoom(
+        roomId,
+        name,
+        microphoneAvailable,
+        token,
+      );
       setSnapshot(joined.snapshot);
     } catch (error) {
       setNotice({ title: "Could not join", detail: errorMessage(error) });
+      turnstile.reset();
+      challengeContainer.current?.replaceChildren();
       const code = error instanceof ApiRequestError ? error.code : undefined;
       if (code === "ROOM_FULL") {
         setStatus((current) =>
@@ -73,5 +108,15 @@ export default function useRoomEntry(roomId: string) {
     }
   };
 
-  return { status, notice, busy, micNote, name, setName, join, refresh };
+  return {
+    status,
+    notice,
+    busy,
+    micNote,
+    name,
+    setName,
+    join,
+    refresh,
+    challengeContainer,
+  };
 }
