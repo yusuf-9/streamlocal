@@ -298,6 +298,7 @@ All request and response bodies are versioned, validated JSON except media bodie
 | Method and path                                       | Purpose / authorization                                                                                                                                                                     |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /` and static assets                             | Landing page and SPA assets.                                                                                                                                                                |
+| `GET /api/config/public`                              | Return the Turnstile site key and safe product limits used to render the entry flow.                                                                                                        |
 | `POST /api/rooms`                                     | Verify Turnstile and rate limit; create room and host membership; return room ID/link and session cookie.                                                                                   |
 | `GET /api/rooms/:roomId`                              | Return room snapshot, participant roster, playback/video summary, server time, and expiry; requires active room session after join, with a limited pre-join room status response as needed. |
 | `POST /api/rooms/:roomId/join`                        | Verify bot/rate policy, validate name/capacity/expiry, reserve or create participant identity, set session cookie, return snapshot and voice setup details.                                 |
@@ -486,8 +487,9 @@ TURNSTILE_SECRET_KEY
 Public/client configuration:
 
 ```text
-MAX_ROOM_PARTICIPANTS=12
-MAX_FILE_BYTES=2147483648
+TURNSTILE_SITE_KEY
+MAX_PARTICIPANTS=12
+MAX_UPLOAD_BYTES=2147483648
 ROOM_TTL_SECONDS=86400
 RECONNECT_GRACE_SECONDS=120
 UPLOAD_START_BUFFER_SECONDS=120

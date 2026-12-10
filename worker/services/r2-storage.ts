@@ -1,7 +1,11 @@
-import Config, { type R2SignerConfig } from "../config";
+import Config, { type R2SignerConfig } from "../core/config";
 
 export interface PrivateObjectStorage {
-  signPut(key: string, contentType: string, expiresSeconds: number): Promise<string>;
+  signPut(
+    key: string,
+    contentType: string,
+    expiresSeconds: number,
+  ): Promise<string>;
   signGet(key: string, expiresSeconds: number): Promise<string>;
   deletePrefix(prefix: string): Promise<void>;
 }
@@ -16,7 +20,7 @@ export class R2PrivateStorage implements PrivateObjectStorage {
     this.signer = config.getR2SignerConfig();
   }
 
-  async signPut(
+  public async signPut(
     _key: string,
     _contentType: string,
     _expiresSeconds: number,
@@ -29,7 +33,7 @@ export class R2PrivateStorage implements PrivateObjectStorage {
     throw new Error("R2 signing adapter is wired in the video phase.");
   }
 
-  async signGet(_key: string, _expiresSeconds: number): Promise<string> {
+  public async signGet(_key: string, _expiresSeconds: number): Promise<string> {
     void _key;
     void _expiresSeconds;
     void this.bucket;
@@ -37,7 +41,7 @@ export class R2PrivateStorage implements PrivateObjectStorage {
     throw new Error("R2 signing adapter is wired in the video phase.");
   }
 
-  async deletePrefix(_prefix: string): Promise<void> {
+  public async deletePrefix(_prefix: string): Promise<void> {
     void _prefix;
     void this.bucket;
     throw new Error("R2 prefix cleanup is wired in the video phase.");

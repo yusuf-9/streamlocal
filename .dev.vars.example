@@ -1,5 +1,6 @@
 # Add service credentials here for local integration work. Do not commit real values.
 TURNSTILE_SECRET_KEY=
+TURNSTILE_SITE_KEY=
 REALTIME_SFU_APP_ID=
 REALTIME_SFU_APP_SECRET=
 REALTIME_TURN_KEY_ID=

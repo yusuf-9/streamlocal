@@ -1,4 +1,4 @@
-import Config, { type TurnConfig } from "../config";
+import Config, { type TurnConfig } from "../core/config";
 
 export interface TurnCredentialService {
   createCredentials(ttlSeconds: number): Promise<IceServer[]>;
@@ -16,7 +16,8 @@ export class CloudflareTurnCredentials implements TurnCredentialService {
   constructor(config: Config) {
     this.config = config.getTurnConfig();
   }
-  async createCredentials(_ttlSeconds: number): Promise<IceServer[]> {
+
+  public async createCredentials(_ttlSeconds: number): Promise<IceServer[]> {
     void _ttlSeconds;
     void this.config;
     throw new Error("Realtime TURN adapter is not configured for phase 0.");

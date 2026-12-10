@@ -1,0 +1,103 @@
+import { z } from "zod";
+
+/**
+ * Shared REST contracts.
+ *
+ * Every transport payload is defined once here and inferred into a TypeScript
+ * type. Both the Worker router and the browser API client validate against
+ * these schemas.
+ */
+
+export const participantSchema = z.object({
+  id: z.string().uuid(),
+  displayName: z.string().min(1).max(40),
+  role: z.enum(["host", "viewer"]),
+  presence: z.enum(["active", "reconnecting"]),
+  microphoneAvailable: z.boolean().nullable(),
+});
+
+export const roomSnapshotSchema = z.object({
+  roomId: z.string().uuid(),
+  maxParticipants: z.number().int().positive(),
+  createdAt: z.number(),
+  expiresAt: z.number(),
+  hostParticipantId: z.string().uuid(),
+  participants: z.array(participantSchema),
+  selfParticipantId: z.string().uuid(),
+});
+
+export const publicConfigSchema = z.object({
+  version: z.literal(1),
+  turnstileSiteKey: z.string().nullable(),
+  maxParticipants: z.number().int().positive(),
+  maxUploadBytes: z.number().int().positive(),
+  roomTtlSeconds: z.number().int().positive(),
+});
+
+export const roomStatusSchema = z.object({
+  version: z.literal(1),
+  kind: z.enum(["joined", "active", "full", "expired"]),
+  snapshot: roomSnapshotSchema.optional(),
+  roomId: z.string().uuid().optional(),
+  expiresAt: z.number().optional(),
+  participantCount: z.number().int().nonnegative().optional(),
+  maxParticipants: z.number().int().positive().optional(),
+});
+
+export const createRoomRequestSchema = z.object({
+  version: z.literal(1),
+  displayName: z
+    .string()
+    .transform(normalizeDisplayName)
+    .pipe(z.string().min(1).max(40)),
+  turnstileToken: z.string().min(1).max(4096),
+});
+
+export const createRoomResponseSchema = z.object({
+  version: z.literal(1),
+  roomId: z.string().uuid(),
+  inviteUrl: z.string().url(),
+  snapshot: roomSnapshotSchema,
+});
+
+export const joinRoomRequestSchema = z.object({
+  version: z.literal(1),
+  displayName: z
+    .string()
+    .transform(normalizeDisplayName)
+    .pipe(z.string().min(1).max(40)),
+  microphoneAvailable: z.boolean().default(false),
+});
+
+export const joinRoomResponseSchema = z.object({
+  version: z.literal(1),
+  snapshot: roomSnapshotSchema,
+});
+
+export const apiErrorSchema = z.object({
+  version: z.literal(1).optional(),
+  error: z.object({ code: z.string(), message: z.string() }).optional(),
+});
+
+export const roomIdSchema = z.string().uuid();
+
+export type CreateRoomPayload = z.infer<typeof createRoomRequestSchema>;
+export type CreateRoomResponse = z.infer<typeof createRoomResponseSchema>;
+export type JoinRoomPayload = z.infer<typeof joinRoomRequestSchema>;
+export type JoinRoomResponse = z.infer<typeof joinRoomResponseSchema>;
+export type ApiErrorPayload = z.infer<typeof apiErrorSchema>;
+
+export function normalizeDisplayName(name: string): string {
+  return stripControlCharacters(name.normalize("NFKC"))
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function stripControlCharacters(value: string): string {
+  return Array.from(value)
+    .filter((character) => {
+      const codePoint = character.codePointAt(0) ?? 0;
+      return codePoint >= 32 && codePoint !== 127;
+    })
+    .join("");
+}

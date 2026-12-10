@@ -1,9 +1,10 @@
-import Config, { type RealtimeSfuConfig } from "../config";
+import Config, { type RealtimeSfuConfig } from "../core/config";
 
 export interface SfuDescription {
   type: "offer" | "answer";
   sdp?: string;
 }
+
 export interface SfuSessionDescription {
   sessionId: string;
   sessionDescription: SfuDescription;
@@ -23,11 +24,13 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
   constructor(config: Config) {
     this.config = config.getRealtimeSfuConfig();
   }
-  async createSession(): Promise<{ sessionId: string }> {
+
+  public async createSession(): Promise<{ sessionId: string }> {
     void this.config;
     throw new Error("Realtime SFU adapter is not configured for phase 0.");
   }
-  async exchangeSession(
+
+  public async exchangeSession(
     _sessionId: string,
     _description: SfuDescription,
   ): Promise<SfuDescription> {

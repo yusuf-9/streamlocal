@@ -39,7 +39,7 @@ export default tseslint.config(
     },
     settings: {
       "boundaries/elements": [
-        { type: "shared", pattern: "src/types/**" },
+        { type: "shared", pattern: "src/shared/**" },
         { type: "client", pattern: "src/**" },
         { type: "worker", pattern: "worker/**" },
       ],

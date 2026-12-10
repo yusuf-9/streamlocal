@@ -1,10 +1,15 @@
 # Streamlocal app
 
-Single deployable Cloudflare Worker with a Vite/React client. The Worker owns HTTP routing and the SQLite-backed room coordinator; browser code imports only shared protocol types. The client in this phase is an app shell, with product flows added in later phases.
+Single deployable Cloudflare Worker with a Vite/React client. The Worker owns HTTP routing and the SQLite-backed room coordinator; browser and Worker share versioned room protocol types. Phase 1 includes room creation, invite links, joining, participant sessions, and a room roster. Voice conferencing, chat, and video are later phases.
 
-## Server conventions
+## Conventions
 
-The server follows the class based structure in `reference/`: `Config` groups and validates Worker settings, `WorkerServer` owns request routing and error handling, and `RoomService` and the Cloudflare adapters encapsulate platform integrations. Dependencies are passed through constructors so tests can supply deterministic fakes. Configuration comes from the Cloudflare `env` object, with secrets stored as Worker secrets; the server does not read `process.env`.
+The app follows the class-based structure in `reference/` while keeping a single deployable unit.
+
+- Shared transport contracts live in `src/shared/` (`rest/` for HTTP, `ws/` for the versioned socket protocol). Types are inferred from Zod schemas, and both client and Worker validate against them.
+- The Worker is composed in `worker/index.ts`: `Config` validates bindings, `SessionService` owns participant cookies, `RoomService` is the Durable Object gateway, and `Server` composes small routers under `worker/core/server/routers/`. The `Room` Durable Object (`worker/core/rooms/`) owns state through a `RoomRepository`.
+- The client is organized as `src/app/` (composition, routing, providers), `src/common/` (HTTP adapter, API client, shared components, models, utils), and `src/modules/` (feature modules with their own components, hooks, store, services, and contexts).
+- Dependencies are passed through constructors or React context composition roots so tests can supply deterministic fakes. Configuration comes from the Cloudflare `env` object, with secrets stored as Worker secrets; the server does not read `process.env`.
 
 ## Starter template choice
 
@@ -14,7 +19,7 @@ Cloudflare does not publish one starter with this entire product stack pre-wired
 
 1. Install Node.js 20+ and npm, then run `npm install` from this directory.
 2. Run `npm run dev`. The Vite Cloudflare plugin runs the Worker and local bindings.
-3. Optional service credentials belong in `.dev.vars` (copy `.dev.vars.example`). Never put secrets in `vars`, source code, or client configuration.
+3. Optional service credentials belong in `.dev.vars` (copy `.dev.vars.example`). For deployed room creation, set the public `TURNSTILE_SITE_KEY` Worker variable and the `TURNSTILE_SECRET_KEY` Worker secret. Never put secrets in `vars`, source code, or client configuration.
 4. Run `npm run build`, `npm run lint`, `npm run typecheck`, `npm test`, and `npm run format:check` before pushing.
 
 Wrangler provisions local SQLite-backed Durable Objects and local R2 emulation by default. No Cloudflare account is needed for local work. To test deployed services, create the named development R2 bucket and deploy with `npm run deploy`. Add integration secrets with `wrangler secret put <NAME> --env development`; production has its own bindings and secrets. The R2 bucket must remain private and be configured with CORS for the deployed application origin and local development origin when browser uploads are introduced.
@@ -24,11 +29,11 @@ Wrangler provisions local SQLite-backed Durable Objects and local R2 emulation b
 - Workers serves static assets and API routes.
 - SQLite Durable Objects own room state and hibernating WebSockets.
 - A private R2 bucket is bound for later media storage.
-- Realtime SFU, TURN, and Turnstile are typed server-side service boundaries; put credentials in Worker secrets. Phase 0 deliberately does not call these services.
-- Rate limits and expiry cleanup are added with the room APIs that need them.
+- Realtime SFU and TURN are typed server-side service boundaries for Phase 2. Room creation verifies Turnstile server-side; only its site key is public. Local `localhost` development accepts the fixed `local-development` challenge token.
+- Room expiry and reconnect reservations are enforced by the Durable Object. Edge rate limits and media cleanup remain later work.
 
 ## Environments
 
 `development` and `production` use distinct Worker names and R2 buckets. Create both buckets before deploying. Durable Object SQLite migrations are versioned in Wrangler configuration. Production deployment is explicit via `npm run deploy:production`.
 
-For a local room plumbing smoke check, start the dev server, `POST /api/_dev/rooms/<uuid>`, then connect to `/api/rooms/<uuid>/socket` as a WebSocket. The room creation helper is development-only; user-facing room creation arrives in phase 1.
+For local development, start the app and create a room from the landing page. On `localhost` and `127.0.0.1`, the Worker accepts a local-only Turnstile token so the room flow works without Cloudflare credentials. Production always verifies the real challenge server-side.
