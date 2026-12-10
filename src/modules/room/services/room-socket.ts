@@ -74,10 +74,8 @@ export default class RoomSocketService {
   }
 
   public setMicrophoneMuted(muted: boolean): void {
-    const socket = this.socket;
-    if (!socket || socket.readyState !== WebSocket.OPEN) return;
-    socket.send(
-      JSON.stringify({
+    this.send(
+      clientToServerMessageSchemas.AUDIO_MUTE.parse({
         version: PROTOCOL_VERSION,
         type: EVENTS.AUDIO_MUTE,
         muted,
@@ -86,10 +84,8 @@ export default class RoomSocketService {
   }
 
   public setSpeaking(isSpeaking: boolean): void {
-    const socket = this.socket;
-    if (!socket || socket.readyState !== WebSocket.OPEN) return;
-    socket.send(
-      JSON.stringify({
+    this.send(
+      clientToServerMessageSchemas.AUDIO_ACTIVITY.parse({
         version: PROTOCOL_VERSION,
         type: EVENTS.AUDIO_ACTIVITY,
         isSpeaking,
@@ -98,16 +94,20 @@ export default class RoomSocketService {
   }
 
   public sendChatMessage(text: string, clientMessageId: string): boolean {
-    const socket = this.socket;
-    if (!socket || socket.readyState !== WebSocket.OPEN) return false;
-    socket.send(
-      JSON.stringify({
+    return this.send(
+      clientToServerMessageSchemas.CHAT_SEND.parse({
         version: PROTOCOL_VERSION,
         type: EVENTS.CHAT_SEND,
         text,
         clientMessageId,
       }),
     );
+  }
+
+  private send(message: unknown): boolean {
+    const socket = this.socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify(message));
     return true;
   }
 
@@ -158,7 +158,7 @@ export default class RoomSocketService {
       socket.onopen = () => {
         if (this.socket !== socket) return;
         this.retry = 0;
-        this.state().setConnection("Connected");
+        this.state().setConnection("connected");
         void this.api
           .getChatHistory(this.roomId)
           .then((page) => {
@@ -203,10 +203,7 @@ export default class RoomSocketService {
           );
         } else if (message.type === EVENTS.ERROR) {
           if (message.clientMessageId)
-            this.state().failChatMessage(
-              message.clientMessageId,
-              message.message,
-            );
+            this.state().failChatMessage(message.clientMessageId, message.code);
         } else {
           this.state().applyParticipant(message.type, message.participant);
         }
@@ -214,7 +211,7 @@ export default class RoomSocketService {
 
       socket.onclose = () => {
         if (this.socket !== socket || this.stopped) return;
-        this.state().setConnection("Reconnecting…");
+        this.state().setConnection("reconnecting");
         this.scheduleRetry();
       };
 
@@ -230,7 +227,7 @@ export default class RoomSocketService {
         return;
       }
       if (this.stopped) return;
-      this.state().setConnection("Reconnecting…");
+      this.state().setConnection("reconnecting");
       this.scheduleRetry();
     }
   }

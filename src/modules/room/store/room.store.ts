@@ -2,10 +2,11 @@ import { create } from "zustand";
 import type { Participant, RoomSnapshot } from "@/shared/rest";
 import type { ChatMessage } from "@/shared/rest/types";
 import type { ParticipantEventType } from "../types";
+import type { RoomConnection } from "../messages";
 
 export interface RoomState {
   snapshot: RoomSnapshot | null;
-  connection: string;
+  connection: RoomConnection;
   sessionEnded: boolean;
   chatMessages: Array<{
     message: ChatMessage;
@@ -24,7 +25,7 @@ export interface RoomState {
   applyChatMessage: (message: ChatMessage, clientMessageId?: string) => void;
   failChatMessage: (clientMessageId: string, error: string) => void;
   setSnapshot: (snapshot: RoomSnapshot) => void;
-  setConnection: (connection: string) => void;
+  setConnection: (connection: RoomConnection) => void;
   applyParticipant: (
     type: ParticipantEventType,
     participant: Participant,
@@ -34,10 +35,10 @@ export interface RoomState {
 }
 
 /** Store factory. The module provider creates exactly one instance per room. */
-export default function createRoomStore() {
+export default function createRoomStore(clock: () => number) {
   return create<RoomState>((set) => ({
     snapshot: null,
-    connection: "Connecting",
+    connection: "connecting",
     sessionEnded: false,
     chatMessages: [],
     chatCursor: null,
@@ -71,7 +72,7 @@ export default function createRoomStore() {
               participantId,
               displayName,
               text,
-              createdAt: Date.now(),
+              createdAt: clock(),
             },
             pending: true,
             clientMessageId,
@@ -140,13 +141,13 @@ export default function createRoomStore() {
       }),
 
     endSession: () =>
-      set({ snapshot: null, sessionEnded: true, connection: "Session ended" }),
+      set({ snapshot: null, sessionEnded: true, connection: "ended" }),
 
     reset: () =>
       set({
         snapshot: null,
         sessionEnded: false,
-        connection: "Connecting",
+        connection: "connecting",
         chatMessages: [],
         chatCursor: null,
       }),

@@ -1,17 +1,9 @@
-import type { RoomAccess } from "./index";
+import type { RoomAccess } from "./membership";
 import type { RoomSnapshot } from "../../../src/shared/rest";
 import CustomError from "../../utility-types/error";
+import { decodeCodedFailure } from "../../utility-types/coded-error";
 import type { Env } from "../../types";
 import type { SfuDescription } from "../../services/realtime-sfu";
-
-const remoteErrors: Record<string, [number, string]> = {
-  "Room already exists.": [409, "ROOM_EXISTS"],
-  "This room link is invalid.": [404, "ROOM_NOT_FOUND"],
-  "This room link has expired.": [410, "ROOM_EXPIRED"],
-  "Your room session has ended.": [401, "SESSION_INVALID"],
-  "Room state is unavailable.": [500, "ROOM_STATE_INVALID"],
-  "A voice negotiation is still pending.": [409, "AUDIO_NEGOTIATION_PENDING"],
-};
 
 /** Worker-side gateway for Durable Object room instances. */
 export default class RoomService {
@@ -161,15 +153,11 @@ export default class RoomService {
       return await operation();
     } catch (error) {
       if (error instanceof CustomError) throw error;
-
-      const message = error instanceof Error ? error.message : "";
-      const mapped =
-        message.startsWith("This room has reached its ") &&
-        message.endsWith(" participant limit.")
-          ? ([409, "ROOM_FULL"] as [number, string])
-          : remoteErrors[message];
-      if (mapped) {
-        throw new CustomError(mapped[0], mapped[1], message);
+      if (error instanceof Error) {
+        const decoded = decodeCodedFailure(error.message);
+        if (decoded) {
+          throw new CustomError(decoded.status, decoded.code, decoded.message);
+        }
       }
       throw error;
     }

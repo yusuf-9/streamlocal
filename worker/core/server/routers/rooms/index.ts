@@ -72,20 +72,7 @@ export default class RoomRouter {
       return this.rooms.upgradeSocket(roomId, request);
     }
     if (action === "chat" && request.method === "GET") {
-      const token = this.sessions.readToken(request);
-      if (!token)
-        throw new CustomError(
-          401,
-          "SESSION_INVALID",
-          "Your room session has ended.",
-        );
-      const history = await this.rooms.chatHistory(
-        roomId,
-        token,
-        url.searchParams.get("cursor"),
-        Date.now(),
-      );
-      return jsonResponse({ version: 1, ...history }, 200);
+      return this.chatHistory(roomId, request, url);
     }
     if (action === "audio/turn" && request.method === "POST") {
       return this.turnCredentials(roomId, request);
@@ -229,6 +216,28 @@ export default class RoomRouter {
       Date.now(),
     );
     return jsonResponse({ version: 1, snapshot, token: renewedToken }, 200);
+  }
+
+  private async chatHistory(
+    roomId: string,
+    request: Request,
+    url: URL,
+  ): Promise<Response> {
+    const token = this.sessions.readToken(request);
+    if (!token) {
+      throw new CustomError(
+        401,
+        "SESSION_INVALID",
+        "Your room session has ended.",
+      );
+    }
+    const history = await this.rooms.chatHistory(
+      roomId,
+      token,
+      url.searchParams.get("cursor"),
+      Date.now(),
+    );
+    return jsonResponse({ version: 1, ...history }, 200);
   }
 
   private async leaveRoom(roomId: string, request: Request): Promise<Response> {

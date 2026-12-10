@@ -31,7 +31,7 @@ const snapshot: RoomSnapshot = {
 
 describe("room store", () => {
   it("applies participant joins, updates, and leaves", () => {
-    const store = createRoomStore();
+    const store = createRoomStore(() => 0);
     store.getState().setSnapshot(snapshot);
 
     const joined: Participant = {
@@ -58,7 +58,7 @@ describe("room store", () => {
   });
 
   it("moves the host pointer when a new host is promoted", () => {
-    const store = createRoomStore();
+    const store = createRoomStore(() => 0);
     store.getState().setSnapshot(snapshot);
 
     store.getState().applyParticipant("participant:updated", {
@@ -70,7 +70,7 @@ describe("room store", () => {
   });
 
   it("ends and resets a session", () => {
-    const store = createRoomStore();
+    const store = createRoomStore(() => 0);
     store.getState().setSnapshot(snapshot);
 
     store.getState().endSession();
@@ -82,7 +82,7 @@ describe("room store", () => {
   });
 
   it("reconciles optimistic chat and live history without duplicates", () => {
-    const store = createRoomStore();
+    const store = createRoomStore(() => 0);
     const clientMessageId = "55555555-5555-4555-8555-555555555555";
     const canonical: ChatMessage = {
       id: "66666666-6666-4666-8666-666666666666",
@@ -102,5 +102,19 @@ describe("room store", () => {
     expect(store.getState().chatMessages[0]).toMatchObject({
       message: canonical,
     });
+  });
+
+  it("stamps a pending message with the injected clock", () => {
+    const store = createRoomStore(() => 42);
+    store
+      .getState()
+      .addPendingChat(
+        "55555555-5555-4555-8555-555555555555",
+        "hello",
+        viewer.id,
+        viewer.displayName,
+      );
+
+    expect(store.getState().chatMessages[0].message.createdAt).toBe(42);
   });
 });

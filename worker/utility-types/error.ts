@@ -1,10 +1,16 @@
+import { encodeCodedFailure } from "./coded-error";
+
 export default class CustomError extends Error {
+  readonly detail: string;
+
   constructor(
     public statusCode: number,
     public code: string,
-    message: string,
+    detail: string,
   ) {
-    super(message);
-    Object.setPrototypeOf(this, CustomError.prototype);
+    super(encodeCodedFailure({ status: statusCode, code, message: detail }));
+    this.detail = detail;
+    this.name = "CustomError";
+    Object.setPrototypeOf(this, new.target.prototype);
   }
 }

@@ -7,7 +7,7 @@ export function errorResponse(error: unknown): Response {
     return jsonResponse(
       {
         version: 1,
-        error: { code: error.code, message: error.message },
+        error: { code: error.code, message: error.detail },
       },
       error.statusCode,
     );

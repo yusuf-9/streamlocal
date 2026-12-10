@@ -1,6 +1,8 @@
 import type RoomsApi from "@/common/api/rooms";
 import type { Participant } from "@/shared/rest";
 import type MicrophoneService from "./microphone";
+import RemotePlayback from "./remote-playback";
+import SpeakingMonitor from "./speaking-monitor";
 
 const ICE_GATHER_TIMEOUT_MS = 10_000;
 
@@ -11,13 +13,9 @@ export default class AudioConferenceService {
   private receiverSessionId: string | null = null;
   private readonly publishersByMid = new Map<string, string>();
   private subscribedSessionIds = new Set<string>();
-  private readonly remoteAudio = new Map<string, HTMLAudioElement>();
-  private volumes = new Map<string, number>();
-  private playbackBlocked = false;
-  private speakingContext: AudioContext | null = null;
-  private speakingFrame = 0;
+  private readonly playback = new RemotePlayback();
+  private readonly speaking = new SpeakingMonitor();
   private failureHandler: (() => void) | null = null;
-  private playbackBlockedHandler: ((blocked: boolean) => void) | null = null;
   private subscriptionQueue: Promise<void> = Promise.resolve();
 
   constructor(
@@ -83,7 +81,7 @@ export default class AudioConferenceService {
         this.receiverSessionId = null;
         this.subscribedSessionIds.clear();
         this.publishersByMid.clear();
-        this.clearRemoteAudio();
+        this.playback.clear();
         return;
       }
       if (!result.sessionDescription) return;
@@ -94,7 +92,7 @@ export default class AudioConferenceService {
         result.sessionId !== this.receiverSessionId
       ) {
         connection?.close();
-        this.clearRemoteAudio();
+        this.playback.clear();
         this.publishersByMid.clear();
         connection = await this.createConnection();
         this.receiver = connection;
@@ -141,29 +139,7 @@ export default class AudioConferenceService {
   private attachRemoteTrack(event: RTCTrackEvent): void {
     const participantId = this.publishersByMid.get(event.transceiver.mid ?? "");
     if (!participantId) return;
-    const audio = new Audio();
-    audio.autoplay = true;
-    audio.srcObject = new MediaStream([event.track]);
-    audio.volume = this.volumes.get(participantId) ?? 1;
-    this.remoteAudio.set(participantId, audio);
-    void audio
-      .play()
-      .then(() => {
-        this.playbackBlocked = false;
-        this.playbackBlockedHandler?.(false);
-      })
-      .catch(() => {
-        this.playbackBlocked = true;
-        this.playbackBlockedHandler?.(true);
-      });
-  }
-
-  private clearRemoteAudio(): void {
-    this.remoteAudio.forEach((audio) => {
-      audio.pause();
-      audio.srcObject = null;
-    });
-    this.remoteAudio.clear();
+    this.playback.attach(participantId, event.track);
   }
 
   public setMuted(muted: boolean): void {
@@ -178,43 +154,9 @@ export default class AudioConferenceService {
   public async startSpeakingDetection(
     onChange: (isSpeaking: boolean) => void,
   ): Promise<void> {
-    this.stopSpeakingDetection();
     const stream = this.microphone.currentStream();
     if (!stream) return;
-    const context = new AudioContext();
-    this.speakingContext = context;
-    await context.resume();
-    const analyser = context.createAnalyser();
-    analyser.fftSize = 512;
-    context.createMediaStreamSource(stream).connect(analyser);
-    const samples = new Float32Array(analyser.fftSize);
-    let speaking = false;
-    let above = 0;
-    let below = 0;
-    const sample = () => {
-      if (this.speakingContext !== context) return;
-      analyser.getFloatTimeDomainData(samples);
-      const rms = Math.sqrt(
-        samples.reduce((sum, value) => sum + value * value, 0) / samples.length,
-      );
-      if (rms > 0.045) {
-        above += 1;
-        below = 0;
-      } else {
-        below += 1;
-        above = 0;
-      }
-      if (!speaking && above >= 6) {
-        speaking = true;
-        onChange(true);
-      }
-      if (speaking && below >= 15) {
-        speaking = false;
-        onChange(false);
-      }
-      this.speakingFrame = requestAnimationFrame(sample);
-    };
-    sample();
+    await this.speaking.start(stream, onChange);
   }
 
   public hasMicrophone(): boolean {
@@ -231,49 +173,32 @@ export default class AudioConferenceService {
   }
 
   public setVolume(participantId: string, volume: number): void {
-    const value = Math.min(1, Math.max(0, volume));
-    this.volumes.set(participantId, value);
-    const audio = this.remoteAudio.get(participantId);
-    if (audio) audio.volume = value;
+    this.playback.setVolume(participantId, volume);
   }
 
   public isPlaybackBlocked(): boolean {
-    return this.playbackBlocked;
+    return this.playback.isBlocked();
   }
 
   public setOnPlaybackBlocked(handler: (blocked: boolean) => void): void {
-    this.playbackBlockedHandler = handler;
+    this.playback.setOnBlocked(handler);
   }
 
-  public async playRemoteAudio(): Promise<void> {
-    await Promise.all(
-      [...this.remoteAudio.values()].map((audio) => audio.play()),
-    );
-    this.playbackBlocked = false;
-    this.playbackBlockedHandler?.(false);
+  public playRemoteAudio(): Promise<void> {
+    return this.playback.playAll();
   }
 
   public dispose(): void {
-    this.stopSpeakingDetection();
+    this.speaking.stop();
     this.publisher?.close();
     this.receiver?.close();
-    this.remoteAudio.forEach((audio) => {
-      audio.pause();
-      audio.srcObject = null;
-    });
-    this.remoteAudio.clear();
+    this.playback.clear();
     this.microphone.release();
     this.publisher = null;
     this.receiver = null;
     this.receiverSessionId = null;
     this.subscribedSessionIds.clear();
     this.publishersByMid.clear();
-  }
-
-  private stopSpeakingDetection(): void {
-    cancelAnimationFrame(this.speakingFrame);
-    void this.speakingContext?.close();
-    this.speakingContext = null;
   }
 
   private async createConnection(): Promise<RTCPeerConnection> {
