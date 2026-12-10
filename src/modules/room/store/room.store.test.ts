@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import createRoomStore from "./room.store";
 import type { Participant, RoomSnapshot } from "@/shared/rest";
+import type { ChatMessage } from "@/shared/rest/types";
 
 const host: Participant = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -78,5 +79,28 @@ describe("room store", () => {
 
     store.getState().reset();
     expect(store.getState().sessionEnded).toBe(false);
+  });
+
+  it("reconciles optimistic chat and live history without duplicates", () => {
+    const store = createRoomStore();
+    const clientMessageId = "55555555-5555-4555-8555-555555555555";
+    const canonical: ChatMessage = {
+      id: "66666666-6666-4666-8666-666666666666",
+      participantId: viewer.id,
+      displayName: viewer.displayName,
+      text: "hello",
+      createdAt: 100,
+    };
+    store
+      .getState()
+      .addPendingChat(clientMessageId, "hello", viewer.id, viewer.displayName);
+    store.getState().applyChatMessage(canonical, clientMessageId);
+    store.getState().applyChatMessage(canonical);
+    store.getState().setChatPage([canonical], null);
+
+    expect(store.getState().chatMessages).toHaveLength(1);
+    expect(store.getState().chatMessages[0]).toMatchObject({
+      message: canonical,
+    });
   });
 });

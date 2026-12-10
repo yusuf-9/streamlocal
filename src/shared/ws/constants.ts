@@ -10,12 +10,15 @@ export const EVENTS = {
   PARTICIPANT_LEAVE: "participant:leave",
   AUDIO_MUTE: "audio:mute",
   AUDIO_ACTIVITY: "audio:activity",
+  CHAT_SEND: "chat:send",
 
   // server -> client
   ROOM_SNAPSHOT: "room:snapshot",
   PARTICIPANT_JOINED: "participant:joined",
   PARTICIPANT_UPDATED: "participant:updated",
   PARTICIPANT_LEFT: "participant:left",
+  CHAT_MESSAGE: "chat:message",
+  CHAT_ACK: "chat:ack",
   ERROR: "error",
 } as const;
 

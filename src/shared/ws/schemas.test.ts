@@ -58,4 +58,36 @@ describe("room WebSocket protocol", () => {
 
     expect(result.success).toBe(true);
   });
+
+  it("validates bounded chat send events and canonical chat messages", () => {
+    expect(
+      clientToServerMessageSchema.safeParse({
+        version: 1,
+        type: "chat:send",
+        text: "hello",
+        clientMessageId: "2a2cfd9c-78d4-4ff0-a970-d9b2a7f8bc10",
+      }).success,
+    ).toBe(true);
+    expect(
+      clientToServerMessageSchema.safeParse({
+        version: 1,
+        type: "chat:send",
+        text: "x".repeat(4001),
+        clientMessageId: "2a2cfd9c-78d4-4ff0-a970-d9b2a7f8bc10",
+      }).success,
+    ).toBe(false);
+    expect(
+      serverToClientMessageSchema.safeParse({
+        version: 1,
+        type: "chat:message",
+        message: {
+          id: "2a2cfd9c-78d4-4ff0-a970-d9b2a7f8bc10",
+          participantId: "2a2cfd9c-78d4-4ff0-a970-d9b2a7f8bc10",
+          displayName: "Viewer",
+          text: "<b>hello</b>",
+          createdAt: 1,
+        },
+      }).success,
+    ).toBe(true);
+  });
 });

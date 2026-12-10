@@ -135,6 +135,7 @@ For an interrupted upload, persist an upload manifest and deterministic segment 
 - **[Decided]** Text chat exists in the room, and late/returning participants can read the room's history until expiry.
 - **[Proposed]** Text only. No edits, deletions, reactions, files, or images.
 - **[Implementation]** Store bounded messages in the room Durable Object SQLite storage. Validate/trim names and text on the server; escape/render text as text, never HTML. Enforce per-participant message length and rate limits in the room coordinator.
+- **[Implementation]** The current chat defaults are 2,000 Unicode code points per message, 5 messages per participant per 10 seconds, a 50-message history page, and a rolling 500-message room history. Configure length and rate values with `CHAT_MAX_LENGTH`, `CHAT_RATE_LIMIT_COUNT`, and `CHAT_RATE_LIMIT_WINDOW_SECONDS`.
 - The room UI states that chat history is retained until the room expires.
 
 ### Departure, reconnect, succession, and expiry

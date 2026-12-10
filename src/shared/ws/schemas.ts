@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { participantSchema, roomSnapshotSchema } from "../rest/schemas";
+import {
+  chatMessageSchema,
+  participantSchema,
+  roomSnapshotSchema,
+} from "../rest/schemas";
 import { EVENTS, PROTOCOL_VERSION } from "./constants";
 
 /**
@@ -36,6 +40,14 @@ export const clientToServerMessageSchemas = {
       isSpeaking: z.boolean(),
     })
     .strict(),
+  CHAT_SEND: z
+    .object({
+      version: z.literal(PROTOCOL_VERSION),
+      type: z.literal(EVENTS.CHAT_SEND),
+      text: z.string().max(4000),
+      clientMessageId: z.string().uuid(),
+    })
+    .strict(),
 } as const;
 
 export const serverToClientMessageSchemas = {
@@ -65,6 +77,23 @@ export const serverToClientMessageSchemas = {
       type: z.literal(EVENTS.ERROR),
       code: z.string(),
       message: z.string(),
+      clientMessageId: z.string().uuid().optional(),
+    })
+    .strict(),
+  CHAT_MESSAGE: z
+    .object({
+      version: z.literal(PROTOCOL_VERSION),
+      type: z.literal(EVENTS.CHAT_MESSAGE),
+      message: chatMessageSchema,
+      clientMessageId: z.string().uuid().optional(),
+    })
+    .strict(),
+  CHAT_ACK: z
+    .object({
+      version: z.literal(PROTOCOL_VERSION),
+      type: z.literal(EVENTS.CHAT_ACK),
+      clientMessageId: z.string().uuid(),
+      message: chatMessageSchema,
     })
     .strict(),
 } as const;
@@ -74,12 +103,15 @@ export const clientToServerMessageSchema = z.discriminatedUnion("type", [
   clientToServerMessageSchemas.PARTICIPANT_LEAVE,
   clientToServerMessageSchemas.AUDIO_MUTE,
   clientToServerMessageSchemas.AUDIO_ACTIVITY,
+  clientToServerMessageSchemas.CHAT_SEND,
 ]);
 
 export const serverToClientMessageSchema = z.discriminatedUnion("type", [
   serverToClientMessageSchemas.ROOM_SNAPSHOT,
   serverToClientMessageSchemas.PARTICIPANT,
   serverToClientMessageSchemas.ERROR,
+  serverToClientMessageSchemas.CHAT_MESSAGE,
+  serverToClientMessageSchemas.CHAT_ACK,
 ]);
 
 export type ClientToServerMessage = z.infer<typeof clientToServerMessageSchema>;

@@ -29,6 +29,20 @@ export const roomSnapshotSchema = z.object({
   selfParticipantId: z.string().uuid(),
 });
 
+export const chatMessageSchema = z.object({
+  id: z.string().uuid(),
+  participantId: z.string().uuid(),
+  displayName: z.string().min(1).max(40),
+  text: z.string().min(1).max(2000),
+  createdAt: z.number().int().nonnegative(),
+});
+
+export const chatHistoryResponseSchema = z.object({
+  version: z.literal(1),
+  messages: z.array(chatMessageSchema),
+  nextCursor: z.string().nullable(),
+});
+
 export const publicConfigSchema = z.object({
   version: z.literal(1),
   turnstileSiteKey: z.string().nullable(),

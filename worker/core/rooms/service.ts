@@ -138,6 +138,17 @@ export default class RoomService {
     );
   }
 
+  public async chatHistory(
+    roomId: string,
+    token: string,
+    cursor: string | null,
+    now: number,
+  ) {
+    return this.execute(() =>
+      this.namespace.getByName(roomId).chatHistory(token, cursor, now),
+    );
+  }
+
   public async upgradeSocket(
     roomId: string,
     request: Request,

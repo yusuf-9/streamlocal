@@ -21,7 +21,7 @@ import {
 } from "../../../../services/turn";
 
 const ROOM_ID_PATTERN =
-  /^\/api\/rooms\/([a-f0-9-]{36})(?:\/(join|session\/renew|leave|socket|audio\/(?:turn|publish|subscribe|answer)))?$/i;
+  /^\/api\/rooms\/([a-f0-9-]{36})(?:\/(join|session\/renew|leave|socket|chat|audio\/(?:turn|publish|subscribe|answer)))?$/i;
 const DEVELOPMENT_ROOM_PATTERN = /^\/api\/_dev\/rooms\/([a-f0-9-]{36})$/i;
 
 export default class RoomRouter {
@@ -70,6 +70,22 @@ export default class RoomRouter {
     }
     if (action === "socket" && request.method === "GET") {
       return this.rooms.upgradeSocket(roomId, request);
+    }
+    if (action === "chat" && request.method === "GET") {
+      const token = this.sessions.readToken(request);
+      if (!token)
+        throw new CustomError(
+          401,
+          "SESSION_INVALID",
+          "Your room session has ended.",
+        );
+      const history = await this.rooms.chatHistory(
+        roomId,
+        token,
+        url.searchParams.get("cursor"),
+        Date.now(),
+      );
+      return jsonResponse({ version: 1, ...history }, 200);
     }
     if (action === "audio/turn" && request.method === "POST") {
       return this.turnCredentials(roomId, request);

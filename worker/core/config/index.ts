@@ -7,6 +7,9 @@ const ApplicationConfigSchema = z.object({
   maxUploadBytes: z.coerce.number().int().positive(),
   roomTtlSeconds: z.coerce.number().int().positive(),
   reconnectGraceSeconds: z.coerce.number().int().positive(),
+  chatMaxLength: z.coerce.number().int().min(1).max(4000),
+  chatRateLimitCount: z.coerce.number().int().min(1).max(100),
+  chatRateLimitWindowSeconds: z.coerce.number().int().min(1).max(3600),
 });
 
 const RequiredSecret = z.string().trim().min(1);
@@ -18,6 +21,9 @@ export interface ApplicationConfig {
   maxUploadBytes: number;
   roomTtlSeconds: number;
   reconnectGraceSeconds: number;
+  chatMaxLength: number;
+  chatRateLimitCount: number;
+  chatRateLimitWindowSeconds: number;
 }
 
 export interface JwtConfig {
@@ -123,6 +129,10 @@ export default class Config {
       maxUploadBytes: this.env.MAX_UPLOAD_BYTES,
       roomTtlSeconds: this.env.ROOM_TTL_SECONDS,
       reconnectGraceSeconds: this.env.RECONNECT_GRACE_SECONDS,
+      chatMaxLength: this.env.CHAT_MAX_LENGTH ?? "2000",
+      chatRateLimitCount: this.env.CHAT_RATE_LIMIT_COUNT ?? "5",
+      chatRateLimitWindowSeconds:
+        this.env.CHAT_RATE_LIMIT_WINDOW_SECONDS ?? "10",
     });
     if (!result.success) {
       throw new Error("Worker application configuration is invalid.");

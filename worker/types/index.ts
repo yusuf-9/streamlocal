@@ -9,6 +9,9 @@ export interface Env {
   MAX_UPLOAD_BYTES: string;
   ROOM_TTL_SECONDS: string;
   RECONNECT_GRACE_SECONDS: string;
+  CHAT_MAX_LENGTH?: string;
+  CHAT_RATE_LIMIT_COUNT?: string;
+  CHAT_RATE_LIMIT_WINDOW_SECONDS?: string;
   JWT_SECRET: string;
   TURNSTILE_SITE_KEY: string;
   R2_ACCOUNT_ID?: string;

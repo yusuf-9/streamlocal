@@ -6,6 +6,7 @@ import { useRoomStore } from "../../contexts/store.context";
 import useRoomSocket from "../../hooks/use-room-socket";
 import useAudioConference from "../../hooks/use-audio-conference";
 import PersonRow from "../person-row";
+import ChatPanel from "../chat-panel";
 
 type Props = {
   roomId: string;
@@ -188,6 +189,7 @@ export default function RoomView({ roomId }: Props) {
             <p className="listener-note">Headphones are recommended.</p>
           </aside>
         </div>
+        <ChatPanel roomId={roomId} />
       </section>
     </main>
   );

@@ -8,6 +8,7 @@ import {
   turnCredentialsResponseSchema,
   audioPublishResponseSchema,
   audioSubscribeResponseSchema,
+  chatHistoryResponseSchema,
   type CreateRoomResponse,
   type JoinRoomResponse,
   type PublicConfig,
@@ -89,6 +90,16 @@ export default class RoomsApi {
       this.authHeaders(roomId),
     );
     this.sessions.clear(roomId);
+  }
+
+  public async getChatHistory(roomId: string, cursor: string | null = null) {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+    return chatHistoryResponseSchema.parse(
+      await this.http.get(
+        `/api/rooms/${roomId}/chat${query}`,
+        this.authHeaders(roomId),
+      ),
+    );
   }
 
   public async getTurnCredentials(roomId: string) {

@@ -97,6 +97,20 @@ export default class RoomSocketService {
     );
   }
 
+  public sendChatMessage(text: string, clientMessageId: string): boolean {
+    const socket = this.socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+    socket.send(
+      JSON.stringify({
+        version: PROTOCOL_VERSION,
+        type: EVENTS.CHAT_SEND,
+        text,
+        clientMessageId,
+      }),
+    );
+    return true;
+  }
+
   private stop(): void {
     this.stopped = true;
     window.clearTimeout(this.retryTimer);
@@ -145,6 +159,14 @@ export default class RoomSocketService {
         if (this.socket !== socket) return;
         this.retry = 0;
         this.state().setConnection("Connected");
+        void this.api
+          .getChatHistory(this.roomId)
+          .then((page) => {
+            if (this.socket === socket) {
+              this.state().setChatPage(page.messages, page.nextCursor);
+            }
+          })
+          .catch(() => undefined);
         socket.send(
           JSON.stringify(
             clientToServerMessageSchemas.ROOM_RESUME.parse({
@@ -171,7 +193,21 @@ export default class RoomSocketService {
 
         if (message.type === EVENTS.ROOM_SNAPSHOT) {
           this.state().setSnapshot(message.snapshot);
-        } else if (message.type !== EVENTS.ERROR) {
+        } else if (
+          message.type === EVENTS.CHAT_MESSAGE ||
+          message.type === EVENTS.CHAT_ACK
+        ) {
+          this.state().applyChatMessage(
+            message.message,
+            message.clientMessageId,
+          );
+        } else if (message.type === EVENTS.ERROR) {
+          if (message.clientMessageId)
+            this.state().failChatMessage(
+              message.clientMessageId,
+              message.message,
+            );
+        } else {
           this.state().applyParticipant(message.type, message.participant);
         }
       };

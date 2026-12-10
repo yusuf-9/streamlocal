@@ -1,11 +1,28 @@
 import { create } from "zustand";
 import type { Participant, RoomSnapshot } from "@/shared/rest";
+import type { ChatMessage } from "@/shared/rest/types";
 import type { ParticipantEventType } from "../types";
 
 export interface RoomState {
   snapshot: RoomSnapshot | null;
   connection: string;
   sessionEnded: boolean;
+  chatMessages: Array<{
+    message: ChatMessage;
+    pending?: boolean;
+    error?: string;
+    clientMessageId?: string;
+  }>;
+  chatCursor: string | null;
+  setChatPage: (messages: ChatMessage[], nextCursor: string | null) => void;
+  addPendingChat: (
+    clientMessageId: string,
+    text: string,
+    participantId: string,
+    displayName: string,
+  ) => void;
+  applyChatMessage: (message: ChatMessage, clientMessageId?: string) => void;
+  failChatMessage: (clientMessageId: string, error: string) => void;
   setSnapshot: (snapshot: RoomSnapshot) => void;
   setConnection: (connection: string) => void;
   applyParticipant: (
@@ -22,6 +39,74 @@ export default function createRoomStore() {
     snapshot: null,
     connection: "Connecting",
     sessionEnded: false,
+    chatMessages: [],
+    chatCursor: null,
+
+    setChatPage: (messages, nextCursor) =>
+      set((state) => {
+        const known = new Set(
+          state.chatMessages.map(({ message }) => message.id),
+        );
+        return {
+          chatMessages: [
+            ...messages
+              .filter((message) => !known.has(message.id))
+              .map((message) => ({ message })),
+            ...state.chatMessages,
+          ].sort(
+            (a, b) =>
+              a.message.createdAt - b.message.createdAt ||
+              a.message.id.localeCompare(b.message.id),
+          ),
+          chatCursor: nextCursor,
+        };
+      }),
+    addPendingChat: (clientMessageId, text, participantId, displayName) =>
+      set((state) => ({
+        chatMessages: [
+          ...state.chatMessages,
+          {
+            message: {
+              id: clientMessageId,
+              participantId,
+              displayName,
+              text,
+              createdAt: Date.now(),
+            },
+            pending: true,
+            clientMessageId,
+          },
+        ],
+      })),
+    applyChatMessage: (message, clientMessageId) =>
+      set((state) => {
+        const duplicate = state.chatMessages.some(
+          ({ message: current }) => current.id === message.id,
+        );
+        const remaining = state.chatMessages.filter(
+          (item) => item.clientMessageId !== clientMessageId,
+        );
+        if (duplicate && remaining.length === state.chatMessages.length)
+          return {};
+        return {
+          chatMessages: (duplicate
+            ? remaining
+            : [...remaining, { message }]
+          ).sort(
+            (a, b) =>
+              a.message.createdAt - b.message.createdAt ||
+              a.message.id.localeCompare(b.message.id),
+          ),
+        };
+      }),
+    failChatMessage: (clientMessageId, error) =>
+      set((state) => ({
+        chatMessages: state.chatMessages.map((item) =>
+          item.clientMessageId === clientMessageId
+            ? { ...item, pending: false, error }
+            : item,
+        ),
+      })),
 
     setSnapshot: (snapshot) => set({ snapshot, sessionEnded: false }),
 
@@ -58,7 +143,13 @@ export default function createRoomStore() {
       set({ snapshot: null, sessionEnded: true, connection: "Session ended" }),
 
     reset: () =>
-      set({ snapshot: null, sessionEnded: false, connection: "Connecting" }),
+      set({
+        snapshot: null,
+        sessionEnded: false,
+        connection: "Connecting",
+        chatMessages: [],
+        chatCursor: null,
+      }),
   }));
 }
 
