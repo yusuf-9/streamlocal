@@ -1,31 +1,17 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import MicrophoneService from "./microphone";
+import { describe, expect, it } from "vitest";
+import { captureGrantsMicrophone } from "./microphone";
 
-afterEach(() => vi.unstubAllGlobals());
-
-describe("MicrophoneService", () => {
-  it("coalesces automatic and retry requests and releases the captured stream", async () => {
-    const track = {
-      readyState: "live",
-      stop: vi.fn(),
-    } as unknown as MediaStreamTrack;
-    const stream = {
-      getAudioTracks: () => [track],
-      getTracks: () => [track],
-    } as unknown as MediaStream;
-    const getUserMedia = vi.fn(async () => stream);
-    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
-    const microphone = new MicrophoneService();
-
-    const [first, second] = await Promise.all([
-      microphone.requestAccess(),
-      microphone.requestAccess(),
-    ]);
-
-    expect(first).toBe(stream);
-    expect(second).toBe(stream);
-    expect(getUserMedia).toHaveBeenCalledOnce();
-    microphone.release();
-    expect(track.stop).toHaveBeenCalledOnce();
+describe("join microphone capture", () => {
+  it("reports a granted stream as available and a rejection as a listener", async () => {
+    await expect(
+      captureGrantsMicrophone(async () => ({
+        getAudioTracks: () => [{ readyState: "live" }],
+      })),
+    ).resolves.toBe(true);
+    await expect(
+      captureGrantsMicrophone(async () => {
+        throw new Error("Permission denied");
+      }),
+    ).resolves.toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import type { FormEvent } from "react";
+import { useEffect, useRef, type FormEvent, type KeyboardEvent } from "react";
 import type { ChatMessage } from "@/shared/rest/types";
 import { chatErrorText } from "../../messages";
 
@@ -14,6 +14,7 @@ type Props = {
   text: string;
   loading: boolean;
   historyError: string;
+  maxLength: number;
   onTextChange: (value: string) => void;
   onLoadOlder: () => void;
   onSend: (event: FormEvent) => void;
@@ -25,12 +26,35 @@ export default function ChatView({
   text,
   loading,
   historyError,
+  maxLength,
   onTextChange,
   onLoadOlder,
   onSend,
 }: Props) {
+  const field = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const input = field.current;
+    if (!input) return;
+    input.style.height = "auto";
+    input.style.height = `${input.scrollHeight}px`;
+  }, [text]);
+
+  const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (
+      event.key !== "Enter" ||
+      event.shiftKey ||
+      event.nativeEvent.isComposing
+    ) {
+      return;
+    }
+    event.preventDefault();
+    if (!event.currentTarget.value.trim()) return;
+    event.currentTarget.form?.requestSubmit();
+  };
+
   return (
-    <aside className="panel chat-panel" aria-label="Room chat">
+    <aside className="chat-panel" aria-label="Room chat">
       <div className="chat-heading">
         <div>
           <p className="eyebrow">Say hello</p>
@@ -56,7 +80,7 @@ export default function ChatView({
       )}
       {historyError && (
         <p className="error-note" role="alert">
-          {chatErrorText(historyError)}
+          {chatErrorText(historyError, maxLength)}
         </p>
       )}
       <ol
@@ -80,7 +104,7 @@ export default function ChatView({
             <p>{message.text}</p>
             {error && (
               <span className="chat-message-error" role="status">
-                {chatErrorText(error)}
+                {chatErrorText(error, maxLength)}
               </span>
             )}
           </li>
@@ -96,11 +120,13 @@ export default function ChatView({
           Message
         </label>
         <textarea
+          ref={field}
           id="chat-message"
           value={text}
+          rows={1}
           onChange={(event) => onTextChange(event.target.value)}
-          maxLength={4000}
-          rows={2}
+          onKeyDown={onComposerKeyDown}
+          maxLength={maxLength}
           placeholder="Write a message…"
         />
         <button

@@ -1,8 +1,9 @@
 import { EVENTS } from "../../../src/shared/ws";
 import CustomError from "../../utility-types/error";
-import type {
-  RealtimeSfuService,
-  SfuDescription,
+import {
+  sfuFailure,
+  type RealtimeSfuService,
+  type SfuDescription,
 } from "../../services/realtime-sfu";
 import type ParticipantDirectory from "./directory";
 import {
@@ -40,12 +41,13 @@ export default class RoomAudioSession {
       now,
     );
     const sfu = this.sfu();
-    const { sessionId } = await sfu.createSession();
-    const answer = await sfu.publishTracks(sessionId, description, [
-      { mid, trackName: AUDIO_TRACK_NAME },
-    ]);
+    const { sessionId } = await this.callSfu(() => sfu.createSession());
+    const answer = await this.callSfu(() =>
+      sfu.publishTracks(sessionId, description, [
+        { mid, trackName: AUDIO_TRACK_NAME },
+      ]),
+    );
     participant.audioSessionId = sessionId;
-    participant.microphoneMuted = false;
     this.directory.writeParticipant(
       participant,
       this.directory.recordCreatedAt(participant.id),
@@ -139,14 +141,25 @@ export default class RoomAudioSession {
 
   public async listAudioPublications(token: string, now: number) {
     await this.directory.authenticatedParticipant(token, now);
-    return this.directory
-      .participants()
-      .filter((participant) => participant.audioSessionId !== null)
-      .map((participant) => ({
-        participantId: participant.id,
-        sessionId: participant.audioSessionId as string,
-        muted: participant.microphoneMuted,
-      }));
+    return this.directory.participants().flatMap((participant) =>
+      participant.audioSessionId === null
+        ? []
+        : [
+            {
+              participantId: participant.id,
+              sessionId: participant.audioSessionId,
+              muted: participant.microphoneMuted,
+            },
+          ],
+    );
+  }
+
+  private async callSfu<T>(operation: () => Promise<T>): Promise<T> {
+    try {
+      return await operation();
+    } catch (error) {
+      throw sfuFailure(error);
+    }
   }
 
   private sfu(): RealtimeSfuService {
@@ -180,10 +193,11 @@ export default class RoomAudioSession {
           person.presence === "active" &&
           person.audioSessionId !== null,
       )
-      .map((person) => ({
-        sessionId: person.audioSessionId as string,
-        trackName: AUDIO_TRACK_NAME,
-      }));
+      .flatMap((person) =>
+        person.audioSessionId === null
+          ? []
+          : [{ sessionId: person.audioSessionId, trackName: AUDIO_TRACK_NAME }],
+      );
     const receiverRecord = this.directory.repository
       .listRecords(AUDIO_RECEIVER_RECORD_TYPE)
       .find(
@@ -227,10 +241,9 @@ export default class RoomAudioSession {
     const sessionId =
       current.success && !restart
         ? current.data.sessionId
-        : (await sfu.createSession()).sessionId;
-    const result = await sfu.subscribeTracks(
-      sessionId,
-      restart ? publications : newPublications,
+        : (await this.callSfu(() => sfu.createSession())).sessionId;
+    const result = await this.callSfu(() =>
+      sfu.subscribeTracks(sessionId, restart ? publications : newPublications),
     );
     this.directory.repository.writeRecord({
       recordId: audioReceiverRecordId(participant.id),
@@ -271,7 +284,7 @@ export default class RoomAudioSession {
       );
     }
     if (!parsed.data.pending) return;
-    await this.sfu().renegotiate(sessionId, description);
+    await this.callSfu(() => this.sfu().renegotiate(sessionId, description));
     this.directory.repository.writeRecord({
       ...receiver,
       payload: { ...parsed.data, pending: false },

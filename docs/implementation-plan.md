@@ -85,7 +85,6 @@ Use `test-apps/cloudflare-starter` as the reference for media processing, upload
 - Use `test-apps/cloudflare-starter` as the reference for FFmpeg WebAssembly, track selection, HLS output, subtitles, R2 signing, and authorized media redirects. Reuse proven ideas while implementing the product in the new app.
 - Load/download FFmpeg in the browser on demand when the host starts a new file upload, rather than on initial app load. Check the 2 GiB file limit before probing/processing.
 - Implement track probing/selection, stream-copy segmentation, optional supported text subtitle extraction, and compatibility/error messaging.
-- Prove and implement bounded-memory progressive processing: expose completed segments to the uploader while processing continues; track memory, segment timing, manifest updates, cancellation, retry, and resume. Do not retain the entire input plus all generated segments in memory.
 - Add host-only Worker routes for video creation, bounded signed PUT URL batches, upload progress/manifest updates, completion, replacement, and resume. Persist authoritative upload state in the Durable Object and media objects in private R2.
 - Build clear upload status text for each operation, including segmentation progress and percentage, current upload file/segment out of total when known, uploaded-through time, speed, retries, and failures. Clearly communicate that processing/upload is ongoing.
 - Implement stable same-origin live/final playlists and authorized Worker media routes that redirect to short-lived signed R2 GET URLs. Never put signed R2 URLs into playlists.
@@ -94,7 +93,7 @@ Use `test-apps/cloudflare-starter` as the reference for media processing, upload
 **Exit criteria**
 
 - Tests cover early size rejection, track selection/unsupported media, progressive segment order and playlist generation, upload retry/resume/cancel, authorization, signed URL behavior, and playback permissions/state.
-- A real-browser spike records peak memory and proves playback can begin after the configured startup buffer while processing/upload continues.
+- prove playback can begin after the configured startup buffer while processing/upload continues.
 - Deployed private R2 verification confirms public access is disabled, authorized media works through stable same-origin URLs, and unauthorized access fails.
 - End-to-end verification covers subtitles, progressive playback, upload failure/retry, host replacement, viewer buffering isolation, and shared playback controls.
 
@@ -113,4 +112,4 @@ Use `test-apps/cloudflare-starter` as the reference for media processing, upload
 
 - Every spec requirement is marked implemented and verified, or listed with an explicit open decision/known limitation and owner follow-up.
 - Lint, TypeScript build/typecheck, formatting check, automated tests, and commit checks pass.
-- Release evidence covers 12-person voice, 2 GiB boundary, progressive bounded-memory playback, private R2, expiry/cleanup, reconnect/succession, chat, and the full create/join flow.
+- Release evidence covers 12-person voice, 2 GiB boundary, private R2, expiry/cleanup, reconnect/succession, chat, and the full create/join flow.

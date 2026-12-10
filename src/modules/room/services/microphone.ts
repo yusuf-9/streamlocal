@@ -1,3 +1,21 @@
+type CapturedAudio = {
+  getAudioTracks: () => Array<{ readyState?: string }>;
+};
+
+/** Granted live audio is a microphone. A rejection joins as a listener. */
+export async function captureGrantsMicrophone(
+  requestAccess: () => Promise<CapturedAudio>,
+): Promise<boolean> {
+  try {
+    const stream = await requestAccess();
+    return stream
+      .getAudioTracks()
+      .some((track) => track.readyState !== "ended");
+  } catch {
+    return false;
+  }
+}
+
 /** Owns microphone permission and capture for the lifetime of a room view. */
 export default class MicrophoneService {
   private stream: MediaStream | null = null;
@@ -39,6 +57,10 @@ export default class MicrophoneService {
       });
     this.pendingRequest = request;
     return request;
+  }
+
+  public captureAvailable(): Promise<boolean> {
+    return captureGrantsMicrophone(() => this.requestAccess());
   }
 
   public currentStream(): MediaStream | null {

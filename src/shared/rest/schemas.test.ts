@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  chatMessageSchema,
   createRoomRequestSchema,
   joinRoomRequestSchema,
+  publicConfigSchema,
   roomStatusSchema,
 } from "./schemas";
 
@@ -60,5 +62,52 @@ describe("REST contracts", () => {
     });
 
     expect(result.success).toBe(true);
+    if (result.success && result.data.kind === "joined") {
+      expect(result.data.snapshot.participants[0]).toMatchObject({
+        audioSessionId: null,
+        microphoneMuted: true,
+        isSpeaking: false,
+      });
+    }
+  });
+
+  it("requires room counts for an open room and publishes the chat limit", () => {
+    expect(
+      roomStatusSchema.safeParse({
+        version: 1,
+        kind: "active",
+        roomId: "11111111-1111-4111-8111-111111111111",
+        expiresAt: 200,
+        participantCount: 1,
+      }).success,
+    ).toBe(false);
+    expect(
+      publicConfigSchema.parse({
+        version: 1,
+        turnstileSiteKey: "site-key",
+        maxParticipants: 12,
+        maxUploadBytes: 2_147_483_648,
+        roomTtlSeconds: 86_400,
+        chatMaxLength: 2000,
+      }).chatMaxLength,
+    ).toBe(2000);
+    expect(
+      chatMessageSchema.safeParse({
+        id: "33333333-3333-4333-8333-333333333333",
+        participantId: "22222222-2222-4222-8222-222222222222",
+        displayName: "Ada",
+        text: "a".repeat(4000),
+        createdAt: 1,
+      }).success,
+    ).toBe(true);
+    expect(
+      chatMessageSchema.safeParse({
+        id: "33333333-3333-4333-8333-333333333333",
+        participantId: "22222222-2222-4222-8222-222222222222",
+        displayName: "Ada",
+        text: "a".repeat(4001),
+        createdAt: 1,
+      }).success,
+    ).toBe(false);
   });
 });

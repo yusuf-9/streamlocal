@@ -55,7 +55,7 @@ export default class RoomMembership {
       microphoneAvailable: null,
       reconnectDeadline: null,
       audioSessionId: null,
-      microphoneMuted: true,
+      microphoneMuted: false,
       isSpeaking: false,
     };
     const expiresAt = now + this.config.app.roomTtlSeconds * 1000;
@@ -108,7 +108,14 @@ export default class RoomMembership {
     microphoneAvailable = false,
   ): Promise<RoomAccess> {
     const room = this.repository.readRoom();
-    if (!room || room.status !== "active" || room.expiresAt <= now) {
+    if (!room) {
+      throw new CustomError(
+        404,
+        "ROOM_NOT_FOUND",
+        "This room link is invalid.",
+      );
+    }
+    if (room.status !== "active" || room.expiresAt <= now) {
       throw new CustomError(410, "ROOM_EXPIRED", "This room link has expired.");
     }
 
@@ -126,10 +133,10 @@ export default class RoomMembership {
       );
     }
 
-    const name = uniqueName(
-      normalizeName(displayName),
-      participants.map((participant) => participant.displayName),
-    );
+    const name = uniqueName(normalizeName(displayName), [
+      ...participants.map((participant) => participant.displayName),
+      ...this.directory.departedDisplayNames(),
+    ]);
     const participant: RoomParticipant = {
       id: crypto.randomUUID(),
       displayName: name,
@@ -140,7 +147,7 @@ export default class RoomMembership {
       microphoneAvailable,
       reconnectDeadline: null,
       audioSessionId: null,
-      microphoneMuted: true,
+      microphoneMuted: microphoneAvailable === false,
       isSpeaking: false,
     };
 

@@ -14,9 +14,9 @@ export const participantSchema = z.object({
   role: z.enum(["host", "viewer"]),
   presence: z.enum(["active", "reconnecting"]),
   microphoneAvailable: z.boolean().nullable(),
-  audioSessionId: z.string().min(1).nullable().optional(),
-  microphoneMuted: z.boolean().optional(),
-  isSpeaking: z.boolean().optional(),
+  audioSessionId: z.string().min(1).nullable().default(null),
+  microphoneMuted: z.boolean().default(true),
+  isSpeaking: z.boolean().default(false),
 });
 
 export const roomSnapshotSchema = z.object({
@@ -33,7 +33,7 @@ export const chatMessageSchema = z.object({
   id: z.string().uuid(),
   participantId: z.string().uuid(),
   displayName: z.string().min(1).max(40),
-  text: z.string().min(1).max(2000),
+  text: z.string().min(1).max(4000),
   createdAt: z.number().int().nonnegative(),
 });
 
@@ -49,17 +49,27 @@ export const publicConfigSchema = z.object({
   maxParticipants: z.number().int().positive(),
   maxUploadBytes: z.number().int().positive(),
   roomTtlSeconds: z.number().int().positive(),
+  chatMaxLength: z.number().int().positive().max(4000),
 });
 
-export const roomStatusSchema = z.object({
+const roomStatusCounts = {
   version: z.literal(1),
-  kind: z.enum(["joined", "active", "full", "expired"]),
-  snapshot: roomSnapshotSchema.optional(),
-  roomId: z.string().uuid().optional(),
-  expiresAt: z.number().optional(),
-  participantCount: z.number().int().nonnegative().optional(),
-  maxParticipants: z.number().int().positive().optional(),
-});
+  roomId: z.string().uuid(),
+  expiresAt: z.number(),
+  participantCount: z.number().int().nonnegative(),
+  maxParticipants: z.number().int().positive(),
+};
+
+export const roomStatusSchema = z.discriminatedUnion("kind", [
+  z.object({
+    version: z.literal(1),
+    kind: z.literal("joined"),
+    snapshot: roomSnapshotSchema,
+  }),
+  z.object({ ...roomStatusCounts, kind: z.literal("active") }),
+  z.object({ ...roomStatusCounts, kind: z.literal("full") }),
+  z.object({ ...roomStatusCounts, kind: z.literal("expired") }),
+]);
 
 export const createRoomRequestSchema = z.object({
   version: z.literal(1),

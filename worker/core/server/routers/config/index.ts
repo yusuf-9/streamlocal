@@ -17,6 +17,7 @@ export default class ConfigRouter {
       maxParticipants: this.config.app.maxParticipants,
       maxUploadBytes: this.config.app.maxUploadBytes,
       roomTtlSeconds: this.config.app.roomTtlSeconds,
+      chatMaxLength: this.config.app.chatMaxLength,
     });
   }
 }

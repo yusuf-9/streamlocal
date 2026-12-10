@@ -13,9 +13,6 @@ export const DEPARTED_RESUME_WINDOW_MS = 30_000;
 
 export const roomParticipantSchema = participantSchema.extend({
   reconnectDeadline: z.number().nullable(),
-  audioSessionId: z.string().nullable().default(null),
-  microphoneMuted: z.boolean().default(true),
-  isSpeaking: z.boolean().default(false),
 });
 
 export type RoomParticipant = z.infer<typeof roomParticipantSchema>;

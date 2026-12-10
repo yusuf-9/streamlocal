@@ -1,4 +1,11 @@
+import { z } from "zod";
+
 const CODED_ERROR_PREFIX = "slerr:v1:";
+const codedFailureSchema = z.object({
+  status: z.number(),
+  code: z.string(),
+  message: z.string(),
+});
 
 export interface CodedFailure {
   status: number;
@@ -15,21 +22,10 @@ export function decodeCodedFailure(value: string): CodedFailure | null {
   if (!value.startsWith(CODED_ERROR_PREFIX)) return null;
 
   try {
-    const parsed: unknown = JSON.parse(value.slice(CODED_ERROR_PREFIX.length));
-    if (
-      !parsed ||
-      typeof parsed !== "object" ||
-      typeof (parsed as CodedFailure).status !== "number" ||
-      typeof (parsed as CodedFailure).code !== "string" ||
-      typeof (parsed as CodedFailure).message !== "string"
-    ) {
-      return null;
-    }
-    return {
-      status: (parsed as CodedFailure).status,
-      code: (parsed as CodedFailure).code,
-      message: (parsed as CodedFailure).message,
-    };
+    const parsed = codedFailureSchema.safeParse(
+      JSON.parse(value.slice(CODED_ERROR_PREFIX.length)),
+    );
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }

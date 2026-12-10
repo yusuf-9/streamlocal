@@ -10,6 +10,7 @@ import SessionService from "../../../auth";
 import type RoomService from "../../../rooms/service";
 import {
   CloudflareTurnstileVerifier,
+  TurnstileUpstreamError,
   type TurnstileVerifier,
 } from "../../../../services/turnstile";
 import CustomError from "../../../../utility-types/error";
@@ -19,6 +20,13 @@ import {
   TurnCredentialError,
   type TurnCredentialService,
 } from "../../../../services/turn";
+
+function incompleteConfiguration(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.message.endsWith("configuration is incomplete.")
+  );
+}
 
 const ROOM_ID_PATTERN =
   /^\/api\/rooms\/([a-f0-9-]{36})(?:\/(join|session\/renew|leave|socket|chat|audio\/(?:turn|publish|subscribe|answer)))?$/i;
@@ -177,17 +185,30 @@ export default class RoomRouter {
     let verifier: TurnstileVerifier;
     try {
       verifier = this.turnstile ?? new CloudflareTurnstileVerifier(this.config);
-    } catch {
+    } catch (error) {
+      if (!incompleteConfiguration(error)) throw error;
       throw new CustomError(
         503,
         "TURNSTILE_NOT_CONFIGURED",
         "The security check is not configured yet. Please try again later.",
       );
     }
-    const verified = await verifier.verify(
-      token,
-      request.headers.get("CF-Connecting-IP") ?? undefined,
-    );
+    let verified = false;
+    try {
+      verified = await verifier.verify(
+        token,
+        request.headers.get("CF-Connecting-IP") ?? undefined,
+      );
+    } catch (error) {
+      if (error instanceof TurnstileUpstreamError) {
+        throw new CustomError(
+          503,
+          "TURNSTILE_UNAVAILABLE",
+          "The security check is temporarily unavailable. Please try again.",
+        );
+      }
+      throw error;
+    }
     if (!verified) {
       throw new CustomError(
         403,
@@ -268,7 +289,8 @@ export default class RoomRouter {
     let turn: TurnCredentialService;
     try {
       turn = this.turn ?? new CloudflareTurnCredentials(this.config);
-    } catch {
+    } catch (error) {
+      if (!incompleteConfiguration(error)) throw error;
       throw new CustomError(
         503,
         "VOICE_NOT_CONFIGURED",

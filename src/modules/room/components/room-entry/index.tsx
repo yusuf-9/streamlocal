@@ -4,6 +4,7 @@ import { usePublicConfig } from "@/app/providers/public-config.context";
 import StateCard from "@/common/components/state-card";
 import { formatDuration } from "@/common/utils";
 import useRoomEntry from "../../hooks/use-room-entry";
+import MicLevel from "../mic-level";
 
 type Props = {
   roomId: string;
@@ -12,8 +13,17 @@ type Props = {
 export default function RoomEntry({ roomId }: Props) {
   const navigate = useNavigate();
   const config = usePublicConfig();
-  const { status, notice, busy, name, setName, join, challengeContainer } =
-    useRoomEntry(roomId);
+  const {
+    status,
+    notice,
+    busy,
+    name,
+    setName,
+    join,
+    challengeContainer,
+    previewStream,
+    listenerHelp,
+  } = useRoomEntry(roomId);
   const goHome = () => navigate(routes.home);
 
   if (!status && !notice) {
@@ -28,14 +38,14 @@ export default function RoomEntry({ roomId }: Props) {
   if (status?.kind === "full") {
     return (
       <StateCard
-        icon={String(status.maxParticipants ?? config?.maxParticipants ?? 12)}
+        icon={String(status.maxParticipants)}
         eyebrow="Room full"
         title="Everyone’s here."
         actionLabel="Create your own room"
         onAction={goHome}
       >
-        This room has reached its participant limit. Try again later or start
-        another room.
+        This room holds {status.maxParticipants} people and it is full. Try
+        again when someone leaves, or start another room.
       </StateCard>
     );
   }
@@ -45,7 +55,7 @@ export default function RoomEntry({ roomId }: Props) {
       <StateCard
         icon="⌛"
         eyebrow="Invite expired"
-        title="This room has closed."
+        title="This room has expired."
         actionLabel="Create your own room"
         onAction={goHome}
       >
@@ -78,6 +88,8 @@ export default function RoomEntry({ roomId }: Props) {
     );
   }
 
+  if (!status || status.kind !== "active") return null;
+
   return (
     <main className="page-shell room-entry-shell">
       <header className="brand">
@@ -97,20 +109,13 @@ export default function RoomEntry({ roomId }: Props) {
       <section className="join-card panel">
         <p className="eyebrow">You’re invited</p>
         <h1>Come on in.</h1>
-        <p className="intro">
-          Choose a name. We’ll request microphone access as you enter; you can
-          continue listening if you decline.
-        </p>
+        <p className="intro">You will be live when you join.</p>
         <div className="room-meta">
           <span>
-            {status?.participantCount ?? 0} /{" "}
-            {status?.maxParticipants ?? config?.maxParticipants ?? "—"} here
+            {status.participantCount} / {status.maxParticipants} here
           </span>
           <span>
-            Room link expires{" "}
-            {status?.expiresAt
-              ? new Date(status.expiresAt).toLocaleString()
-              : "soon"}
+            Room link expires {new Date(status.expiresAt).toLocaleString()}
           </span>
         </div>
 
@@ -131,16 +136,17 @@ export default function RoomEntry({ roomId }: Props) {
             className="challenge-widget challenge-hidden"
             aria-live="polite"
           />
-          <div className="mic-notice">
-            <span aria-hidden="true">◉</span>
-            <p>
-              <strong>Microphone access</strong>
-              <br />
-              Your browser will ask to use your microphone when you enter. If
-              you decline, you can still listen and request access later.
-            </p>
-          </div>
+          <MicLevel stream={previewStream} />
           <p className="helper">Headphones are recommended to prevent echo.</p>
+          {listenerHelp && (
+            <p className="listener-warning" role="status">
+              <strong>You will join as a listener.</strong>
+              <span>
+                Allow the microphone in your browser’s site settings, then join
+                again if you want to talk. You can still listen without it.
+              </span>
+            </p>
+          )}
           {notice && (
             <p className="error-note" role="alert">
               {notice.detail}

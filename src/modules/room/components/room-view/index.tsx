@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { routes } from "@/app/config/routes";
 import { useRoomDependencies } from "../../contexts/dependencies.context";
@@ -6,7 +7,7 @@ import useRoomSocket from "../../hooks/use-room-socket";
 import useAudioConference from "../../hooks/use-audio-conference";
 import useInviteLink from "../../hooks/use-invite-link";
 import { roomConnectionLabel } from "../../messages";
-import PersonRow from "../person-row";
+import { personStatusLabel } from "../../person-status";
 import ChatPanel from "../chat-panel";
 import VoiceControls from "../voice-controls";
 
@@ -21,6 +22,9 @@ export default function RoomView({ roomId }: Props) {
   const { api } = useRoomDependencies();
   const navigate = useNavigate();
   const invite = useInviteLink(snapshot?.roomId ?? roomId);
+  const leaveDialog = useRef<HTMLDialogElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [volumeFor, setVolumeFor] = useState<string | null>(null);
 
   useRoomSocket();
   const voice = useAudioConference();
@@ -28,6 +32,13 @@ export default function RoomView({ roomId }: Props) {
   if (!snapshot) return null;
 
   const isHost = snapshot.selfParticipantId === snapshot.hostParticipantId;
+  const voiceLabel = voice.micPublished
+    ? voice.muted
+      ? "You are muted."
+      : "You are live."
+    : voice.micDenied
+      ? "You are listening."
+      : "Joining the call.";
 
   const leave = async () => {
     await api.leaveRoom(roomId).catch(() => undefined);
@@ -36,7 +47,7 @@ export default function RoomView({ roomId }: Props) {
   };
 
   return (
-    <main className="room-page">
+    <main className="room-page" data-expanded={expanded ? "true" : "false"}>
       <header className="room-topbar">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">
@@ -44,29 +55,69 @@ export default function RoomView({ roomId }: Props) {
           </span>
           <span>streamlocal</span>
         </div>
+        <p className="room-summary">
+          {isHost
+            ? "You are the host. Friends can join the voice call without your video file."
+            : "You’re in the voice call."}{" "}
+          <span>Deleted {new Date(snapshot.expiresAt).toLocaleString()}</span>
+        </p>
         <div className="room-actions">
           <span className="connection">
             <i className={connection === "connected" ? "online" : ""} />
             {roomConnectionLabel[connection]}
           </span>
-          <button className="text-button" onClick={() => void leave()}>
-            Leave room
-          </button>
-        </div>
-      </header>
-
-      <section className="room-content">
-        <div className="room-heading">
-          <div>
-            <p className="eyebrow">
-              {isHost ? "Your room" : "Watch party room"}
-            </p>
-            <h1>{isHost ? "Room is ready." : "You’re in."}</h1>
-            <p className="intro">
-              {isHost
-                ? "Share the invite and gather everyone here."
-                : "You’ve joined the room. Your friends will appear here."}
-            </p>
+          <div className="avatar-stack">
+            {snapshot.participants.map((participant) => {
+              const label = `${participant.displayName}${
+                participant.id === snapshot.selfParticipantId ? " (you)" : ""
+              }. ${personStatusLabel(participant)}`;
+              const remote =
+                participant.id !== snapshot.selfParticipantId &&
+                Boolean(participant.audioSessionId);
+              return (
+                <div className="stack-avatar-wrap" key={participant.id}>
+                  <button
+                    type="button"
+                    className={
+                      participant.isSpeaking
+                        ? "stack-avatar is-speaking"
+                        : "stack-avatar"
+                    }
+                    data-tooltip={label}
+                    aria-label={label}
+                    aria-expanded={volumeFor === participant.id}
+                    onClick={() =>
+                      setVolumeFor((current) =>
+                        remote && current !== participant.id
+                          ? participant.id
+                          : null,
+                      )
+                    }
+                  >
+                    {participant.displayName.slice(0, 1).toUpperCase()}
+                  </button>
+                  {volumeFor === participant.id && remote && (
+                    <label className="avatar-volume">
+                      Voice
+                      <input
+                        aria-label={`Voice volume for ${participant.displayName}`}
+                        type="range"
+                        min="0"
+                        max="1"
+                        step="0.05"
+                        value={voice.volumes[participant.id] ?? 1}
+                        onChange={(event) =>
+                          voice.setVolume(
+                            participant.id,
+                            Number(event.target.value),
+                          )
+                        }
+                      />
+                    </label>
+                  )}
+                </div>
+              );
+            })}
           </div>
           <button
             className="secondary-button copy-button"
@@ -75,53 +126,106 @@ export default function RoomView({ roomId }: Props) {
             {invite.copied ? "Link copied" : "Copy invite link"}
           </button>
         </div>
+      </header>
 
-        <div className="room-layout">
-          <section className="panel room-main-panel">
-            <div className="empty-stage">
-              <span className="stage-mark">S</span>
-              <p className="eyebrow">Room ready</p>
-              <h2>The good part starts together.</h2>
-              <p>
-                Shared video and voice controls will appear here in the next
-                phases.
-              </p>
-            </div>
-            <div className="room-expiry">
-              This room is deleted on{" "}
-              <strong>{new Date(snapshot.expiresAt).toLocaleString()}</strong>
-            </div>
-          </section>
-
-          <aside className="panel people-panel">
-            <div className="people-title">
-              <div>
-                <p className="eyebrow">In the room</p>
-                <h2>People</h2>
-              </div>
-              <span className="count-pill">
-                {snapshot.participants.length} / {snapshot.maxParticipants}
-              </span>
-            </div>
-            <VoiceControls voice={voice} />
-            <ul className="people-list">
-              {snapshot.participants.map((participant) => (
-                <PersonRow
-                  key={participant.id}
-                  participant={participant}
-                  self={participant.id === snapshot.selfParticipantId}
-                  volume={voice.volumes[participant.id] ?? 1}
-                  onVolumeChange={(volume) =>
-                    voice.setVolume(participant.id, volume)
-                  }
-                />
-              ))}
-            </ul>
-            <p className="listener-note">Headphones are recommended.</p>
-          </aside>
-        </div>
+      <div className="room-shell">
+        <section className="room-stage" aria-label="Video">
+          <button
+            type="button"
+            className="icon-button enlarge-button"
+            data-tooltip={expanded ? "Show chat" : "Enlarge video"}
+            aria-label={expanded ? "Show chat" : "Enlarge video"}
+            aria-pressed={expanded}
+            onClick={() => setExpanded((current) => !current)}
+          >
+            {expanded ? <CollapseIcon /> : <ExpandIcon />}
+          </button>
+          <div className="stage-surface">
+            <p className="stage-state">{voiceLabel}</p>
+          </div>
+        </section>
         <ChatPanel roomId={roomId} />
-      </section>
+      </div>
+
+      <footer className="room-dock">
+        <VoiceControls voice={voice}>
+          <button
+            type="button"
+            className="icon-button"
+            data-tooltip="Leave room"
+            aria-label="Leave room"
+            onClick={() => leaveDialog.current?.showModal()}
+          >
+            <LeaveIcon />
+          </button>
+        </VoiceControls>
+      </footer>
+
+      <dialog
+        ref={leaveDialog}
+        className="leave-dialog"
+        onClose={(event) => {
+          if (event.currentTarget.returnValue === "leave") void leave();
+        }}
+      >
+        <form method="dialog">
+          <h2>Leave this room?</h2>
+          <p>You will disconnect from the voice call and the room.</p>
+          <div className="leave-dialog-actions">
+            <button className="secondary-button" value="stay">
+              Stay
+            </button>
+            <button className="primary-button" value="leave">
+              Leave
+            </button>
+          </div>
+        </form>
+      </dialog>
     </main>
+  );
+}
+
+function ExpandIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function CollapseIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function LeaveIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M10 7V5H5v14h5v-2M10 12h9M16 9l4 3-4 3"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }

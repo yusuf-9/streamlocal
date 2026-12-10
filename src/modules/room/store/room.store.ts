@@ -15,7 +15,9 @@ export interface RoomState {
     clientMessageId?: string;
   }>;
   chatCursor: string | null;
+  chatHistoryError: string | null;
   setChatPage: (messages: ChatMessage[], nextCursor: string | null) => void;
+  setChatHistoryError: (error: string | null) => void;
   addPendingChat: (
     clientMessageId: string,
     text: string,
@@ -42,12 +44,19 @@ export default function createRoomStore(clock: () => number) {
     sessionEnded: false,
     chatMessages: [],
     chatCursor: null,
+    chatHistoryError: null,
 
     setChatPage: (messages, nextCursor) =>
       set((state) => {
         const known = new Set(
           state.chatMessages.map(({ message }) => message.id),
         );
+        const oldestIncoming = oldestChatMessage(messages);
+        const hasOlderRows =
+          oldestIncoming !== null &&
+          state.chatMessages.some(({ message }) =>
+            isEarlierChatMessage(message, oldestIncoming),
+          );
         return {
           chatMessages: [
             ...messages
@@ -59,9 +68,11 @@ export default function createRoomStore(clock: () => number) {
               a.message.createdAt - b.message.createdAt ||
               a.message.id.localeCompare(b.message.id),
           ),
-          chatCursor: nextCursor,
+          chatCursor: hasOlderRows ? state.chatCursor : nextCursor,
+          chatHistoryError: null,
         };
       }),
+    setChatHistoryError: (chatHistoryError) => set({ chatHistoryError }),
     addPendingChat: (clientMessageId, text, participantId, displayName) =>
       set((state) => ({
         chatMessages: [
@@ -84,8 +95,10 @@ export default function createRoomStore(clock: () => number) {
         const duplicate = state.chatMessages.some(
           ({ message: current }) => current.id === message.id,
         );
-        const remaining = state.chatMessages.filter(
-          (item) => item.clientMessageId !== clientMessageId,
+        const remaining = state.chatMessages.filter((item) =>
+          typeof clientMessageId === "string"
+            ? item.clientMessageId !== clientMessageId
+            : true,
         );
         if (duplicate && remaining.length === state.chatMessages.length)
           return {};
@@ -150,8 +163,27 @@ export default function createRoomStore(clock: () => number) {
         connection: "connecting",
         chatMessages: [],
         chatCursor: null,
+        chatHistoryError: null,
       }),
   }));
+}
+
+function oldestChatMessage(messages: ChatMessage[]): ChatMessage | null {
+  return messages.reduce<ChatMessage | null>((oldest, message) => {
+    if (!oldest || isEarlierChatMessage(message, oldest)) return message;
+    return oldest;
+  }, null);
+}
+
+function isEarlierChatMessage(
+  message: ChatMessage,
+  other: ChatMessage,
+): boolean {
+  return (
+    message.createdAt < other.createdAt ||
+    (message.createdAt === other.createdAt &&
+      message.id.localeCompare(other.id) < 0)
+  );
 }
 
 export type RoomStore = ReturnType<typeof createRoomStore>;

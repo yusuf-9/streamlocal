@@ -7,6 +7,7 @@ export default function useChat(roomId: string) {
   const snapshot = useRoomStore((state) => state.snapshot);
   const messages = useRoomStore((state) => state.chatMessages);
   const cursor = useRoomStore((state) => state.chatCursor);
+  const chatHistoryError = useRoomStore((state) => state.chatHistoryError);
   const setChatPage = useRoomStore((state) => state.setChatPage);
   const addPendingChat = useRoomStore((state) => state.addPendingChat);
   const failChatMessage = useRoomStore((state) => state.failChatMessage);
@@ -74,7 +75,7 @@ export default function useChat(roomId: string) {
     text,
     setText,
     loading,
-    historyError,
+    historyError: historyError || chatHistoryError || "",
     loadOlder,
     send,
   };

@@ -1,4 +1,11 @@
 import { SignJWT, errors as jwtErrors, jwtVerify, type JWTPayload } from "jose";
+import { z } from "zod";
+
+const roomTokenClaimsSchema = z.object({
+  type: z.literal("room-participant"),
+  roomId: z.string().min(1),
+  participantId: z.string().min(1),
+});
 
 const TOKEN_TYPE = "room-participant";
 const TOKEN_ALGORITHM = "HS256";
@@ -55,19 +62,11 @@ export default class SessionService {
         algorithms: [TOKEN_ALGORITHM],
         currentDate: new Date(now),
       });
-      const participantId =
-        typeof payload.participantId === "string"
-          ? payload.participantId
-          : payload.sub;
-      if (
-        payload.type !== TOKEN_TYPE ||
-        payload.roomId !== roomId ||
-        typeof participantId !== "string" ||
-        participantId.length === 0
-      ) {
+      const claims = roomTokenClaimsSchema.safeParse(payload);
+      if (!claims.success || claims.data.roomId !== roomId) {
         throw new Error("Invalid room token payload.");
       }
-      return { ...payload, type: TOKEN_TYPE, roomId, participantId };
+      return { ...payload, ...claims.data };
     } catch (error) {
       if (error instanceof jwtErrors.JWTExpired) {
         throw new TokenError("SESSION_EXPIRED", "Your room session has ended.");

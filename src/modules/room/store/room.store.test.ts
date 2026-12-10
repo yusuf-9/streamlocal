@@ -9,6 +9,9 @@ const host: Participant = {
   role: "host",
   presence: "active",
   microphoneAvailable: true,
+  audioSessionId: null,
+  microphoneMuted: false,
+  isSpeaking: false,
 };
 
 const viewer: Participant = {
@@ -17,6 +20,9 @@ const viewer: Participant = {
   role: "viewer",
   presence: "active",
   microphoneAvailable: false,
+  audioSessionId: null,
+  microphoneMuted: true,
+  isSpeaking: false,
 };
 
 const snapshot: RoomSnapshot = {
@@ -102,6 +108,86 @@ describe("room store", () => {
     expect(store.getState().chatMessages[0]).toMatchObject({
       message: canonical,
     });
+  });
+
+  it("keeps loaded history when live messages arrive without a client id", () => {
+    const store = createRoomStore(() => 0);
+    const history: ChatMessage = {
+      id: "77777777-7777-4777-8777-777777777777",
+      participantId: host.id,
+      displayName: host.displayName,
+      text: "earlier",
+      createdAt: 50,
+    };
+    const firstLive: ChatMessage = {
+      id: "88888888-8888-4888-8888-888888888888",
+      participantId: viewer.id,
+      displayName: viewer.displayName,
+      text: "one",
+      createdAt: 60,
+    };
+    const secondLive: ChatMessage = {
+      id: "99999999-9999-4999-8999-999999999999",
+      participantId: host.id,
+      displayName: host.displayName,
+      text: "two",
+      createdAt: 70,
+    };
+
+    store.getState().setChatPage([history], "history-cursor");
+    store.getState().applyChatMessage(firstLive);
+    store.getState().applyChatMessage(secondLive);
+
+    expect(
+      store.getState().chatMessages.map((item) => item.message.id),
+    ).toEqual([history.id, firstLive.id, secondLive.id]);
+  });
+
+  it("does not move the chat cursor backward when older rows are already loaded", () => {
+    const store = createRoomStore(() => 0);
+    const newer: ChatMessage = {
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      participantId: host.id,
+      displayName: host.displayName,
+      text: "newer",
+      createdAt: 80,
+    };
+    const older: ChatMessage = {
+      id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      participantId: viewer.id,
+      displayName: viewer.displayName,
+      text: "older",
+      createdAt: 10,
+    };
+
+    store.getState().setChatPage([newer], "latest-page");
+    store.getState().setChatPage([older], "older-page");
+    store.getState().setChatPage([newer], "latest-page");
+
+    expect(store.getState().chatCursor).toBe("older-page");
+    expect(
+      store.getState().chatMessages.map((item) => item.message.id),
+    ).toEqual([older.id, newer.id]);
+  });
+
+  it("records a chat history failure and clears it when a page loads", () => {
+    const store = createRoomStore(() => 0);
+    store.getState().setChatHistoryError("HISTORY_UNAVAILABLE");
+    expect(store.getState().chatHistoryError).toBe("HISTORY_UNAVAILABLE");
+
+    store.getState().setChatPage(
+      [
+        {
+          id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          participantId: host.id,
+          displayName: host.displayName,
+          text: "kept",
+          createdAt: 1,
+        },
+      ],
+      null,
+    );
+    expect(store.getState().chatHistoryError).toBeNull();
   });
 
   it("stamps a pending message with the injected clock", () => {

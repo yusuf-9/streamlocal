@@ -14,7 +14,13 @@ const SESSION_ENDED_CODES = [
   "SESSION_INVALID",
   "SESSION_EXPIRED",
   "ROOM_EXPIRED",
+  "ROOM_NOT_FOUND",
 ];
+
+/** A missing or finished room must stop reconnects instead of retrying. */
+export function roomSessionEnded(code: string): boolean {
+  return SESSION_ENDED_CODES.includes(code);
+}
 
 /**
  * Authenticated room socket with bounded exponential backoff. It owns
@@ -166,7 +172,11 @@ export default class RoomSocketService {
               this.state().setChatPage(page.messages, page.nextCursor);
             }
           })
-          .catch(() => undefined);
+          .catch(() => {
+            if (this.socket === socket) {
+              this.state().setChatHistoryError("HISTORY_UNAVAILABLE");
+            }
+          });
         socket.send(
           JSON.stringify(
             clientToServerMessageSchemas.ROOM_RESUME.parse({
@@ -217,10 +227,7 @@ export default class RoomSocketService {
 
       socket.onerror = () => socket.close();
     } catch (error) {
-      if (
-        error instanceof ApiRequestError &&
-        SESSION_ENDED_CODES.includes(error.code)
-      ) {
+      if (error instanceof ApiRequestError && roomSessionEnded(error.code)) {
         this.stopped = true;
         this.api.clearRoomSession(this.roomId);
         this.state().endSession();

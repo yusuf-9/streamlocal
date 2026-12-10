@@ -8,7 +8,10 @@ afterEach(() => vi.unstubAllGlobals());
 
 const roomId = "11111111-1111-4111-8111-111111111111";
 
-function createRoom(maxParticipants = 12) {
+function createRoom(
+  maxParticipants = 12,
+  clock: () => number = () => Date.now(),
+) {
   const sql = new MemorySqlFake();
   const context = {
     storage: { sql, setAlarm: vi.fn(async () => undefined) },
@@ -26,7 +29,15 @@ function createRoom(maxParticipants = 12) {
     REALTIME_SFU_APP_ID: "app-id",
     REALTIME_SFU_APP_SECRET: "app-secret",
   } as unknown as Env;
-  return { room: new Room(context, env), context };
+  return { room: new Room(context, env, clock), context };
+}
+
+function attachedSocket(participantId: string) {
+  return {
+    deserializeAttachment: () => ({ participantId }),
+    send: vi.fn(),
+    close: vi.fn(),
+  };
 }
 
 describe("Room membership lifecycle", () => {
@@ -65,6 +76,75 @@ describe("Room membership lifecycle", () => {
     });
     expect(room.getStatus(400).status).toBe("full");
     expect(room.getStatus(86_400_101).status).toBe("expired");
+    await expect(room.join("After", 86_400_101)).rejects.toMatchObject({
+      code: "ROOM_EXPIRED",
+      statusCode: 410,
+    });
+  });
+
+  it("starts the host and a microphone joiner unmuted, and a listener without a live mic", async () => {
+    const { room } = createRoom();
+    const host = await room.createRoom(roomId, "Host", 100);
+    expect(host.snapshot.participants[0]).toMatchObject({
+      microphoneAvailable: null,
+      microphoneMuted: false,
+      audioSessionId: null,
+    });
+
+    const speaker = await room.join("Speaker", 200, true);
+    expect(
+      speaker.snapshot.participants.find(
+        (participant) => participant.id === speaker.snapshot.selfParticipantId,
+      ),
+    ).toMatchObject({
+      microphoneAvailable: true,
+      microphoneMuted: false,
+      audioSessionId: null,
+    });
+
+    const listener = await room.join("Listener", 300, false);
+    expect(
+      listener.snapshot.participants.find(
+        (participant) => participant.id === listener.snapshot.selfParticipantId,
+      ),
+    ).toMatchObject({
+      microphoneAvailable: false,
+      microphoneMuted: true,
+      audioSessionId: null,
+    });
+  });
+
+  it("keeps a departed display name reserved until the refresh window ends", async () => {
+    const { room } = createRoom();
+    const host = await room.createRoom(roomId, "Sam", 100);
+    await room.leave(host.token, 200);
+
+    const next = await room.join("Sam", 300);
+    expect(
+      next.snapshot.participants.find(
+        (participant) => participant.id === next.snapshot.selfParticipantId,
+      )?.displayName,
+    ).toBe("Sam 2");
+
+    const restored = await room.restore(host.token, 400);
+    expect(
+      restored.participants
+        .map((participant) => participant.displayName)
+        .sort(),
+    ).toEqual(["Sam", "Sam 2"]);
+  });
+
+  it("reports join and restore for a room that was never created as not found", async () => {
+    const { room } = createRoom();
+
+    await expect(room.join("Ada", 100)).rejects.toMatchObject({
+      code: "ROOM_NOT_FOUND",
+      statusCode: 404,
+    });
+    await expect(room.restore("not-a-token", 100)).rejects.toMatchObject({
+      code: "ROOM_NOT_FOUND",
+      statusCode: 404,
+    });
   });
 
   it("restores the same participant from its token and transfers host role on explicit leave", async () => {
@@ -93,7 +173,7 @@ describe("Room membership lifecycle", () => {
     );
   });
 
-  it("restores a participant that departed within the refresh window", async () => {
+  it("restores a refreshed host as host and demotes the interim host", async () => {
     const { room } = createRoom();
     const host = await room.createRoom(roomId, "Host", 100);
     const viewer = await room.join("Viewer", 200);
@@ -104,10 +184,51 @@ describe("Room membership lifecycle", () => {
     const restored = await room.restore(host.token, 350);
     expect(restored.selfParticipantId).toBe(host.snapshot.selfParticipantId);
     expect(restored.participants).toHaveLength(2);
-    expect(restored.hostParticipantId).toBe(viewer.snapshot.selfParticipantId);
+    expect(restored.hostParticipantId).toBe(host.snapshot.selfParticipantId);
     expect(
       restored.participants.find(
-        (participant) => participant.id === restored.selfParticipantId,
+        (participant) => participant.id === viewer.snapshot.selfParticipantId,
+      )?.role,
+    ).toBe("viewer");
+    expect(
+      restored.participants.find(
+        (participant) => participant.id === host.snapshot.selfParticipantId,
+      )?.role,
+    ).toBe("host");
+  });
+
+  it("promotes a longer-present reconnecting viewer when only the host grace expires", async () => {
+    let now = 1_000;
+    const { room, context } = createRoom(12, () => now);
+    const host = await room.createRoom(roomId, "Host", now);
+    const early = await room.join("Early", 2_000);
+    const late = await room.join("Late", 3_000);
+    const hostSocket = attachedSocket(host.snapshot.selfParticipantId);
+    const earlySocket = attachedSocket(early.snapshot.selfParticipantId);
+    const lateSocket = attachedSocket(late.snapshot.selfParticipantId);
+    context.getWebSockets = vi.fn(
+      () => [hostSocket, earlySocket, lateSocket] as unknown as WebSocket[],
+    );
+
+    now = 10_000;
+    await room.webSocketClose(hostSocket as unknown as WebSocket);
+    now = 20_000;
+    await room.webSocketClose(earlySocket as unknown as WebSocket);
+
+    const beforeDeadline = await room.restore(late.token, now);
+    expect(beforeDeadline.hostParticipantId).toBe(
+      host.snapshot.selfParticipantId,
+    );
+
+    now = 10_000 + 120_000;
+    await room.alarm();
+    const afterDeadline = await room.restore(late.token, now);
+    expect(afterDeadline.hostParticipantId).toBe(
+      early.snapshot.selfParticipantId,
+    );
+    expect(
+      afterDeadline.participants.find(
+        (participant) => participant.id === late.snapshot.selfParticipantId,
       )?.role,
     ).toBe("viewer");
   });
@@ -287,5 +408,103 @@ describe("Room audio signaling", () => {
         290,
       ),
     ).rejects.toMatchObject({ code: "AUDIO_SESSION_INVALID", statusCode: 403 });
+  });
+
+  it("reports an SFU outage as unavailable without leaking the response body", async () => {
+    const { room } = createRoom();
+    const host = await room.createRoom(roomId, "Host", 100);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("secret details", { status: 503 })),
+    );
+
+    const error = await room
+      .publishAudio(host.token, { type: "offer", sdp: "offer" }, "0", 200)
+      .then(
+        () => {
+          throw new Error("Expected the SFU outage to fail publish.");
+        },
+        (cause: unknown) => cause,
+      );
+
+    expect(error).toMatchObject({
+      code: "SFU_UNAVAILABLE",
+      statusCode: 502,
+    });
+    expect(error).toMatchObject({
+      detail: expect.stringContaining("503"),
+    });
+    expect(String(error)).not.toContain("secret details");
+    expect((error as { detail?: string }).detail).not.toContain(
+      "secret details",
+    );
+  });
+
+  it("keeps an explicit mute across republish, disconnect, and refresh", async () => {
+    const { room, context } = createRoom();
+    const host = await room.createRoom(roomId, "Host", 100);
+    const speaker = await room.join("Speaker", 150, true);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/sessions/new")) {
+          return Response.json({ sessionId: crypto.randomUUID() });
+        }
+        if (url.endsWith("/tracks/new")) {
+          const body = JSON.parse(String(init?.body)) as {
+            tracks: Array<{ trackName: string; mid?: string }>;
+          };
+          return Response.json({
+            sessionDescription: { type: "answer", sdp: "sfu-sdp" },
+            tracks: body.tracks.map((track, index) => ({
+              trackName: track.trackName,
+              mid: track.mid ?? String(index),
+            })),
+          });
+        }
+        throw new Error(`Unexpected SFU request: ${url}`);
+      }),
+    );
+
+    await room.publishAudio(
+      host.token,
+      { type: "offer", sdp: "offer" },
+      "0",
+      200,
+    );
+    await room.updateMicrophoneMute(host.token, true, 210);
+    await room.publishAudio(
+      host.token,
+      { type: "offer", sdp: "republish" },
+      "0",
+      220,
+    );
+    const afterRepublish = await room.restore(host.token, 230);
+    expect(
+      afterRepublish.participants.find(
+        (participant) => participant.id === host.snapshot.selfParticipantId,
+      )?.microphoneMuted,
+    ).toBe(true);
+
+    const speakerSocket = attachedSocket(speaker.snapshot.selfParticipantId);
+    context.getWebSockets = vi.fn(
+      () => [speakerSocket] as unknown as WebSocket[],
+    );
+    await room.webSocketClose(speakerSocket as unknown as WebSocket);
+    const afterDisconnect = await room.restore(speaker.token, 400);
+    expect(
+      afterDisconnect.participants.find(
+        (participant) => participant.id === speaker.snapshot.selfParticipantId,
+      )?.microphoneMuted,
+    ).toBe(false);
+
+    await room.leave(speaker.token, 500);
+    const afterRefresh = await room.restore(speaker.token, 550);
+    expect(
+      afterRefresh.participants.find(
+        (participant) => participant.id === speaker.snapshot.selfParticipantId,
+      )?.microphoneMuted,
+    ).toBe(false);
   });
 });

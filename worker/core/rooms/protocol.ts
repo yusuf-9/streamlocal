@@ -1,8 +1,13 @@
+import { z } from "zod";
 import {
   PROTOCOL_VERSION,
   clientToServerMessageSchema,
   type ClientToServerMessage,
 } from "../../../src/shared/ws";
+
+const protocolEnvelopeSchema = z.object({
+  version: z.unknown().optional(),
+});
 
 export type ProtocolParseResult =
   | { ok: true; message: ClientToServerMessage }
@@ -25,7 +30,8 @@ export function parseProtocolMessage(raw: string): ProtocolParseResult {
     };
   }
 
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
+  const envelope = protocolEnvelopeSchema.safeParse(value);
+  if (!envelope.success) {
     return {
       ok: false,
       code: "INVALID_MESSAGE",
@@ -33,7 +39,7 @@ export function parseProtocolMessage(raw: string): ProtocolParseResult {
     };
   }
 
-  if ((value as { version?: unknown }).version !== PROTOCOL_VERSION) {
+  if (envelope.data.version !== PROTOCOL_VERSION) {
     return {
       ok: false,
       code: "PROTOCOL_VERSION",

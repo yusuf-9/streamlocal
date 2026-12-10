@@ -9,6 +9,7 @@ import type ParticipantDirectory from "./directory";
 import type RoomMembership from "./membership";
 import type RoomAudioSession from "./audio-session";
 import type RoomChat from "./chat";
+import { readSocketParticipantId } from "./attachment";
 import { parseProtocolMessage } from "./protocol";
 
 const MAX_MESSAGE_BYTES = 16_384;
@@ -129,16 +130,12 @@ export default class RoomSocket {
       .getWebSockets()
       .some((connectedSocket) => {
         if (connectedSocket === socket) return false;
-        const connected = connectedSocket.deserializeAttachment() as {
-          participantId?: string;
-        } | null;
-        return connected?.participantId === participant?.id;
+        return readSocketParticipantId(connectedSocket) === participant?.id;
       });
 
     if (participant && participant.presence === "active" && !hasOtherSocket) {
       participant.presence = "reconnecting";
       participant.audioSessionId = null;
-      participant.microphoneMuted = true;
       participant.isSpeaking = false;
       participant.reconnectDeadline =
         this.directory.clock() +

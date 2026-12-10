@@ -1,5 +1,37 @@
 import Config, { type RealtimeSfuConfig } from "../core/config";
+import CustomError from "../utility-types/error";
 import { z } from "zod";
+
+export class SfuRequestError extends Error {
+  constructor(
+    message: string,
+    public readonly upstreamStatus?: number,
+    public readonly reason: "upstream" | "invalid-batch" = "upstream",
+  ) {
+    super(message);
+    this.name = "SfuRequestError";
+  }
+}
+
+/** Maps an SFU adapter failure to a coded error before it crosses Durable Object RPC. */
+export function sfuFailure(error: unknown): CustomError {
+  if (error instanceof SfuRequestError && error.reason === "invalid-batch") {
+    return new CustomError(
+      400,
+      "INVALID_REQUEST",
+      "Audio track batch is invalid.",
+    );
+  }
+  const status =
+    error instanceof SfuRequestError ? error.upstreamStatus : undefined;
+  return new CustomError(
+    502,
+    "SFU_UNAVAILABLE",
+    status
+      ? `Realtime SFU request failed (HTTP ${status}).`
+      : "Realtime voice is temporarily unavailable.",
+  );
+}
 
 export interface SfuDescription {
   type: "offer" | "answer";
@@ -56,7 +88,11 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
     tracks: Array<{ mid: string; trackName: string }>,
   ): Promise<SfuDescription> {
     if (tracks.length < 1 || tracks.length > 64) {
-      throw new Error("Realtime SFU track batch is invalid.");
+      throw new SfuRequestError(
+        "Realtime SFU track batch is invalid.",
+        undefined,
+        "invalid-batch",
+      );
     }
     const response = await this.request(
       `/apps/${encodeURIComponent(this.config.appId)}/sessions/${encodeURIComponent(sessionId)}/tracks/new`,
@@ -85,8 +121,13 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
     sessionId: string,
     publications: Array<{ sessionId: string; trackName: string }>,
   ) {
-    if (publications.length < 1 || publications.length > 64)
-      throw new Error("Realtime SFU track batch is invalid.");
+    if (publications.length < 1 || publications.length > 64) {
+      throw new SfuRequestError(
+        "Realtime SFU track batch is invalid.",
+        undefined,
+        "invalid-batch",
+      );
+    }
     const response = await this.request(
       `/apps/${encodeURIComponent(this.config.appId)}/sessions/${encodeURIComponent(sessionId)}/tracks/new`,
       {
@@ -149,14 +190,20 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
           },
         },
       );
-    } catch {
-      throw new Error("Realtime SFU request failed.");
+    } catch (error) {
+      if (error instanceof SfuRequestError) throw error;
+      throw new SfuRequestError("Realtime SFU request failed.");
     }
-    if (!response.ok) throw new Error("Realtime SFU request failed.");
+    if (!response.ok) {
+      throw new SfuRequestError(
+        `Realtime SFU request failed (HTTP ${response.status}).`,
+        response.status,
+      );
+    }
     try {
       return (await response.json()) as unknown;
     } catch {
-      throw new Error("Realtime SFU returned an invalid response.");
+      throw new SfuRequestError("Realtime SFU returned an invalid response.");
     }
   }
 }

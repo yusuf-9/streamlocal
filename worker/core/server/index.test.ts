@@ -23,7 +23,7 @@ const snapshot = {
   selfParticipantId: "22222222-2222-4222-8222-222222222222",
 };
 
-function createServer() {
+function createServer(options?: { turnstile?: "omit" }) {
   const rooms = {
     create: vi.fn(async () => ({ snapshot, token: "created-token" })),
     status: vi.fn(async () => ({
@@ -59,7 +59,7 @@ function createServer() {
     sessions: new SessionService(config.jwt.secret),
     rooms,
     assets: { fetch: async () => new Response("app") },
-    turnstile: verifier,
+    ...(options?.turnstile === "omit" ? {} : { turnstile: verifier }),
   });
   return { server, rooms, verifier };
 }
@@ -220,6 +220,50 @@ describe("Room HTTP routes", () => {
     expect(rooms.create).not.toHaveBeenCalled();
   });
 
+  it("does not create a room when the Turnstile service is unavailable", async () => {
+    const { server, rooms, verifier } = createServer();
+    const { TurnstileUpstreamError } = await import("../../services/turnstile");
+    verifier.verify.mockRejectedValue(new TurnstileUpstreamError());
+    const response = await server.fetch(
+      new Request("http://localhost/api/rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          version: 1,
+          displayName: "Ada",
+          turnstileToken: "challenge",
+        }),
+      }),
+    );
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      error: { code: "TURNSTILE_UNAVAILABLE" },
+    });
+    expect(rooms.create).not.toHaveBeenCalled();
+  });
+
+  it("reports missing Turnstile configuration without creating a room", async () => {
+    const { server, rooms } = createServer({ turnstile: "omit" });
+    const response = await server.fetch(
+      new Request("http://localhost/api/rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          version: 1,
+          displayName: "Ada",
+          turnstileToken: "challenge",
+        }),
+      }),
+    );
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      error: { code: "TURNSTILE_NOT_CONFIGURED" },
+    });
+    expect(rooms.create).not.toHaveBeenCalled();
+  });
+
   it("exposes public limits without leaking secrets", async () => {
     const { server } = createServer();
     const response = await server.fetch(
@@ -233,6 +277,7 @@ describe("Room HTTP routes", () => {
       maxParticipants: 12,
       maxUploadBytes: 2_147_483_648,
       roomTtlSeconds: 86_400,
+      chatMaxLength: 2000,
     });
   });
 });

@@ -7,6 +7,7 @@ import type { Participant, RoomSnapshot } from "../../../src/shared/rest";
 import type Config from "../config";
 import SessionService, { TokenError } from "../auth";
 import CustomError from "../../utility-types/error";
+import { readSocketParticipantId } from "./attachment";
 import type RoomRepository from "./repository";
 import {
   CHAT_RECORD_TYPE,
@@ -34,6 +35,15 @@ export default class ParticipantDirectory {
     readonly ctx: SocketContext,
     readonly clock: () => number,
   ) {}
+
+  public departedDisplayNames(): string[] {
+    return this.repository
+      .listRecords(DEPARTED_RECORD_TYPE)
+      .flatMap((record) => {
+        const parsed = departedParticipantSchema.safeParse(record.payload);
+        return parsed.success ? [parsed.data.participant.displayName] : [];
+      });
+  }
 
   public participants(): RoomParticipant[] {
     return this.repository.listRecords("participant").flatMap((record) => {
@@ -123,12 +133,15 @@ export default class ParticipantDirectory {
   }
 
   public promoteHost(): void {
+    const now = this.clock();
     const records = this.repository
       .listRecords("participant")
       .sort((left, right) => left.createdAt - right.createdAt);
     for (const record of records) {
       const parsed = roomParticipantSchema.safeParse(record.payload);
-      if (!parsed.success || parsed.data.presence !== "active") continue;
+      if (!parsed.success) continue;
+      const deadline = parsed.data.reconnectDeadline;
+      if (deadline !== null && deadline <= now) continue;
       parsed.data.role = "host";
       this.repository.writeRecord({ ...record, payload: parsed.data });
       this.broadcastParticipant(EVENTS.PARTICIPANT_UPDATED, parsed.data);
@@ -142,10 +155,7 @@ export default class ParticipantDirectory {
     if (participant.role === "host") this.promoteHost();
     this.broadcastParticipant(EVENTS.PARTICIPANT_LEFT, participant);
     for (const socket of this.ctx.getWebSockets()) {
-      const attachment = socket.deserializeAttachment() as {
-        participantId?: string;
-      } | null;
-      if (attachment?.participantId === participant.id) {
+      if (readSocketParticipantId(socket) === participant.id) {
         socket.close(1000, "Participant left");
       }
     }
@@ -198,13 +208,19 @@ export default class ParticipantDirectory {
     participant.presence = "active";
     participant.reconnectDeadline = null;
     participant.audioSessionId = null;
-    participant.microphoneMuted = true;
     participant.isSpeaking = false;
-    if (
-      participant.role === "host" &&
-      this.participants().some((entry) => entry.role === "host")
-    ) {
-      participant.role = "viewer";
+    if (participant.role === "host") {
+      const currentHost = this.participants().find(
+        (entry) => entry.role === "host",
+      );
+      if (currentHost) {
+        currentHost.role = "viewer";
+        this.writeParticipant(
+          currentHost,
+          this.recordCreatedAt(currentHost.id),
+        );
+        this.broadcastParticipant(EVENTS.PARTICIPANT_UPDATED, currentHost);
+      }
     }
     this.repository.writeRecord({
       recordId: participant.id,
@@ -283,7 +299,14 @@ export default class ParticipantDirectory {
     now: number,
   ): Promise<RoomParticipant> {
     const room = this.repository.readRoom();
-    if (!room || room.status !== "active" || room.expiresAt <= now) {
+    if (!room) {
+      throw new CustomError(
+        404,
+        "ROOM_NOT_FOUND",
+        "This room link is invalid.",
+      );
+    }
+    if (room.status !== "active" || room.expiresAt <= now) {
       throw new CustomError(410, "ROOM_EXPIRED", "This room link has expired.");
     }
 
@@ -338,12 +361,8 @@ export default class ParticipantDirectory {
   }
 
   public socketParticipant(socket: WebSocket): RoomParticipant | undefined {
-    const attachment = socket.deserializeAttachment() as {
-      participantId?: string;
-    } | null;
-    return this.participants().find(
-      (entry) => entry.id === attachment?.participantId,
-    );
+    const participantId = readSocketParticipantId(socket);
+    return this.participants().find((entry) => entry.id === participantId);
   }
 
   private summary(participant: RoomParticipant): Participant {

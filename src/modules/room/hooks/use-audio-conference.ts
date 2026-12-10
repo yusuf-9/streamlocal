@@ -4,6 +4,13 @@ import { useRoomStore } from "../contexts/store.context";
 
 type VoiceState = "connecting" | "connected" | "listener" | "error";
 
+/** Publish keeps the snapshot mute. A missing flag is not an explicit mute. */
+export function publishedMicrophoneMuted(
+  microphoneMuted: boolean | null | undefined,
+): boolean {
+  return microphoneMuted === true;
+}
+
 export default function useAudioConference() {
   const { audio, microphone, socket } = useRoomDependencies();
   const snapshot = useRoomStore((state) => state.snapshot);
@@ -89,10 +96,17 @@ export default function useAudioConference() {
       await audio.startSpeakingDetection((isSpeaking) =>
         socket.setSpeaking(isSpeaking),
       );
+      const current = snapshotRef.current;
+      const selfMute = publishedMicrophoneMuted(
+        current?.participants.find(
+          (person) => person.id === current.selfParticipantId,
+        )?.microphoneMuted,
+      );
+      audio.setMuted(selfMute);
       setMicPublished(true);
       setMicRequestPending(false);
-      setMuted(false);
-      socket.setMicrophoneMuted(false);
+      setMuted(selfMute);
+      socket.setMicrophoneMuted(selfMute);
       setVoiceState("connected");
     } catch (cause) {
       setMicRequestPending(false);

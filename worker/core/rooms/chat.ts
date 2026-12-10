@@ -4,6 +4,7 @@ import {
   type ServerToClientMessage,
 } from "../../../src/shared/ws";
 import CustomError from "../../utility-types/error";
+import { readSocketParticipantId } from "./attachment";
 import type ParticipantDirectory from "./directory";
 import {
   CHAT_HISTORY_LIMIT,
@@ -128,18 +129,14 @@ export default class RoomChat {
       this.directory.repository.deleteRecord(old.recordId);
     }
     for (const socket of this.directory.ctx.getWebSockets()) {
-      const connected = socket.deserializeAttachment() as {
-        participantId?: string;
-      } | null;
+      const recipientId = readSocketParticipantId(socket);
       try {
         socket.send(
           JSON.stringify({
             version: PROTOCOL_VERSION,
             type: EVENTS.CHAT_MESSAGE,
             message,
-            ...(connected?.participantId === participant.id
-              ? { clientMessageId }
-              : {}),
+            ...(recipientId === participant.id ? { clientMessageId } : {}),
           } satisfies ServerToClientMessage),
         );
       } catch {
