@@ -5,6 +5,9 @@ import {
   joinRoomResponseSchema,
   publicConfigSchema,
   roomStatusSchema,
+  turnCredentialsResponseSchema,
+  audioPublishResponseSchema,
+  audioSubscribeResponseSchema,
   type CreateRoomResponse,
   type JoinRoomResponse,
   type PublicConfig,
@@ -86,6 +89,60 @@ export default class RoomsApi {
       this.authHeaders(roomId),
     );
     this.sessions.clear(roomId);
+  }
+
+  public async getTurnCredentials(roomId: string) {
+    return turnCredentialsResponseSchema.parse(
+      await this.http.post(
+        `/api/rooms/${roomId}/audio/turn`,
+        undefined,
+        this.authHeaders(roomId),
+      ),
+    );
+  }
+
+  public async publishAudio(
+    roomId: string,
+    mid: string,
+    offer: RTCSessionDescriptionInit,
+  ) {
+    return audioPublishResponseSchema.parse(
+      await this.http.post(
+        `/api/rooms/${roomId}/audio/publish`,
+        {
+          version: 1,
+          mid,
+          sessionDescription: { type: offer.type, sdp: offer.sdp },
+        },
+        this.authHeaders(roomId),
+      ),
+    );
+  }
+
+  public async subscribeAudio(roomId: string, restart = false) {
+    return audioSubscribeResponseSchema.parse(
+      await this.http.post(
+        `/api/rooms/${roomId}/audio/subscribe`,
+        { version: 1, restart },
+        this.authHeaders(roomId),
+      ),
+    );
+  }
+
+  public async answerAudio(
+    roomId: string,
+    sessionId: string,
+    answer: RTCSessionDescriptionInit,
+  ): Promise<void> {
+    await this.http.post(
+      `/api/rooms/${roomId}/audio/answer`,
+      {
+        version: 1,
+        sessionId,
+        sessionDescription: { type: answer.type, sdp: answer.sdp },
+      },
+      this.authHeaders(roomId),
+    );
   }
 
   /** Used by the room socket, which cannot set an Authorization header. */

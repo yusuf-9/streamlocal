@@ -15,9 +15,9 @@ import { usePublicConfig } from "@/app/providers/public-config.context";
 import { useRoomDependencies } from "../contexts/dependencies.context";
 import { useRoomStore } from "../contexts/store.context";
 
-/** Coordinates pre-join status, microphone checks, and the join request. */
+/** Coordinates invite status and joining a room. */
 export default function useRoomEntry(roomId: string) {
-  const { api, microphone } = useRoomDependencies();
+  const { api } = useRoomDependencies();
   const config = usePublicConfig();
   const challengeContainer = useRef<HTMLDivElement>(null);
   const turnstile = useMemo(() => new TurnstileService(), []);
@@ -26,7 +26,6 @@ export default function useRoomEntry(roomId: string) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [micNote, setMicNote] = useState("");
 
   const refresh = useCallback(async () => {
     try {
@@ -48,7 +47,6 @@ export default function useRoomEntry(roomId: string) {
     event.preventDefault();
     setBusy(true);
     setNotice(null);
-    setMicNote("");
 
     try {
       if (!config?.turnstileSiteKey) {
@@ -67,26 +65,7 @@ export default function useRoomEntry(roomId: string) {
         config.turnstileSiteKey,
       );
 
-      let microphoneAvailable = false;
-      try {
-        microphoneAvailable = await microphone.checkAvailability();
-        setMicNote(
-          microphoneAvailable
-            ? "Microphone permission is ready. Voice calling will be available in the next phase."
-            : "No microphone was found. You can still enter as a listener.",
-        );
-      } catch {
-        setMicNote(
-          "Microphone access was not granted. You can still enter as a listener.",
-        );
-      }
-
-      const joined = await api.joinRoom(
-        roomId,
-        name,
-        microphoneAvailable,
-        token,
-      );
+      const joined = await api.joinRoom(roomId, name, false, token);
       setSnapshot(joined.snapshot);
     } catch (error) {
       setNotice({ title: "Could not join", detail: errorMessage(error) });
@@ -112,7 +91,6 @@ export default function useRoomEntry(roomId: string) {
     status,
     notice,
     busy,
-    micNote,
     name,
     setName,
     join,

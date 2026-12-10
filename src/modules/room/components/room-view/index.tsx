@@ -4,6 +4,7 @@ import { routes } from "@/app/config/routes";
 import { useRoomDependencies } from "../../contexts/dependencies.context";
 import { useRoomStore } from "../../contexts/store.context";
 import useRoomSocket from "../../hooks/use-room-socket";
+import useAudioConference from "../../hooks/use-audio-conference";
 import PersonRow from "../person-row";
 
 type Props = {
@@ -19,6 +20,7 @@ export default function RoomView({ roomId }: Props) {
   const [copied, setCopied] = useState(false);
 
   useRoomSocket();
+  const voice = useAudioConference();
 
   if (!snapshot) return null;
 
@@ -106,19 +108,84 @@ export default function RoomView({ roomId }: Props) {
                 {snapshot.participants.length} / {snapshot.maxParticipants}
               </span>
             </div>
+            <div className="voice-controls" aria-label="Voice controls">
+              <p className="voice-status" role="status">
+                {voice.voiceState === "connected"
+                  ? "Voice connected"
+                  : voice.voiceState === "listener"
+                    ? "Listening to the room"
+                    : voice.voiceState === "connecting"
+                      ? "Connecting to voice…"
+                      : "Voice unavailable"}
+              </p>
+              {voice.micPublished ? (
+                <button className="secondary-button" onClick={voice.toggleMute}>
+                  {voice.muted ? "Unmute microphone" : "Mute microphone"}
+                </button>
+              ) : voice.micDenied ? (
+                <>
+                  <div className="listener-warning" role="status">
+                    <strong>You joined as a listener</strong>
+                    <span>
+                      You won’t be able to talk, but you can keep listening.
+                      Request microphone access to join the conversation.
+                    </span>
+                  </div>
+                  <button
+                    className="secondary-button"
+                    onClick={() => void voice.enableMicrophone()}
+                  >
+                    Request microphone
+                  </button>
+                </>
+              ) : voice.micRequestPending ? (
+                <p className="voice-status" role="status">
+                  Requesting microphone access…
+                </p>
+              ) : (
+                <button
+                  className="secondary-button"
+                  onClick={() => void voice.enableMicrophone()}
+                >
+                  Request microphone
+                </button>
+              )}
+              {voice.playbackBlocked && (
+                <button
+                  className="secondary-button"
+                  onClick={() => void voice.enablePlayback()}
+                >
+                  Enable voice audio
+                </button>
+              )}
+              {voice.voiceState === "error" && (
+                <button
+                  className="secondary-button"
+                  onClick={() => void voice.reconnectVoice()}
+                >
+                  Reconnect voice
+                </button>
+              )}
+              {voice.error && (
+                <p className="error-note" role="alert">
+                  {voice.error}
+                </p>
+              )}
+            </div>
             <ul className="people-list">
               {snapshot.participants.map((participant) => (
                 <PersonRow
                   key={participant.id}
                   participant={participant}
                   self={participant.id === snapshot.selfParticipantId}
+                  volume={voice.volumes[participant.id] ?? 1}
+                  onVolumeChange={(volume) =>
+                    voice.setVolume(participant.id, volume)
+                  }
                 />
               ))}
             </ul>
-            <p className="listener-note">
-              Microphone availability appears beside each name after permission
-              is checked. Voice calling will be enabled in the next phase.
-            </p>
+            <p className="listener-note">Headphones are recommended.</p>
           </aside>
         </div>
       </section>

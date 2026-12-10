@@ -73,6 +73,30 @@ export default class RoomSocketService {
     this.socket?.close();
   }
 
+  public setMicrophoneMuted(muted: boolean): void {
+    const socket = this.socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    socket.send(
+      JSON.stringify({
+        version: PROTOCOL_VERSION,
+        type: EVENTS.AUDIO_MUTE,
+        muted,
+      }),
+    );
+  }
+
+  public setSpeaking(isSpeaking: boolean): void {
+    const socket = this.socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    socket.send(
+      JSON.stringify({
+        version: PROTOCOL_VERSION,
+        type: EVENTS.AUDIO_ACTIVITY,
+        isSpeaking,
+      }),
+    );
+  }
+
   private stop(): void {
     this.stopped = true;
     window.clearTimeout(this.retryTimer);

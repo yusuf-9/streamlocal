@@ -14,6 +14,9 @@ export const participantSchema = z.object({
   role: z.enum(["host", "viewer"]),
   presence: z.enum(["active", "reconnecting"]),
   microphoneAvailable: z.boolean().nullable(),
+  audioSessionId: z.string().min(1).nullable().optional(),
+  microphoneMuted: z.boolean().optional(),
+  isSpeaking: z.boolean().optional(),
 });
 
 export const roomSnapshotSchema = z.object({
@@ -75,6 +78,34 @@ export const joinRoomResponseSchema = z.object({
   version: z.literal(1),
   snapshot: roomSnapshotSchema,
   token: z.string().min(1),
+});
+
+export const iceServerSchema = z.object({
+  urls: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
+  username: z.string().optional(),
+  credential: z.string().optional(),
+});
+export const turnCredentialsResponseSchema = z.object({
+  version: z.literal(1),
+  iceServers: z.array(iceServerSchema).min(1),
+});
+export const audioPublishResponseSchema = z.object({
+  version: z.literal(1),
+  sessionId: z.string().min(1),
+  sessionDescription: z.object({
+    type: z.enum(["offer", "answer"]),
+    sdp: z.string().optional(),
+  }),
+});
+export const audioSubscribeResponseSchema = z.object({
+  version: z.literal(1),
+  sessionId: z.string().nullable(),
+  sessionDescription: z
+    .object({ type: z.enum(["offer", "answer"]), sdp: z.string().optional() })
+    .nullable(),
+  tracks: z.array(
+    z.object({ sessionId: z.string(), trackName: z.string(), mid: z.string() }),
+  ),
 });
 
 export const apiErrorSchema = z.object({

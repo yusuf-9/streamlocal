@@ -12,16 +12,8 @@ type Props = {
 export default function RoomEntry({ roomId }: Props) {
   const navigate = useNavigate();
   const config = usePublicConfig();
-  const {
-    status,
-    notice,
-    busy,
-    micNote,
-    name,
-    setName,
-    join,
-    challengeContainer,
-  } = useRoomEntry(roomId);
+  const { status, notice, busy, name, setName, join, challengeContainer } =
+    useRoomEntry(roomId);
   const goHome = () => navigate(routes.home);
 
   if (!status && !notice) {
@@ -106,7 +98,8 @@ export default function RoomEntry({ roomId }: Props) {
         <p className="eyebrow">You’re invited</p>
         <h1>Come on in.</h1>
         <p className="intro">
-          Choose a name and check your microphone before joining.
+          Choose a name. We’ll request microphone access as you enter; you can
+          continue listening if you decline.
         </p>
         <div className="room-meta">
           <span>
@@ -141,18 +134,13 @@ export default function RoomEntry({ roomId }: Props) {
           <div className="mic-notice">
             <span aria-hidden="true">◉</span>
             <p>
-              <strong>Microphone check</strong>
+              <strong>Microphone access</strong>
               <br />
-              We’ll ask for permission when you join. Your mic won’t be shared
-              in this phase.
+              Your browser will ask to use your microphone when you enter. If
+              you decline, you can still listen and request access later.
             </p>
           </div>
           <p className="helper">Headphones are recommended to prevent echo.</p>
-          {micNote && (
-            <p className="inline-note" role="status">
-              {micNote}
-            </p>
-          )}
           {notice && (
             <p className="error-note" role="alert">
               {notice.detail}

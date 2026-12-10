@@ -32,8 +32,7 @@ describe("REST contracts", () => {
         version: 1,
         displayName: "Sam",
         turnstileToken: "challenge",
-      })
-        .microphoneAvailable,
+      }).microphoneAvailable,
     ).toBe(false);
   });
 

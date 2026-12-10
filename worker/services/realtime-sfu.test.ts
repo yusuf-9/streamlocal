@@ -1,0 +1,60 @@
+import { describe, expect, it, vi } from "vitest";
+import Config from "../core/config";
+import { CloudflareRealtimeSfu } from "./realtime-sfu";
+
+const config = new Config({
+  APP_ENV: "development",
+  MAX_PARTICIPANTS: "12",
+  MAX_UPLOAD_BYTES: "2147483648",
+  ROOM_TTL_SECONDS: "86400",
+  RECONNECT_GRACE_SECONDS: "120",
+  JWT_SECRET: "test-jwt-secret-that-is-long-enough-for-validation",
+  REALTIME_SFU_APP_ID: "app-id",
+  REALTIME_SFU_APP_SECRET: "app-secret",
+} as never);
+
+describe("Cloudflare Realtime SFU adapter", () => {
+  it("creates a session and exchanges a local description", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ sessionId: "session-1" }))
+      .mockResolvedValueOnce(
+        Response.json({
+          sessionDescription: { type: "answer", sdp: "sfu-answer" },
+        }),
+      );
+    const sfu = new CloudflareRealtimeSfu(config, fetcher as typeof fetch);
+
+    await expect(sfu.createSession()).resolves.toEqual({
+      sessionId: "session-1",
+    });
+    expect(fetcher.mock.contexts[0]).toBe(globalThis);
+    await expect(
+      sfu.publishTracks("session-1", { type: "offer", sdp: "offer" }, [
+        { mid: "0", trackName: "microphone" },
+      ]),
+    ).resolves.toEqual({ type: "answer", sdp: "sfu-answer" });
+    expect(fetcher).toHaveBeenNthCalledWith(
+      1,
+      "https://rtc.live.cloudflare.com/v1/apps/app-id/sessions/new",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({
+          Authorization: "Bearer app-secret",
+        }),
+      }),
+    );
+  });
+
+  it("rejects unsuccessful SFU responses without leaking response bodies", async () => {
+    const sfu = new CloudflareRealtimeSfu(
+      config,
+      vi.fn(
+        async () => new Response("secret details", { status: 500 }),
+      ) as typeof fetch,
+    );
+    await expect(sfu.createSession()).rejects.toThrow(
+      "Realtime SFU request failed.",
+    );
+  });
+});

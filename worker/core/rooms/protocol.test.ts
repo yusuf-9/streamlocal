@@ -25,6 +25,18 @@ describe("WebSocket protocol boundary", () => {
     });
   });
 
+  it("validates microphone mute state as a room event", () => {
+    expect(
+      parseProtocolMessage('{"version":1,"type":"audio:mute","muted":true}'),
+    ).toMatchObject({
+      ok: true,
+      message: { type: "audio:mute", muted: true },
+    });
+    expect(
+      parseProtocolMessage('{"version":1,"type":"audio:mute","muted":"yes"}'),
+    ).toMatchObject({ ok: false, code: "INVALID_MESSAGE" });
+  });
+
   it("rejects unknown room events and unsupported fields", () => {
     expect(
       parseProtocolMessage('{"version":1,"type":"room:delete"}'),

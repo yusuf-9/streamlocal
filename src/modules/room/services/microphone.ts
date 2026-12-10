@@ -1,17 +1,54 @@
-/** Checks whether microphone capture is available without retaining the stream. */
+/** Owns microphone permission and capture for the lifetime of a room view. */
 export default class MicrophoneService {
-  public async checkAvailability(): Promise<boolean> {
-    if (!navigator.mediaDevices?.getUserMedia) return false;
+  private stream: MediaStream | null = null;
+  private pendingRequest: Promise<MediaStream> | null = null;
+  private generation = 0;
 
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-    });
-    const available = stream.getAudioTracks().length > 0;
-    stream.getTracks().forEach((track) => track.stop());
-    return available;
+  public requestAccess(): Promise<MediaStream> {
+    if (
+      this.stream?.getAudioTracks().some((track) => track.readyState === "live")
+    )
+      return Promise.resolve(this.stream);
+    if (this.pendingRequest) return this.pendingRequest;
+    if (!navigator.mediaDevices?.getUserMedia)
+      return Promise.reject(new Error("Microphone capture is unavailable."));
+
+    const generation = this.generation;
+    const request = navigator.mediaDevices
+      .getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      })
+      .then((stream) => {
+        if (generation !== this.generation) {
+          stream.getTracks().forEach((track) => track.stop());
+          throw new Error("Microphone request was cancelled.");
+        }
+        if (stream.getAudioTracks().length === 0) {
+          stream.getTracks().forEach((track) => track.stop());
+          throw new Error("No microphone was found.");
+        }
+        this.stream = stream;
+        return stream;
+      })
+      .finally(() => {
+        if (this.pendingRequest === request) this.pendingRequest = null;
+      });
+    this.pendingRequest = request;
+    return request;
+  }
+
+  public currentStream(): MediaStream | null {
+    return this.stream;
+  }
+
+  public release(): void {
+    this.generation += 1;
+    this.pendingRequest = null;
+    this.stream?.getTracks().forEach((track) => track.stop());
+    this.stream = null;
   }
 }

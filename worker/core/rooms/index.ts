@@ -17,16 +17,29 @@ import type { Env } from "../../types";
 import RoomRepository from "./repository";
 import { parseProtocolMessage } from "./protocol";
 import { normalizeName, uniqueName } from "./utils";
+import {
+  CloudflareRealtimeSfu,
+  type SfuDescription,
+} from "../../services/realtime-sfu";
 
 const MAX_MESSAGE_BYTES = 16_384;
 
 const roomParticipantSchema = participantSchema.extend({
   reconnectDeadline: z.number().nullable(),
+  audioSessionId: z.string().nullable().default(null),
+  microphoneMuted: z.boolean().default(true),
+  isSpeaking: z.boolean().default(false),
 });
 
 type RoomParticipant = z.infer<typeof roomParticipantSchema>;
 
 const DEPARTED_RECORD_TYPE = "departed";
+const AUDIO_RECEIVER_RECORD_TYPE = "audio-receiver";
+const AUDIO_TRACK_NAME = "microphone";
+
+function audioReceiverRecordId(participantId: string): string {
+  return `audio-receiver:${participantId}`;
+}
 
 /** How long a deliberate page departure can be undone by a refresh. */
 const DEPARTED_RESUME_WINDOW_MS = 30_000;
@@ -61,6 +74,7 @@ export class Room extends DurableObject<Env> {
   private readonly config: Config;
   private readonly repository: RoomRepository;
   private readonly sessions: SessionService;
+  private audioMutationQueue: Promise<void> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -92,6 +106,9 @@ export class Room extends DurableObject<Env> {
       presence: "active",
       microphoneAvailable: null,
       reconnectDeadline: null,
+      audioSessionId: null,
+      microphoneMuted: true,
+      isSpeaking: false,
     };
     const expiresAt = now + this.config.app.roomTtlSeconds * 1000;
 
@@ -173,6 +190,9 @@ export class Room extends DurableObject<Env> {
       presence: "active",
       microphoneAvailable,
       reconnectDeadline: null,
+      audioSessionId: null,
+      microphoneMuted: true,
+      isSpeaking: false,
     };
 
     this.writeParticipant(participant, now);
@@ -220,6 +240,226 @@ export class Room extends DurableObject<Env> {
     if (!participant) return;
     this.departParticipant(participant, now);
     await this.scheduleAlarm();
+  }
+
+  public async publishAudio(
+    token: string,
+    description: SfuDescription,
+    mid: string,
+    now: number,
+  ) {
+    const participant = await this.authenticatedParticipant(token, now);
+    const sfu = new CloudflareRealtimeSfu(this.config);
+    const { sessionId } = await sfu.createSession();
+    const answer = await sfu.publishTracks(sessionId, description, [
+      { mid, trackName: AUDIO_TRACK_NAME },
+    ]);
+    participant.audioSessionId = sessionId;
+    participant.microphoneMuted = false;
+    this.writeParticipant(participant, this.recordCreatedAt(participant.id));
+    this.broadcastParticipant(EVENTS.PARTICIPANT_UPDATED, participant);
+    return { sessionId, sessionDescription: answer };
+  }
+
+  public async subscribeAudio(token: string, restart: boolean, now: number) {
+    return this.queueAudioMutation(() =>
+      this.subscribeAudioLocked(token, restart, now),
+    );
+  }
+
+  private async subscribeAudioLocked(
+    token: string,
+    restart: boolean,
+    now: number,
+  ) {
+    const participant = await this.authenticatedParticipant(token, now);
+    const publications = this.participants()
+      .filter(
+        (person) =>
+          person.id !== participant.id &&
+          person.presence === "active" &&
+          person.audioSessionId !== null,
+      )
+      .map((person) => ({
+        sessionId: person.audioSessionId as string,
+        trackName: AUDIO_TRACK_NAME,
+      }));
+    const receiverRecord = this.repository
+      .listRecords(AUDIO_RECEIVER_RECORD_TYPE)
+      .find(
+        (record) => record.recordId === audioReceiverRecordId(participant.id),
+      );
+    const current = z
+      .object({
+        sessionId: z.string(),
+        publicationSessionIds: z.array(z.string()),
+        pending: z.boolean().default(false),
+      })
+      .safeParse(receiverRecord?.payload);
+    if (publications.length === 0) {
+      if (restart && current.success && receiverRecord)
+        this.repository.deleteRecord(receiverRecord.recordId);
+      return {
+        sessionId: restart
+          ? null
+          : current.success
+            ? current.data.sessionId
+            : null,
+        sessionDescription: null,
+        tracks: [],
+      };
+    }
+    const existingIds =
+      current.success && !restart ? current.data.publicationSessionIds : [];
+    const newPublications = publications.filter(
+      (publication) => !existingIds.includes(publication.sessionId),
+    );
+    if (!restart && current.success && newPublications.length === 0) {
+      return {
+        sessionId: current.data.sessionId,
+        sessionDescription: null,
+        tracks: [],
+      };
+    }
+    if (!restart && current.success && current.data.pending) {
+      throw new CustomError(
+        409,
+        "AUDIO_NEGOTIATION_PENDING",
+        "A voice negotiation is still pending.",
+      );
+    }
+    const sfu = new CloudflareRealtimeSfu(this.config);
+    const sessionId =
+      current.success && !restart
+        ? current.data.sessionId
+        : (await sfu.createSession()).sessionId;
+    const result = await sfu.subscribeTracks(
+      sessionId,
+      restart ? publications : newPublications,
+    );
+    this.repository.writeRecord({
+      recordId: audioReceiverRecordId(participant.id),
+      recordType: AUDIO_RECEIVER_RECORD_TYPE,
+      payload: {
+        sessionId,
+        publicationSessionIds: restart
+          ? publications.map((item) => item.sessionId)
+          : [...existingIds, ...newPublications.map((item) => item.sessionId)],
+        pending: true,
+      },
+      createdAt: now,
+    });
+    return { sessionId, ...result };
+  }
+
+  public async answerAudioSubscription(
+    token: string,
+    sessionId: string,
+    description: SfuDescription,
+    now: number,
+  ): Promise<void> {
+    return this.queueAudioMutation(() =>
+      this.answerAudioSubscriptionLocked(token, sessionId, description, now),
+    );
+  }
+
+  private async answerAudioSubscriptionLocked(
+    token: string,
+    sessionId: string,
+    description: SfuDescription,
+    now: number,
+  ): Promise<void> {
+    const participant = await this.authenticatedParticipant(token, now);
+    const receiver = this.repository
+      .listRecords(AUDIO_RECEIVER_RECORD_TYPE)
+      .find(
+        (record) => record.recordId === audioReceiverRecordId(participant.id),
+      );
+    const parsed = z
+      .object({
+        sessionId: z.string(),
+        publicationSessionIds: z.array(z.string()),
+        pending: z.boolean().default(false),
+      })
+      .safeParse(receiver?.payload);
+    if (!receiver || !parsed.success || parsed.data.sessionId !== sessionId) {
+      throw new CustomError(
+        403,
+        "AUDIO_SESSION_INVALID",
+        "Audio session is no longer active.",
+      );
+    }
+    if (!parsed.data.pending) return;
+    await new CloudflareRealtimeSfu(this.config).renegotiate(
+      sessionId,
+      description,
+    );
+    this.repository.writeRecord({
+      ...receiver,
+      payload: { ...parsed.data, pending: false },
+    });
+  }
+
+  private queueAudioMutation<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.audioMutationQueue.then(operation);
+    this.audioMutationQueue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  public async updateMicrophoneMute(
+    token: string,
+    muted: boolean,
+    now: number,
+  ): Promise<void> {
+    const participant = await this.authenticatedParticipant(token, now);
+    await this.updateMicrophoneMuteForParticipant(participant, muted);
+  }
+
+  public async updateSpeaking(
+    token: string,
+    isSpeaking: boolean,
+    now: number,
+  ): Promise<void> {
+    const participant = await this.authenticatedParticipant(token, now);
+    if (participant.audioSessionId)
+      await this.updateSpeakingForParticipant(
+        participant,
+        isSpeaking && !participant.microphoneMuted,
+      );
+  }
+
+  private async updateSpeakingForParticipant(
+    participant: RoomParticipant,
+    isSpeaking: boolean,
+  ): Promise<void> {
+    if (participant.isSpeaking === isSpeaking) return;
+    participant.isSpeaking = isSpeaking;
+    this.writeParticipant(participant, this.recordCreatedAt(participant.id));
+    this.broadcastParticipant(EVENTS.PARTICIPANT_UPDATED, participant);
+  }
+
+  private async updateMicrophoneMuteForParticipant(
+    participant: RoomParticipant,
+    muted: boolean,
+  ): Promise<void> {
+    participant.microphoneMuted = muted;
+    if (muted) participant.isSpeaking = false;
+    this.writeParticipant(participant, this.recordCreatedAt(participant.id));
+    this.broadcastParticipant(EVENTS.PARTICIPANT_UPDATED, participant);
+  }
+
+  public async listAudioPublications(token: string, now: number) {
+    await this.authenticatedParticipant(token, now);
+    return this.participants()
+      .filter((participant) => participant.audioSessionId !== null)
+      .map((participant) => ({
+        participantId: participant.id,
+        sessionId: participant.audioSessionId as string,
+        muted: participant.microphoneMuted,
+      }));
   }
 
   public async fetch(request: Request): Promise<Response> {
@@ -305,6 +545,32 @@ export class Room extends DurableObject<Env> {
       return;
     }
 
+    if (parsed.message.type === EVENTS.AUDIO_MUTE) {
+      const participant = this.socketParticipant(socket);
+      if (participant?.audioSessionId)
+        await this.updateMicrophoneMuteForParticipant(
+          participant,
+          parsed.message.muted,
+        );
+      else if (participant)
+        this.sendError(
+          socket,
+          "AUDIO_NOT_PUBLISHED",
+          "Enable your microphone before changing mute state.",
+        );
+      return;
+    }
+
+    if (parsed.message.type === EVENTS.AUDIO_ACTIVITY) {
+      const participant = this.socketParticipant(socket);
+      if (participant)
+        await this.updateSpeakingForParticipant(
+          participant,
+          parsed.message.isSpeaking && !participant.microphoneMuted,
+        );
+      return;
+    }
+
     const participant = this.socketParticipant(socket);
     if (participant) {
       this.departParticipant(participant, Date.now());
@@ -324,6 +590,9 @@ export class Room extends DurableObject<Env> {
 
     if (participant && participant.presence === "active" && !hasOtherSocket) {
       participant.presence = "reconnecting";
+      participant.audioSessionId = null;
+      participant.microphoneMuted = true;
+      participant.isSpeaking = false;
       participant.reconnectDeadline =
         Date.now() + this.config.app.reconnectGraceSeconds * 1000;
       this.writeParticipant(participant, this.recordCreatedAt(participant.id));
@@ -427,9 +696,25 @@ export class Room extends DurableObject<Env> {
   }
 
   private summary(participant: RoomParticipant): Participant {
-    const { id, displayName, role, presence, microphoneAvailable } =
-      participant;
-    return { id, displayName, role, presence, microphoneAvailable };
+    const {
+      id,
+      displayName,
+      role,
+      presence,
+      microphoneAvailable,
+      audioSessionId,
+      microphoneMuted,
+    } = participant;
+    return {
+      id,
+      displayName,
+      role,
+      presence,
+      microphoneAvailable,
+      audioSessionId,
+      microphoneMuted,
+      isSpeaking: participant.isSpeaking,
+    };
   }
 
   private writeParticipant(
@@ -468,6 +753,7 @@ export class Room extends DurableObject<Env> {
 
   private removeParticipant(participant: RoomParticipant): void {
     this.repository.deleteRecord(participant.id);
+    this.repository.deleteRecord(audioReceiverRecordId(participant.id));
     if (participant.role === "host") this.promoteHost();
     this.broadcastParticipant(EVENTS.PARTICIPANT_LEFT, participant);
     for (const socket of this.ctx.getWebSockets()) {
@@ -526,6 +812,9 @@ export class Room extends DurableObject<Env> {
     const participant = parsed.data.participant;
     participant.presence = "active";
     participant.reconnectDeadline = null;
+    participant.audioSessionId = null;
+    participant.microphoneMuted = true;
+    participant.isSpeaking = false;
     // Another participant may have been promoted while this one was departed.
     if (
       participant.role === "host" &&

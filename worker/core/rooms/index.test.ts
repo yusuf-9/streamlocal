@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Room } from "./index";
 import CustomError from "../../utility-types/error";
 import { MemorySqlFake } from "../../testing/memory-sql-fake";
 import type { Env } from "../../types";
+
+afterEach(() => vi.unstubAllGlobals());
 
 const roomId = "11111111-1111-4111-8111-111111111111";
 
@@ -21,6 +23,8 @@ function createRoom(maxParticipants = 12) {
     RECONNECT_GRACE_SECONDS: "120",
     JWT_SECRET: "test-jwt-secret-that-is-long-enough-for-validation",
     TURNSTILE_SITE_KEY: "test-site-key",
+    REALTIME_SFU_APP_ID: "app-id",
+    REALTIME_SFU_APP_SECRET: "app-secret",
   } as unknown as Env;
   return { room: new Room(context, env), context };
 }
@@ -155,5 +159,133 @@ describe("Room membership lifecycle", () => {
       code: "SESSION_INVALID",
       statusCode: 401,
     });
+  });
+});
+
+describe("Room audio signaling", () => {
+  it("publishes an authenticated microphone and authorizes receiver negotiation", async () => {
+    const { room } = createRoom();
+    const host = await room.createRoom(roomId, "Host", 100);
+    const viewer = await room.join("Viewer", 200);
+    let sessionsCreated = 0;
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/sessions/new")) {
+          sessionsCreated += 1;
+          const sessionId = [
+            "publisher-session",
+            "receiver-session",
+            "late-publisher-session",
+          ][sessionsCreated - 1];
+          return Response.json({ sessionId });
+        }
+        if (url.endsWith("/tracks/new")) {
+          const body = JSON.parse(String(init?.body)) as {
+            tracks: Array<{
+              location: string;
+              sessionId?: string;
+              trackName: string;
+              mid?: string;
+            }>;
+          };
+          const isRemote = body.tracks[0]?.location === "remote";
+          return Response.json({
+            sessionDescription: {
+              type: isRemote ? "offer" : "answer",
+              sdp: "sfu-sdp",
+            },
+            tracks: body.tracks.map((track, index) => ({
+              sessionId: track.sessionId ?? url.split("/").at(-3)!,
+              trackName: track.trackName,
+              mid: track.mid ?? String(index),
+            })),
+          });
+        }
+        if (url.endsWith("/renegotiate")) return Response.json({ ok: true });
+        throw new Error(
+          `Unexpected SFU request: ${url} ${String(init?.method)}`,
+        );
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const publication = await room.publishAudio(
+      host.token,
+      { type: "offer", sdp: "publisher-offer" },
+      "0",
+      250,
+    );
+    expect(publication).toMatchObject({
+      sessionId: "publisher-session",
+      sessionDescription: { type: "answer" },
+    });
+    const snapshot = await room.restore(host.token, 260);
+    expect(snapshot.participants[0]).toMatchObject({
+      audioSessionId: "publisher-session",
+      microphoneMuted: false,
+    });
+    await room.updateSpeaking(host.token, true, 265);
+    expect(
+      (await room.restore(host.token, 266)).participants[0].isSpeaking,
+    ).toBe(true);
+    await room.updateMicrophoneMute(host.token, true, 267);
+    await room.updateSpeaking(host.token, true, 268);
+    expect((await room.restore(host.token, 269)).participants[0]).toMatchObject(
+      {
+        microphoneMuted: true,
+        isSpeaking: false,
+      },
+    );
+
+    const subscription = await room.subscribeAudio(viewer.token, false, 270);
+    expect(subscription).toMatchObject({
+      sessionId: "receiver-session",
+      sessionDescription: { type: "offer" },
+    });
+    const late = await room.join("Late", 300);
+    await room.publishAudio(
+      late.token,
+      { type: "offer", sdp: "late-offer" },
+      "0",
+      305,
+    );
+    await expect(
+      room.subscribeAudio(viewer.token, false, 306),
+    ).rejects.toMatchObject({
+      code: "AUDIO_NEGOTIATION_PENDING",
+      statusCode: 409,
+    });
+    await room.answerAudioSubscription(
+      viewer.token,
+      "receiver-session",
+      { type: "answer", sdp: "receiver-answer" },
+      308,
+    );
+    const lateSubscription = await room.subscribeAudio(
+      viewer.token,
+      false,
+      310,
+    );
+    expect(lateSubscription).toMatchObject({
+      sessionId: "receiver-session",
+      sessionDescription: { type: "offer" },
+      tracks: [{ sessionId: "late-publisher-session" }],
+    });
+    await room.answerAudioSubscription(
+      viewer.token,
+      "receiver-session",
+      { type: "answer", sdp: "late-receiver-answer" },
+      320,
+    );
+    expect(sessionsCreated).toBe(3);
+    await expect(
+      room.answerAudioSubscription(
+        host.token,
+        "receiver-session",
+        { type: "answer", sdp: "forbidden" },
+        290,
+      ),
+    ).rejects.toMatchObject({ code: "AUDIO_SESSION_INVALID", statusCode: 403 });
   });
 });

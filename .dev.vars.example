@@ -9,7 +9,7 @@ TURNSTILE_SITE_KEY=
 JWT_SECRET=
 TURNSTILE_SECRET_KEY=
 
-# Reserved for the planned voice/media integration; not required by current routes.
+# Required to use room voice. Keep these values in local .dev.vars or Worker secrets.
 REALTIME_SFU_APP_ID=
 REALTIME_SFU_APP_SECRET=
 REALTIME_TURN_KEY_ID=

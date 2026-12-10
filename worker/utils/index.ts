@@ -36,7 +36,10 @@ export function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-export async function readJsonBody(request: Request): Promise<unknown> {
+export async function readJsonBody(
+  request: Request,
+  maxSizeBytes: number | null = MAX_JSON_BODY_BYTES,
+): Promise<unknown> {
   const reader = request.body?.getReader();
   if (!reader) {
     throw new CustomError(
@@ -55,7 +58,7 @@ export async function readJsonBody(request: Request): Promise<unknown> {
       if (done) break;
 
       sizeBytes += value.byteLength;
-      if (sizeBytes > MAX_JSON_BODY_BYTES) {
+      if (maxSizeBytes !== null && sizeBytes > maxSizeBytes) {
         await reader.cancel();
         throw new CustomError(
           413,

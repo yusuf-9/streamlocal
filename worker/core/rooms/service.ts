@@ -2,6 +2,7 @@ import type { RoomAccess } from "./index";
 import type { RoomSnapshot } from "../../../src/shared/rest";
 import CustomError from "../../utility-types/error";
 import type { Env } from "../../types";
+import type { SfuDescription } from "../../services/realtime-sfu";
 
 const remoteErrors: Record<string, [number, string]> = {
   "Room already exists.": [409, "ROOM_EXISTS"],
@@ -9,6 +10,7 @@ const remoteErrors: Record<string, [number, string]> = {
   "This room link has expired.": [410, "ROOM_EXPIRED"],
   "Your room session has ended.": [401, "SESSION_INVALID"],
   "Room state is unavailable.": [500, "ROOM_STATE_INVALID"],
+  "A voice negotiation is still pending.": [409, "AUDIO_NEGOTIATION_PENDING"],
 };
 
 /** Worker-side gateway for Durable Object room instances. */
@@ -73,6 +75,66 @@ export default class RoomService {
   ): Promise<void> {
     return this.execute(() =>
       this.namespace.getByName(roomId).leave(token, now),
+    );
+  }
+
+  public async publishAudio(
+    roomId: string,
+    token: string,
+    description: SfuDescription,
+    mid: string,
+    now: number,
+  ) {
+    return this.execute(() =>
+      this.namespace
+        .getByName(roomId)
+        .publishAudio(token, description, mid, now),
+    );
+  }
+
+  public async subscribeAudio(
+    roomId: string,
+    token: string,
+    restart: boolean,
+    now: number,
+  ) {
+    return this.execute(() =>
+      this.namespace.getByName(roomId).subscribeAudio(token, restart, now),
+    );
+  }
+
+  public async answerAudioSubscription(
+    roomId: string,
+    token: string,
+    sessionId: string,
+    description: SfuDescription,
+    now: number,
+  ): Promise<void> {
+    return this.execute(() =>
+      this.namespace
+        .getByName(roomId)
+        .answerAudioSubscription(token, sessionId, description, now),
+    );
+  }
+
+  public async updateMicrophoneMute(
+    roomId: string,
+    token: string,
+    muted: boolean,
+    now: number,
+  ): Promise<void> {
+    return this.execute(() =>
+      this.namespace.getByName(roomId).updateMicrophoneMute(token, muted, now),
+    );
+  }
+
+  public async listAudioPublications(
+    roomId: string,
+    token: string,
+    now: number,
+  ) {
+    return this.execute(() =>
+      this.namespace.getByName(roomId).listAudioPublications(token, now),
     );
   }
 

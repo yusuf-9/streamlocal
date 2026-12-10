@@ -21,6 +21,21 @@ export const clientToServerMessageSchemas = {
       type: z.literal(EVENTS.PARTICIPANT_LEAVE),
     })
     .strict(),
+
+  AUDIO_MUTE: z
+    .object({
+      version: z.literal(PROTOCOL_VERSION),
+      type: z.literal(EVENTS.AUDIO_MUTE),
+      muted: z.boolean(),
+    })
+    .strict(),
+  AUDIO_ACTIVITY: z
+    .object({
+      version: z.literal(PROTOCOL_VERSION),
+      type: z.literal(EVENTS.AUDIO_ACTIVITY),
+      isSpeaking: z.boolean(),
+    })
+    .strict(),
 } as const;
 
 export const serverToClientMessageSchemas = {
@@ -57,6 +72,8 @@ export const serverToClientMessageSchemas = {
 export const clientToServerMessageSchema = z.discriminatedUnion("type", [
   clientToServerMessageSchemas.ROOM_RESUME,
   clientToServerMessageSchemas.PARTICIPANT_LEAVE,
+  clientToServerMessageSchemas.AUDIO_MUTE,
+  clientToServerMessageSchemas.AUDIO_ACTIVITY,
 ]);
 
 export const serverToClientMessageSchema = z.discriminatedUnion("type", [

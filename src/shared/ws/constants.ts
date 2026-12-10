@@ -8,6 +8,8 @@ export const EVENTS = {
   // client -> server
   ROOM_RESUME: "room:resume",
   PARTICIPANT_LEAVE: "participant:leave",
+  AUDIO_MUTE: "audio:mute",
+  AUDIO_ACTIVITY: "audio:activity",
 
   // server -> client
   ROOM_SNAPSHOT: "room:snapshot",

@@ -1,4 +1,5 @@
 import Config, { type RealtimeSfuConfig } from "../core/config";
+import { z } from "zod";
 
 export interface SfuDescription {
   type: "offer" | "answer";
@@ -12,31 +13,150 @@ export interface SfuSessionDescription {
 
 export interface RealtimeSfuService {
   createSession(): Promise<{ sessionId: string }>;
-  exchangeSession(
+  publishTracks(
     sessionId: string,
     description: SfuDescription,
+    tracks: Array<{ mid: string; trackName: string }>,
   ): Promise<SfuDescription>;
+  subscribeTracks(
+    sessionId: string,
+    publications: Array<{ sessionId: string; trackName: string }>,
+  ): Promise<{
+    sessionDescription: SfuDescription;
+    tracks: Array<{ sessionId: string; trackName: string; mid: string }>;
+  }>;
+  renegotiate(sessionId: string, description: SfuDescription): Promise<void>;
 }
 
 export class CloudflareRealtimeSfu implements RealtimeSfuService {
   private readonly config: RealtimeSfuConfig;
+  private readonly fetcher: typeof fetch;
 
-  constructor(config: Config) {
+  constructor(config: Config, fetcher: typeof fetch = fetch) {
     this.config = config.getRealtimeSfuConfig();
+    this.fetcher = fetcher.bind(globalThis);
   }
 
   public async createSession(): Promise<{ sessionId: string }> {
-    void this.config;
-    throw new Error("Realtime SFU adapter is not configured for phase 0.");
+    const response = await this.request(
+      `/apps/${encodeURIComponent(this.config.appId)}/sessions/new`,
+      { method: "POST" },
+    );
+    const parsed = z
+      .object({ sessionId: z.string().min(1) })
+      .safeParse(response);
+    if (!parsed.success)
+      throw new Error("Realtime SFU returned an invalid session response.");
+    return parsed.data;
   }
 
-  public async exchangeSession(
-    _sessionId: string,
-    _description: SfuDescription,
+  public async publishTracks(
+    sessionId: string,
+    description: SfuDescription,
+    tracks: Array<{ mid: string; trackName: string }>,
   ): Promise<SfuDescription> {
-    void _sessionId;
-    void _description;
-    void this.config;
-    throw new Error("Realtime SFU adapter is not configured for phase 0.");
+    if (tracks.length < 1 || tracks.length > 64) {
+      throw new Error("Realtime SFU track batch is invalid.");
+    }
+    const response = await this.request(
+      `/apps/${encodeURIComponent(this.config.appId)}/sessions/${encodeURIComponent(sessionId)}/tracks/new`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          sessionDescription: description,
+          tracks: tracks.map((track) => ({ location: "local", ...track })),
+        }),
+      },
+    );
+    const parsed = z
+      .object({
+        sessionDescription: z.object({
+          type: z.enum(["offer", "answer"]),
+          sdp: z.string().optional(),
+        }),
+      })
+      .safeParse(response);
+    if (!parsed.success)
+      throw new Error("Realtime SFU returned an invalid session description.");
+    return parsed.data.sessionDescription;
+  }
+
+  public async subscribeTracks(
+    sessionId: string,
+    publications: Array<{ sessionId: string; trackName: string }>,
+  ) {
+    if (publications.length < 1 || publications.length > 64)
+      throw new Error("Realtime SFU track batch is invalid.");
+    const response = await this.request(
+      `/apps/${encodeURIComponent(this.config.appId)}/sessions/${encodeURIComponent(sessionId)}/tracks/new`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          tracks: publications.map((track) => ({
+            location: "remote",
+            ...track,
+          })),
+        }),
+      },
+    );
+    const parsed = z
+      .object({
+        sessionDescription: z.object({
+          type: z.enum(["offer", "answer"]),
+          sdp: z.string().optional(),
+        }),
+        tracks: z.array(
+          z
+            .object({
+              sessionId: z.string(),
+              trackName: z.string(),
+              mid: z.string(),
+            })
+            .passthrough(),
+        ),
+      })
+      .safeParse(response);
+    if (!parsed.success)
+      throw new Error(
+        "Realtime SFU returned an invalid subscription response.",
+      );
+    return parsed.data;
+  }
+
+  public async renegotiate(
+    sessionId: string,
+    description: SfuDescription,
+  ): Promise<void> {
+    await this.request(
+      `/apps/${encodeURIComponent(this.config.appId)}/sessions/${encodeURIComponent(sessionId)}/renegotiate`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ sessionDescription: description }),
+      },
+    );
+  }
+
+  private async request(path: string, init: RequestInit): Promise<unknown> {
+    let response: Response;
+    try {
+      response = await this.fetcher(
+        `https://rtc.live.cloudflare.com/v1${path}`,
+        {
+          ...init,
+          headers: {
+            Authorization: `Bearer ${this.config.appSecret}`,
+            "Content-Type": "application/json",
+          },
+        },
+      );
+    } catch {
+      throw new Error("Realtime SFU request failed.");
+    }
+    if (!response.ok) throw new Error("Realtime SFU request failed.");
+    try {
+      return (await response.json()) as unknown;
+    } catch {
+      throw new Error("Realtime SFU returned an invalid response.");
+    }
   }
 }
