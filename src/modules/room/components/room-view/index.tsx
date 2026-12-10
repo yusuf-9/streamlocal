@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigation } from "@/app/contexts/navigation.context";
+import { useNavigate } from "react-router-dom";
 import { routes } from "@/app/config/routes";
 import { useRoomDependencies } from "../../contexts/dependencies.context";
 import { useRoomStore } from "../../contexts/store.context";
@@ -15,7 +15,7 @@ export default function RoomView({ roomId }: Props) {
   const connection = useRoomStore((state) => state.connection);
   const reset = useRoomStore((state) => state.reset);
   const { api } = useRoomDependencies();
-  const { navigate } = useNavigation();
+  const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
 
   useRoomSocket();

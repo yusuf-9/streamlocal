@@ -1,5 +1,5 @@
 import type { FormEvent } from "react";
-import { useNavigation } from "@/app/contexts/navigation.context";
+import { useNavigate } from "react-router-dom";
 import { parseRoomId, routes } from "@/app/config/routes";
 import type { Notice } from "@/common/models/notice";
 
@@ -8,7 +8,7 @@ type Props = {
 };
 
 export default function JoinByLinkForm({ onNotice }: Props) {
-  const { navigate } = useNavigation();
+  const navigate = useNavigate();
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

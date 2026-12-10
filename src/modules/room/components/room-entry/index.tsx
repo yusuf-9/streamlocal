@@ -1,4 +1,5 @@
-import { useNavigation } from "@/app/contexts/navigation.context";
+import { useNavigate } from "react-router-dom";
+import { routes } from "@/app/config/routes";
 import { usePublicConfig } from "@/app/providers/public-config.context";
 import StateCard from "@/common/components/state-card";
 import { formatDuration } from "@/common/utils";
@@ -9,11 +10,11 @@ type Props = {
 };
 
 export default function RoomEntry({ roomId }: Props) {
-  const { navigate } = useNavigation();
+  const navigate = useNavigate();
   const config = usePublicConfig();
   const { status, notice, busy, micNote, name, setName, join } =
     useRoomEntry(roomId);
-  const goHome = () => navigate("/");
+  const goHome = () => navigate(routes.home);
 
   if (!status && !notice) {
     return (

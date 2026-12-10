@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import { useDependencies } from "@/app/contexts/dependency.context";
-import { useNavigation } from "@/app/contexts/navigation.context";
 import { routes } from "@/app/config/routes";
 import { usePublicConfig } from "@/app/providers/public-config.context";
 import type { Notice } from "@/common/models/notice";
@@ -14,7 +14,7 @@ type Props = {
 export default function useCreateRoom({ onNotice }: Props) {
   const { roomsApi } = useDependencies();
   const config = usePublicConfig();
-  const { navigate } = useNavigation();
+  const navigate = useNavigate();
   const turnstile = useMemo(() => new TurnstileService(), []);
   const challengeContainer = useRef<HTMLDivElement>(null);
   const [name, setName] = useState("");
