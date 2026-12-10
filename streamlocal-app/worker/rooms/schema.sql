@@ -1,0 +1,18 @@
+CREATE TABLE IF NOT EXISTS room_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS room_data (
+  room_id TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('active', 'expired'))
+);
+
+CREATE TABLE IF NOT EXISTS room_records (
+  record_id TEXT PRIMARY KEY,
+  record_type TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);

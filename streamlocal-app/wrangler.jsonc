@@ -1,0 +1,55 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "streamlocal-development",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-12-09",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"],
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "r2_buckets": [
+    { "binding": "MEDIA", "bucket_name": "streamlocal-development-media" },
+  ],
+  "vars": {
+    "APP_ENV": "development",
+    "MAX_PARTICIPANTS": "12",
+    "MAX_UPLOAD_BYTES": "2147483648",
+    "ROOM_TTL_SECONDS": "86400",
+    "R2_BUCKET_NAME": "streamlocal-development-media",
+  },
+  "env": {
+    "development": {
+      "name": "streamlocal-development",
+      "r2_buckets": [
+        { "binding": "MEDIA", "bucket_name": "streamlocal-development-media" },
+      ],
+      "vars": {
+        "APP_ENV": "development",
+        "MAX_PARTICIPANTS": "12",
+        "MAX_UPLOAD_BYTES": "2147483648",
+        "ROOM_TTL_SECONDS": "86400",
+        "R2_BUCKET_NAME": "streamlocal-development-media",
+      },
+    },
+    "production": {
+      "name": "streamlocal-production",
+      "r2_buckets": [
+        { "binding": "MEDIA", "bucket_name": "streamlocal-production-media" },
+      ],
+      "vars": {
+        "APP_ENV": "production",
+        "MAX_PARTICIPANTS": "12",
+        "MAX_UPLOAD_BYTES": "2147483648",
+        "ROOM_TTL_SECONDS": "86400",
+        "R2_BUCKET_NAME": "streamlocal-production-media",
+      },
+    },
+  },
+}
