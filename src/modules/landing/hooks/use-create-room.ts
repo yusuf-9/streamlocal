@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import { useDependencies } from "@/app/contexts/dependency.context";
 import { routes } from "@/app/config/routes";
 import { usePublicConfig } from "@/app/providers/public-config.context";

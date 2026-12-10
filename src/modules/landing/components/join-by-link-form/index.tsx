@@ -1,5 +1,5 @@
 import type { FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import { parseRoomId, routes } from "@/app/config/routes";
 import type { Notice } from "@/common/models/notice";
 

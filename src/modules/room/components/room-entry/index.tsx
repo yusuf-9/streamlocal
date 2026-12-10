@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import { routes } from "@/app/config/routes";
 import { usePublicConfig } from "@/app/providers/public-config.context";
 import StateCard from "@/common/components/state-card";

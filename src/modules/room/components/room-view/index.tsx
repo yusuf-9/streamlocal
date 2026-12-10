@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import { routes } from "@/app/config/routes";
 import { useRoomDependencies } from "../../contexts/dependencies.context";
 import { useRoomStore } from "../../contexts/store.context";

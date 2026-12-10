@@ -4,7 +4,7 @@ import {
   Route,
   Routes,
   useParams,
-} from "react-router-dom";
+} from "react-router";
 import DependencyProvider from "./contexts/dependency.provider";
 import PublicConfigProvider from "./providers/public-config.provider";
 import { isRoomId, routes } from "./config/routes";
