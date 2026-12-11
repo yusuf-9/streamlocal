@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { usePublicConfig } from "@/app/providers/public-config.context";
-import { currentPlayhead, syncPlayback } from "@/shared/media/playback";
+import { currentPlayhead } from "@/shared/media/playback";
 import { useRoomDependencies } from "../contexts/dependencies.context";
 import { useRoomStore } from "../contexts/store.context";
 import { videoErrorText } from "../messages";
@@ -94,10 +94,9 @@ export default function useRoomVideo(roomId: string) {
   const fileRef = useRef<File | null>(null);
   const segmentedRef = useRef<SegmentedMedia | null>(null);
   const resumeVideoIdRef = useRef<string | null>(null);
-  const stallRef = useRef(false);
-  const wasStalledRef = useRef(false);
   const bufferingRef = useRef(false);
   const suppressHostEventsUntilRef = useRef(0);
+  const appliedPlaybackRef = useRef<string | null>(null);
 
   const [upload, setUpload] = useState<UploadView>(EMPTY_UPLOAD);
   const [playerMessage, setPlayerMessage] = useState<string | null>(null);
@@ -147,65 +146,25 @@ export default function useRoomVideo(roomId: string) {
     };
   }, []);
 
+  // A new playback version is a host command. Apply it once, then let each
+  // browser play its own media stream without periodic playhead correction.
   useEffect(() => {
     const element = mediaRef.current;
-    if (!playback || !element) return;
+    if (!playback || !element || playback.status === "idle") return;
+    const commandId = `${videoId}:${playback.version}`;
+    if (appliedPlaybackRef.current === commandId) return;
+    appliedPlaybackRef.current = commandId;
+    suppressHostEventsUntilRef.current = Date.now() + 1_500;
+    element.currentTime =
+      playback.status === "playing"
+        ? currentPlayhead(playback, Date.now())
+        : playback.positionSeconds;
     if (playback.status === "playing") {
-      if (element.paused) {
-        suppressHostEventsUntilRef.current = Date.now() + 1_500;
-        const target = currentPlayhead(playback, Date.now());
-        if (Math.abs(element.currentTime - target) > 0.5) {
-          element.currentTime = target;
-        }
-        void element.play().catch(ignoreAbort);
-      }
-    } else if (
-      playback.status === "paused" ||
-      playback.status === "waiting-for-upload"
-    ) {
-      suppressHostEventsUntilRef.current = Date.now() + 1_500;
+      void element.play().catch(ignoreAbort);
+    } else {
       element.pause();
-      if (
-        playback.status === "paused" &&
-        Math.abs(element.currentTime - playback.positionSeconds) > 0.5
-      ) {
-        element.currentTime = playback.positionSeconds;
-      }
     }
-  }, [playback]);
-
-  useEffect(() => {
-    if (!playback || playback.status !== "playing") return;
-    const timer = window.setInterval(() => {
-      const element = mediaRef.current;
-      if (!element) return;
-      const transition = syncPlayback({
-        localPositionSeconds: element.currentTime,
-        localPaused: element.paused,
-        stalled: stallRef.current,
-        wasStalled: wasStalledRef.current,
-        playback,
-        now: Date.now(),
-      });
-      if (transition.type === "play") {
-        suppressHostEventsUntilRef.current = Date.now() + 1_500;
-        if (Math.abs(element.currentTime - transition.positionSeconds) > 0.5) {
-          element.currentTime = transition.positionSeconds;
-        }
-        void element.play().catch(ignoreAbort);
-      } else if (transition.type === "pause") {
-        suppressHostEventsUntilRef.current = Date.now() + 1_500;
-        element.pause();
-      } else if (transition.type === "nudge" || transition.type === "seek") {
-        suppressHostEventsUntilRef.current = Date.now() + 1_500;
-        element.currentTime = transition.positionSeconds;
-      }
-      if (!stallRef.current && wasStalledRef.current) {
-        wasStalledRef.current = false;
-      }
-    }, 1_000);
-    return () => window.clearInterval(timer);
-  }, [playback]);
+  }, [playback, videoId]);
 
   useEffect(() => {
     const track = trackRef.current?.track;
@@ -474,8 +433,6 @@ export default function useRoomVideo(roomId: string) {
   }
 
   function handleWaiting(): void {
-    stallRef.current = true;
-    wasStalledRef.current = true;
     if (!isHost && !bufferingRef.current) {
       bufferingRef.current = true;
       socket.reportBuffering(true);
@@ -483,14 +440,13 @@ export default function useRoomVideo(roomId: string) {
   }
 
   function handlePlaying(): void {
-    stallRef.current = false;
     if (!isHost && bufferingRef.current) {
       bufferingRef.current = false;
       socket.reportBuffering(false);
     }
   }
 
-  /** Native player: a local viewer pause/stall never changes the room. */
+  /** Playback controls are host commands; viewers follow websocket updates. */
   function handlePlay(): void {
     if (!isHost) {
       if (!video || video.playback.status !== "playing") {
@@ -527,12 +483,8 @@ export default function useRoomVideo(roomId: string) {
     const element = mediaRef.current;
     if (!element || !video) return;
     if (!isHost) {
-      // Viewers can scrub locally only while the room is playing; the drift
-      // loop owns the position and the host keeps the shared playhead.
-      if (video.playback.status !== "playing") {
-        suppressHostEventsUntilRef.current = Date.now() + 1_500;
-        element.currentTime = video.playback.positionSeconds;
-      }
+      suppressHostEventsUntilRef.current = Date.now() + 1_500;
+      element.currentTime = currentPlayhead(video.playback, Date.now());
       return;
     }
     if (Date.now() < suppressHostEventsUntilRef.current) return;

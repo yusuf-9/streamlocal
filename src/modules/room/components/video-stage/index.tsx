@@ -28,7 +28,7 @@ export default function VideoStage({ roomId }: Props) {
             <video
               ref={video.mediaRef}
               className="room-video"
-              controls
+              controls={video.isHost}
               playsInline
               preload="auto"
               onWaiting={video.handleWaiting}

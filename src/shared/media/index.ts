@@ -17,8 +17,7 @@ export {
   checkPlaylistText,
   parseFfmpegSegments,
 } from "./playlist";
-export { SMALL_DRIFT_SECONDS, currentPlayhead, syncPlayback } from "./playback";
-export type { PlaybackSync } from "./playback";
+export { currentPlayhead } from "./playback";
 export type {
   PlaylistCheck,
   PlaylistEntry,
