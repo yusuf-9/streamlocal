@@ -1,6 +1,16 @@
-import { useEffect, useRef, type FormEvent, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import type { ChatMessage } from "@/shared/rest/types";
 import { chatErrorText } from "../../messages";
+import {
+  useErrorToast,
+  useKeyedErrorToasts,
+} from "../../hooks/use-error-toast";
 
 type ChatItem = {
   message: ChatMessage;
@@ -32,6 +42,22 @@ export default function ChatView({
   onSend,
 }: Props) {
   const field = useRef<HTMLTextAreaElement>(null);
+  useErrorToast(historyError ? chatErrorText(historyError, maxLength) : "");
+  const messageErrors = useMemo(
+    () =>
+      messages.flatMap(({ message, error }) =>
+        error
+          ? [
+              {
+                key: `${message.id}:${error}`,
+                message: chatErrorText(error, maxLength),
+              },
+            ]
+          : [],
+      ),
+    [messages, maxLength],
+  );
+  useKeyedErrorToasts(messageErrors);
 
   useEffect(() => {
     const input = field.current;
@@ -55,15 +81,12 @@ export default function ChatView({
 
   return (
     <aside className="chat-panel" aria-label="Room chat">
-      <div className="chat-heading">
-        <div>
-          <p className="eyebrow">Say hello</p>
-          <h2>Chat</h2>
-        </div>
-      </div>
-      <p className="chat-retention">
-        Chat history is retained until this room expires.
-      </p>
+      <header className="chat-heading">
+        <h2>Chat</h2>
+        <p className="chat-retention">
+          Chat history is retained until this room expires.
+        </p>
+      </header>
       {cursor && (
         <button
           className="text-button chat-older"
@@ -78,11 +101,6 @@ export default function ChatView({
           Loading chat…
         </p>
       )}
-      {historyError && (
-        <p className="error-note" role="alert">
-          {chatErrorText(historyError, maxLength)}
-        </p>
-      )}
       <ol
         className="chat-list"
         aria-live="polite"
@@ -95,22 +113,19 @@ export default function ChatView({
               <time dateTime={new Date(message.createdAt).toISOString()}>
                 {pending
                   ? "Sending…"
-                  : new Date(message.createdAt).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                  : error
+                    ? "Not sent"
+                    : new Date(message.createdAt).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
               </time>
             </div>
             <p>{message.text}</p>
-            {error && (
-              <span className="chat-message-error" role="status">
-                {chatErrorText(error, maxLength)}
-              </span>
-            )}
           </li>
         ))}
         {!messages.length && !loading && (
-          <li className="chat-state">
+          <li className="chat-empty">
             No messages yet. Start the conversation.
           </li>
         )}

@@ -9,7 +9,9 @@ import type ParticipantDirectory from "./directory";
 import type RoomMembership from "./membership";
 import type RoomAudioSession from "./audio-session";
 import type RoomChat from "./chat";
+import type RoomVideo from "./video";
 import { readSocketParticipantId } from "./attachment";
+import type { RoomParticipant } from "./records";
 import { parseProtocolMessage } from "./protocol";
 
 const MAX_MESSAGE_BYTES = 16_384;
@@ -22,6 +24,7 @@ export default class RoomSocket {
     private readonly membership: RoomMembership,
     private readonly audio: RoomAudioSession,
     private readonly chat: RoomChat,
+    private readonly video: RoomVideo,
   ) {}
 
   public async fetch(request: Request): Promise<Response> {
@@ -117,6 +120,30 @@ export default class RoomSocket {
       case EVENTS.PARTICIPANT_LEAVE:
         await this.leave(socket);
         return;
+      case EVENTS.PLAYBACK_PLAY:
+        await this.playback(socket, (participant) =>
+          this.video.play(participant, this.directory.clock()),
+        );
+        return;
+      case EVENTS.PLAYBACK_PAUSE:
+        await this.playback(socket, (participant) =>
+          this.video.pause(participant, this.directory.clock()),
+        );
+        return;
+      case EVENTS.PLAYBACK_SEEK:
+        await this.playback(socket, (participant) =>
+          this.video.seek(
+            participant,
+            message.positionSeconds,
+            this.directory.clock(),
+          ),
+        );
+        return;
+      case EVENTS.PLAYBACK_BUFFERING:
+        await this.playback(socket, (participant) =>
+          this.video.buffering(participant, message.buffering),
+        );
+        return;
       default: {
         const unreachable: never = message;
         return unreachable;
@@ -148,6 +175,7 @@ export default class RoomSocket {
         EVENTS.PARTICIPANT_UPDATED,
         participant,
       );
+      this.video.noteHostDisconnected(participant);
       await this.directory.scheduleAlarm();
     }
     socket.close();
@@ -239,6 +267,25 @@ export default class RoomSocket {
     if (!participant) return;
     this.directory.departParticipant(participant, this.directory.clock());
     await this.directory.scheduleAlarm();
+  }
+
+  private async playback(
+    socket: WebSocket,
+    operation: (participant: RoomParticipant) => Promise<void>,
+  ): Promise<void> {
+    const participant = this.directory.socketParticipant(socket);
+    if (!participant) return;
+    try {
+      await operation(participant);
+    } catch (error) {
+      this.sendError(
+        socket,
+        error instanceof CustomError ? error.code : "PLAYBACK_FAILED",
+        error instanceof CustomError
+          ? error.detail
+          : "Playback could not be changed.",
+      );
+    }
   }
 
   private sendError(socket: WebSocket, code: string, message: string): void {

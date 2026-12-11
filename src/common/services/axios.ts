@@ -8,6 +8,8 @@ export type HttpHeaders = Record<string, string>;
 export interface HttpClient {
   get<T>(url: string, headers?: HttpHeaders): Promise<T>;
   post<T>(url: string, body?: unknown, headers?: HttpHeaders): Promise<T>;
+  postText<T>(url: string, body: string, headers?: HttpHeaders): Promise<T>;
+  put(url: string, body: Blob, headers?: HttpHeaders): Promise<void>;
 }
 
 /** Axios adapter that validates the stable API error envelope. */
@@ -35,6 +37,37 @@ export default class AxiosService implements HttpClient {
     try {
       const response = await this.client.post<T>(url, body, { headers });
       return response.data;
+    } catch (error) {
+      throw this.toError(error);
+    }
+  }
+
+  public async postText<T>(
+    url: string,
+    body: string,
+    headers?: HttpHeaders,
+  ): Promise<T> {
+    try {
+      const response = await this.client.post<T>(url, body, {
+        headers,
+        transformRequest: [(data) => data],
+      });
+      return response.data;
+    } catch (error) {
+      throw this.toError(error);
+    }
+  }
+
+  public async put(
+    url: string,
+    body: Blob,
+    headers?: HttpHeaders,
+  ): Promise<void> {
+    try {
+      await this.client.put(url, body, {
+        headers,
+        transformRequest: [(data) => data],
+      });
     } catch (error) {
       throw this.toError(error);
     }

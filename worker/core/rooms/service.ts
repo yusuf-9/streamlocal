@@ -1,5 +1,8 @@
 import type { RoomAccess } from "./membership";
-import type { RoomSnapshot } from "../../../src/shared/rest";
+import type {
+  CreateVideoRequest,
+  RoomSnapshot,
+} from "../../../src/shared/rest";
 import CustomError from "../../utility-types/error";
 import { decodeCodedFailure } from "../../utility-types/coded-error";
 import type { Env } from "../../types";
@@ -138,6 +141,73 @@ export default class RoomService {
   ) {
     return this.execute(() =>
       this.namespace.getByName(roomId).chatHistory(token, cursor, now),
+    );
+  }
+
+  public async createVideo(
+    roomId: string,
+    token: string,
+    input: CreateVideoRequest,
+    now: number,
+  ) {
+    return this.execute(() =>
+      this.namespace.getByName(roomId).createVideo(token, input, now),
+    );
+  }
+
+  public async videoProgress(
+    roomId: string,
+    token: string,
+    videoId: string,
+    playlist: string,
+    now: number,
+  ) {
+    return this.execute(() =>
+      this.namespace
+        .getByName(roomId)
+        .videoProgress(token, videoId, playlist, now),
+    );
+  }
+
+  public async completeVideo(
+    roomId: string,
+    token: string,
+    videoId: string,
+    playlist: string,
+    now: number,
+  ) {
+    return this.execute(() =>
+      this.namespace
+        .getByName(roomId)
+        .completeVideo(token, videoId, playlist, now),
+    );
+  }
+
+  public async resumeVideo(
+    roomId: string,
+    token: string,
+    videoId: string,
+    fingerprint: string,
+    now: number,
+  ) {
+    return this.execute(() =>
+      this.namespace
+        .getByName(roomId)
+        .resumeVideo(token, videoId, fingerprint, now),
+    );
+  }
+
+  public async authorizeMedia(
+    roomId: string,
+    token: string,
+    videoId: string,
+    objectName: string,
+    now: number,
+  ) {
+    return this.execute(() =>
+      this.namespace
+        .getByName(roomId)
+        .authorizeMedia(token, videoId, objectName, now),
     );
   }
 

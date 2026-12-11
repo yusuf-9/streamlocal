@@ -89,6 +89,9 @@ describe("REST contracts", () => {
         maxUploadBytes: 2_147_483_648,
         roomTtlSeconds: 86_400,
         chatMaxLength: 2000,
+        uploadStartBufferSeconds: 120,
+        uploadLowWatermarkSeconds: 25,
+        uploadResumeBufferSeconds: 120,
       }).chatMaxLength,
     ).toBe(2000);
     expect(

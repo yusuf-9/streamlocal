@@ -110,6 +110,44 @@ export default class RoomSocketService {
     );
   }
 
+  public playVideo(): void {
+    this.send(
+      clientToServerMessageSchemas.PLAYBACK_PLAY.parse({
+        version: PROTOCOL_VERSION,
+        type: EVENTS.PLAYBACK_PLAY,
+      }),
+    );
+  }
+
+  public pauseVideo(): void {
+    this.send(
+      clientToServerMessageSchemas.PLAYBACK_PAUSE.parse({
+        version: PROTOCOL_VERSION,
+        type: EVENTS.PLAYBACK_PAUSE,
+      }),
+    );
+  }
+
+  public seekVideo(positionSeconds: number): void {
+    this.send(
+      clientToServerMessageSchemas.PLAYBACK_SEEK.parse({
+        version: PROTOCOL_VERSION,
+        type: EVENTS.PLAYBACK_SEEK,
+        positionSeconds,
+      }),
+    );
+  }
+
+  public reportBuffering(buffering: boolean): void {
+    this.send(
+      clientToServerMessageSchemas.PLAYBACK_BUFFERING.parse({
+        version: PROTOCOL_VERSION,
+        type: EVENTS.PLAYBACK_BUFFERING,
+        buffering,
+      }),
+    );
+  }
+
   private send(message: unknown): boolean {
     const socket = this.socket;
     if (!socket || socket.readyState !== WebSocket.OPEN) return false;
@@ -212,8 +250,32 @@ export default class RoomSocketService {
             message.clientMessageId,
           );
         } else if (message.type === EVENTS.ERROR) {
-          if (message.clientMessageId)
+          if (message.clientMessageId) {
             this.state().failChatMessage(message.clientMessageId, message.code);
+          } else {
+            this.state().setVideoError(message.message);
+          }
+        } else if (
+          message.type === EVENTS.PLAYBACK_CHANGED ||
+          message.type === EVENTS.PLAYBACK_WAITING ||
+          message.type === EVENTS.PLAYBACK_RESUMED
+        ) {
+          this.state().applyPlayback({
+            videoId: message.videoId,
+            playback: message.playback,
+            uploadedThroughSeconds: message.uploadedThroughSeconds,
+          });
+          this.state().setVideoError(null);
+        } else if (message.type === EVENTS.UPLOAD_PROGRESS) {
+          this.state().applyUploadProgress({
+            videoId: message.videoId,
+            status: message.status,
+            uploadedThroughSeconds: message.uploadedThroughSeconds,
+            uploadedSegments: message.uploadedSegments,
+            segmentCount: message.segmentCount,
+          });
+        } else if (message.type === EVENTS.UPLOAD_HOST_DISCONNECTED) {
+          this.state().applyHostDisconnected(message.deadlineAt);
         } else {
           this.state().applyParticipant(message.type, message.participant);
         }

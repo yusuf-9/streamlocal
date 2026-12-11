@@ -3,6 +3,7 @@ import Config from "../config";
 import SessionService from "../auth";
 import Server from "./index";
 import type RoomService from "../rooms/service";
+import type { PrivateObjectStorage } from "../../services/r2-storage";
 import type { Env } from "../../types";
 
 const snapshot = {
@@ -39,6 +40,7 @@ function createServer(options?: { turnstile?: "omit" }) {
     leave: vi.fn(async () => undefined),
     upgradeSocket: vi.fn(async () => new Response(null, { status: 426 })),
     initializeDevelopmentRoom: vi.fn(async () => undefined),
+    authorizeMedia: vi.fn(async () => "rooms/room/videos/video/seg_000.m4s"),
   } as unknown as RoomService;
   const env = {
     ASSETS: { fetch: async () => new Response("app") },
@@ -59,6 +61,14 @@ function createServer(options?: { turnstile?: "omit" }) {
     sessions: new SessionService(config.jwt.secret),
     rooms,
     assets: { fetch: async () => new Response("app") },
+    storage: {
+      signPut: async () => "https://example.r2.cloudflarestorage.com/put",
+      signGet: async () => "https://example.r2.cloudflarestorage.com/get",
+      head: async () => false,
+      put: async () => undefined,
+      get: async () => null,
+      deletePrefix: async () => undefined,
+    } satisfies PrivateObjectStorage,
     ...(options?.turnstile === "omit" ? {} : { turnstile: verifier }),
   });
   return { server, rooms, verifier };
@@ -278,6 +288,39 @@ describe("Room HTTP routes", () => {
       maxUploadBytes: 2_147_483_648,
       roomTtlSeconds: 86_400,
       chatMaxLength: 2000,
+      uploadStartBufferSeconds: 120,
+      uploadLowWatermarkSeconds: 25,
+      uploadResumeBufferSeconds: 120,
     });
+  });
+
+  it("redirects authorized media and rejects a public request", async () => {
+    const { server, rooms } = createServer();
+    const roomId = snapshot.roomId;
+    const videoId = "33333333-3333-4333-8333-333333333333";
+    const denied = await server.fetch(
+      new Request(`http://localhost/media/${roomId}/${videoId}/seg_000.m4s`),
+    );
+    expect(denied.status).toBe(401);
+    expect(await denied.text()).not.toContain("seg");
+
+    const token = await new SessionService(
+      "test-jwt-secret-that-is-long-enough-for-validation",
+    ).createToken(
+      { roomId, participantId: snapshot.selfParticipantId },
+      snapshot.expiresAt,
+      1_000,
+    );
+    const allowed = await server.fetch(
+      new Request(`http://localhost/media/${roomId}/${videoId}/seg_000.m4s`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+    );
+    expect(allowed.status).toBe(307);
+    expect(allowed.headers.get("Location")).toContain(
+      "r2.cloudflarestorage.com",
+    );
+    expect(await allowed.text()).toBe("");
+    expect(rooms.authorizeMedia).toHaveBeenCalled();
   });
 });

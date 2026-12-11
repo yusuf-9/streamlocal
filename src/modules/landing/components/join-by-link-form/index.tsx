@@ -29,17 +29,21 @@ export default function JoinByLinkForm({ onNotice }: Props) {
   };
 
   return (
-    <form className="panel panel-secondary" onSubmit={submit}>
-      <p className="eyebrow">Have an invite?</p>
-      <h2>Join your friends.</h2>
-      <label htmlFor="invite-link">Room link</label>
-      <input
-        id="invite-link"
-        name="invite"
-        type="url"
-        placeholder="https://…/rooms/…"
-        required
-      />
+    <form className="panel panel-secondary form-stack" onSubmit={submit}>
+      <div className="form-intro">
+        <p className="eyebrow">Have an invite?</p>
+        <h2>Join your friends.</h2>
+      </div>
+      <div className="field">
+        <label htmlFor="invite-link">Room link</label>
+        <input
+          id="invite-link"
+          name="invite"
+          type="url"
+          placeholder="https://…/rooms/…"
+          required
+        />
+      </div>
       <button className="secondary-button" type="submit">
         Open invite link
       </button>

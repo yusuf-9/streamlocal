@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Participant, RoomSnapshot } from "@/shared/rest";
+import type { Participant, RoomPlayback, RoomSnapshot } from "@/shared/rest";
 import type { ChatMessage } from "@/shared/rest/types";
 import type { ParticipantEventType } from "../types";
 import type { RoomConnection } from "../messages";
@@ -8,6 +8,8 @@ export interface RoomState {
   snapshot: RoomSnapshot | null;
   connection: RoomConnection;
   sessionEnded: boolean;
+  videoError: string | null;
+  uploadActive: boolean;
   chatMessages: Array<{
     message: ChatMessage;
     pending?: boolean;
@@ -28,6 +30,21 @@ export interface RoomState {
   failChatMessage: (clientMessageId: string, error: string) => void;
   setSnapshot: (snapshot: RoomSnapshot) => void;
   setConnection: (connection: RoomConnection) => void;
+  setVideoError: (message: string | null) => void;
+  setUploadActive: (active: boolean) => void;
+  applyPlayback: (input: {
+    videoId: string;
+    playback: RoomPlayback;
+    uploadedThroughSeconds: number;
+  }) => void;
+  applyUploadProgress: (input: {
+    videoId: string;
+    status: "uploading" | "complete";
+    uploadedThroughSeconds: number;
+    uploadedSegments: number;
+    segmentCount: number;
+  }) => void;
+  applyHostDisconnected: (deadlineAt: number | null) => void;
   applyParticipant: (
     type: ParticipantEventType,
     participant: Participant,
@@ -42,6 +59,8 @@ export default function createRoomStore(clock: () => number) {
     snapshot: null,
     connection: "connecting",
     sessionEnded: false,
+    videoError: null,
+    uploadActive: false,
     chatMessages: [],
     chatCursor: null,
     chatHistoryError: null,
@@ -125,6 +144,57 @@ export default function createRoomStore(clock: () => number) {
     setSnapshot: (snapshot) => set({ snapshot, sessionEnded: false }),
 
     setConnection: (connection) => set({ connection }),
+    setVideoError: (videoError) => set({ videoError }),
+    setUploadActive: (uploadActive) => set({ uploadActive }),
+
+    applyPlayback: ({ videoId, playback, uploadedThroughSeconds }) =>
+      set((state) => {
+        if (state.snapshot?.video?.id !== videoId) return {};
+        return {
+          snapshot: {
+            ...state.snapshot,
+            video: {
+              ...state.snapshot.video,
+              playback,
+              uploadedThroughSeconds,
+            },
+          },
+        };
+      }),
+
+    applyUploadProgress: ({
+      videoId,
+      status,
+      uploadedThroughSeconds,
+      uploadedSegments,
+      segmentCount,
+    }) =>
+      set((state) => {
+        if (state.snapshot?.video?.id !== videoId) return {};
+        return {
+          snapshot: {
+            ...state.snapshot,
+            video: {
+              ...state.snapshot.video,
+              status,
+              uploadedThroughSeconds,
+              uploadedSegments,
+              segmentCount,
+            },
+          },
+        };
+      }),
+
+    applyHostDisconnected: (hostDisconnectedDeadline) =>
+      set((state) => {
+        if (!state.snapshot?.video) return {};
+        return {
+          snapshot: {
+            ...state.snapshot,
+            video: { ...state.snapshot.video, hostDisconnectedDeadline },
+          },
+        };
+      }),
 
     applyParticipant: (type, participant) =>
       set((state) => {
@@ -161,6 +231,8 @@ export default function createRoomStore(clock: () => number) {
         snapshot: null,
         sessionEnded: false,
         connection: "connecting",
+        videoError: null,
+        uploadActive: false,
         chatMessages: [],
         chatCursor: null,
         chatHistoryError: null,

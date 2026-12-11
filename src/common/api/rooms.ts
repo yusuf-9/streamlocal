@@ -9,7 +9,12 @@ import {
   audioPublishResponseSchema,
   audioSubscribeResponseSchema,
   chatHistoryResponseSchema,
+  createVideoResponseSchema,
+  resumeVideoResponseSchema,
   type CreateRoomResponse,
+  type CreateVideoRequest,
+  type CreateVideoResponse,
+  type ResumeVideoResponse,
   type JoinRoomResponse,
   type PublicConfig,
   type RoomStatus,
@@ -154,6 +159,57 @@ export default class RoomsApi {
       },
       this.authHeaders(roomId),
     );
+  }
+
+  public async createVideo(
+    roomId: string,
+    body: CreateVideoRequest,
+  ): Promise<CreateVideoResponse> {
+    return createVideoResponseSchema.parse(
+      await this.http.post(
+        `/api/rooms/${roomId}/videos`,
+        body,
+        this.authHeaders(roomId),
+      ),
+    );
+  }
+
+  public async postVideoPlaylist(
+    roomId: string,
+    videoId: string,
+    phase: "progress" | "complete",
+    playlist: string,
+  ): Promise<void> {
+    await this.http.postText(
+      `/api/rooms/${roomId}/videos/${videoId}/${phase}`,
+      playlist,
+      {
+        ...this.authHeaders(roomId),
+        "Content-Type": "application/vnd.apple.mpegurl",
+      },
+    );
+  }
+
+  public async resumeVideo(
+    roomId: string,
+    videoId: string,
+    fingerprint: string,
+  ): Promise<ResumeVideoResponse> {
+    return resumeVideoResponseSchema.parse(
+      await this.http.post(
+        `/api/rooms/${roomId}/videos/${videoId}/resume`,
+        { version: 1, fingerprint },
+        this.authHeaders(roomId),
+      ),
+    );
+  }
+
+  public async putSignedObject(
+    url: string,
+    body: Blob,
+    contentType: string,
+  ): Promise<void> {
+    await this.http.put(url, body, { "Content-Type": contentType });
   }
 
   /** Used by the room socket, which cannot set an Authorization header. */

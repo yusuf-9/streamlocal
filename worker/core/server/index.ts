@@ -7,12 +7,16 @@ import { errorResponse } from "./errors";
 import HealthRouter from "./routers/health";
 import ConfigRouter from "./routers/config";
 import RoomRouter from "./routers/rooms";
+import VideoRouter from "./routers/videos";
+import MediaRouter from "./routers/media";
+import type { PrivateObjectStorage } from "../../services/r2-storage";
 
 export interface ServerDependencies {
   config: Config;
   sessions: SessionService;
   rooms: RoomService;
   assets: Pick<Fetcher, "fetch">;
+  storage: PrivateObjectStorage;
   turnstile?: TurnstileVerifier;
 }
 
@@ -40,6 +44,13 @@ export default class Server {
         dependencies.sessions,
         dependencies.rooms,
         dependencies.turnstile,
+      ),
+      new VideoRouter(dependencies.sessions, dependencies.rooms, this.config),
+      new MediaRouter(
+        this.config,
+        dependencies.sessions,
+        dependencies.rooms,
+        dependencies.storage,
       ),
     ];
   }

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type useAudioConference from "../../hooks/use-audio-conference";
+import { useErrorToast } from "../../hooks/use-error-toast";
 
 type Voice = ReturnType<typeof useAudioConference>;
 
@@ -10,66 +11,51 @@ type Props = {
 
 export default function VoiceControls({ voice, children }: Props) {
   const muteLabel = voice.muted ? "Unmute microphone" : "Mute microphone";
+  useErrorToast(
+    voice.micDenied ? "You joined as a listener." : voice.error,
+    voice.micDenied
+      ? "Allow the microphone in your browser’s site settings, then request access again. You can keep listening until then. Headphones are recommended to prevent echo."
+      : "",
+  );
 
   return (
-    <>
-      {(voice.micDenied || voice.error) && (
-        <div className="room-notices">
-          {voice.micDenied && (
-            <p className="listener-warning" role="status">
-              <strong>You joined as a listener.</strong>
-              <span>
-                Allow the microphone in your browser’s site settings, then
-                request access again. You can keep listening until then.
-                Headphones are recommended to prevent echo.
-              </span>
-            </p>
-          )}
-          {voice.error && (
-            <p className="error-note" role="alert">
-              {voice.error}
-            </p>
-          )}
-        </div>
-      )}
-      <div className="room-toolbar">
-        <div className="toolbar-actions" aria-label="Voice controls">
-          {voice.micPublished ? (
-            <IconButton label={muteLabel} onClick={voice.toggleMute}>
-              <MicIcon muted={voice.muted} />
-            </IconButton>
-          ) : (
-            <IconButton
-              label={
-                voice.micRequestPending
-                  ? "Requesting microphone access"
-                  : "Request microphone"
-              }
-              onClick={() => void voice.enableMicrophone()}
-            >
-              <MicIcon muted />
-            </IconButton>
-          )}
-          {voice.playbackBlocked && (
-            <IconButton
-              label="Enable voice audio"
-              onClick={() => void voice.enablePlayback()}
-            >
-              <SpeakerIcon />
-            </IconButton>
-          )}
-          {voice.voiceState === "error" && (
-            <IconButton
-              label="Reconnect voice"
-              onClick={() => void voice.reconnectVoice()}
-            >
-              <RefreshIcon />
-            </IconButton>
-          )}
-        </div>
-        {children}
+    <div className="room-toolbar">
+      <div className="toolbar-actions" aria-label="Voice controls">
+        {voice.micPublished ? (
+          <IconButton label={muteLabel} onClick={voice.toggleMute}>
+            <MicIcon muted={voice.muted} />
+          </IconButton>
+        ) : (
+          <IconButton
+            label={
+              voice.micRequestPending
+                ? "Requesting microphone access"
+                : "Request microphone"
+            }
+            onClick={() => void voice.enableMicrophone()}
+          >
+            <MicIcon muted />
+          </IconButton>
+        )}
+        {voice.playbackBlocked && (
+          <IconButton
+            label="Enable voice audio"
+            onClick={() => void voice.enablePlayback()}
+          >
+            <SpeakerIcon />
+          </IconButton>
+        )}
+        {voice.voiceState === "error" && (
+          <IconButton
+            label="Reconnect voice"
+            onClick={() => void voice.reconnectVoice()}
+          >
+            <RefreshIcon />
+          </IconButton>
+        )}
       </div>
-    </>
+      {children}
+    </div>
   );
 }
 

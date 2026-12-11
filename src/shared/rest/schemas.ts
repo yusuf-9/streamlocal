@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { roomVideoSchema } from "./video";
 
 /**
  * Shared REST contracts.
@@ -27,6 +28,7 @@ export const roomSnapshotSchema = z.object({
   hostParticipantId: z.string().uuid(),
   participants: z.array(participantSchema),
   selfParticipantId: z.string().uuid(),
+  video: roomVideoSchema.nullable().default(null),
 });
 
 export const chatMessageSchema = z.object({
@@ -50,6 +52,9 @@ export const publicConfigSchema = z.object({
   maxUploadBytes: z.number().int().positive(),
   roomTtlSeconds: z.number().int().positive(),
   chatMaxLength: z.number().int().positive().max(4000),
+  uploadStartBufferSeconds: z.number().int().positive(),
+  uploadLowWatermarkSeconds: z.number().int().positive(),
+  uploadResumeBufferSeconds: z.number().int().positive(),
 });
 
 const roomStatusCounts = {

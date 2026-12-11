@@ -33,6 +33,7 @@ const snapshot: RoomSnapshot = {
   hostParticipantId: host.id,
   participants: [host, viewer],
   selfParticipantId: viewer.id,
+  video: null,
 };
 
 describe("room store", () => {

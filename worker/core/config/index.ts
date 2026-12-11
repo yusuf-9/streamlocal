@@ -10,6 +10,11 @@ const ApplicationConfigSchema = z.object({
   chatMaxLength: z.coerce.number().int().min(1).max(4000),
   chatRateLimitCount: z.coerce.number().int().min(1).max(100),
   chatRateLimitWindowSeconds: z.coerce.number().int().min(1).max(3600),
+  uploadStartBufferSeconds: z.coerce.number().int().positive(),
+  uploadLowWatermarkSeconds: z.coerce.number().int().positive(),
+  uploadResumeBufferSeconds: z.coerce.number().int().positive(),
+  signedMediaUrlTtlSeconds: z.coerce.number().int().positive(),
+  signedUploadUrlTtlSeconds: z.coerce.number().int().positive(),
 });
 
 const RequiredSecret = z.string().trim().min(1);
@@ -24,6 +29,11 @@ export interface ApplicationConfig {
   chatMaxLength: number;
   chatRateLimitCount: number;
   chatRateLimitWindowSeconds: number;
+  uploadStartBufferSeconds: number;
+  uploadLowWatermarkSeconds: number;
+  uploadResumeBufferSeconds: number;
+  signedMediaUrlTtlSeconds: number;
+  signedUploadUrlTtlSeconds: number;
 }
 
 export interface JwtConfig {
@@ -133,6 +143,12 @@ export default class Config {
       chatRateLimitCount: this.env.CHAT_RATE_LIMIT_COUNT ?? "5",
       chatRateLimitWindowSeconds:
         this.env.CHAT_RATE_LIMIT_WINDOW_SECONDS ?? "10",
+      uploadStartBufferSeconds: this.env.UPLOAD_START_BUFFER_SECONDS ?? "120",
+      uploadLowWatermarkSeconds: this.env.UPLOAD_LOW_WATERMARK_SECONDS ?? "25",
+      uploadResumeBufferSeconds: this.env.UPLOAD_RESUME_BUFFER_SECONDS ?? "120",
+      signedMediaUrlTtlSeconds: this.env.SIGNED_MEDIA_URL_TTL_SECONDS ?? "90",
+      signedUploadUrlTtlSeconds:
+        this.env.SIGNED_UPLOAD_URL_TTL_SECONDS ?? "3600",
     });
     if (!result.success) {
       throw new Error("Worker application configuration is invalid.");

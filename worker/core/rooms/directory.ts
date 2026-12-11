@@ -28,6 +28,25 @@ type SocketContext = Pick<
 
 /** Participant records, snapshots, and the room alarm. */
 export default class ParticipantDirectory {
+  /** Room video fills this in after construction. Empty rooms have no video. */
+  public videoView: () => RoomSnapshot["video"] = () => null;
+
+  /** Deletes an incomplete upload when the uploading host is removed. */
+  public onHostRemoved: () => void = () => undefined;
+
+  /** Clears the host-disconnect countdown when that host is active again. */
+  public onHostActivated: (participant: RoomParticipant) => void = () =>
+    undefined;
+
+  /** Deletes the room prefix when the room expires. */
+  public onRoomExpired: () => void = () => undefined;
+
+  /** Extra alarm times, such as the upload-buffer watermark. */
+  public mediaDeadlines: () => number[] = () => [];
+
+  /** Runs upload-buffer checks when a scheduled alarm fires. */
+  public onAlarm: () => void = () => undefined;
+
   constructor(
     readonly config: Config,
     readonly repository: RoomRepository,
@@ -87,7 +106,31 @@ export default class ParticipantDirectory {
         this.summary(participant),
       ),
       selfParticipantId,
+      video: this.videoView(),
     };
+  }
+
+  public broadcast(message: ServerToClientMessage): void {
+    const text = JSON.stringify(message);
+    for (const socket of this.ctx.getWebSockets()) {
+      try {
+        socket.send(text);
+      } catch {
+        socket.close();
+      }
+    }
+  }
+
+  public broadcastSnapshots(): void {
+    for (const socket of this.ctx.getWebSockets()) {
+      const participant = this.socketParticipant(socket);
+      if (!participant) continue;
+      this.send(socket, {
+        version: PROTOCOL_VERSION,
+        type: EVENTS.ROOM_SNAPSHOT,
+        snapshot: this.snapshot(participant.id),
+      });
+    }
   }
 
   public broadcastParticipant(
@@ -97,17 +140,18 @@ export default class ParticipantDirectory {
       | typeof EVENTS.PARTICIPANT_LEFT,
     participant: RoomParticipant,
   ): void {
-    const message = JSON.stringify({
+    this.broadcast({
       version: PROTOCOL_VERSION,
       type,
       participant: this.summary(participant),
-    } satisfies ServerToClientMessage);
-    for (const socket of this.ctx.getWebSockets()) {
-      try {
-        socket.send(message);
-      } catch {
-        socket.close();
-      }
+    });
+  }
+
+  private send(socket: WebSocket, message: ServerToClientMessage): void {
+    try {
+      socket.send(JSON.stringify(message));
+    } catch {
+      socket.close();
     }
   }
 
@@ -152,7 +196,10 @@ export default class ParticipantDirectory {
   public removeParticipant(participant: RoomParticipant): void {
     this.repository.deleteRecord(participant.id);
     this.repository.deleteRecord(audioReceiverRecordId(participant.id));
-    if (participant.role === "host") this.promoteHost();
+    if (participant.role === "host") {
+      this.onHostRemoved();
+      this.promoteHost();
+    }
     this.broadcastParticipant(EVENTS.PARTICIPANT_LEFT, participant);
     for (const socket of this.ctx.getWebSockets()) {
       if (readSocketParticipantId(socket) === participant.id) {
@@ -241,7 +288,10 @@ export default class ParticipantDirectory {
         continue;
       }
       this.repository.deleteRecord(participant.id);
-      if (participant.role === "host") this.promoteHost();
+      if (participant.role === "host") {
+        this.onHostRemoved();
+        this.promoteHost();
+      }
       this.broadcastParticipant(EVENTS.PARTICIPANT_LEFT, participant);
     }
 
@@ -264,7 +314,12 @@ export default class ParticipantDirectory {
       .listRecords(DEPARTED_RECORD_TYPE)
       .map((record) => record.createdAt + DEPARTED_RESUME_WINDOW_MS);
     await this.ctx.storage.setAlarm(
-      Math.min(room.expiresAt, ...reconnectDeadlines, ...departureDeadlines),
+      Math.min(
+        room.expiresAt,
+        ...reconnectDeadlines,
+        ...departureDeadlines,
+        ...this.mediaDeadlines(),
+      ),
     );
   }
 
@@ -274,6 +329,7 @@ export default class ParticipantDirectory {
 
     const now = this.clock();
     if (room.expiresAt <= now) {
+      this.onRoomExpired();
       this.repository.updateRoomStatus("expired");
       for (const socket of this.ctx.getWebSockets()) {
         socket.close(1001, "Room expired");
@@ -291,6 +347,7 @@ export default class ParticipantDirectory {
     }
 
     this.pruneExpired(now);
+    this.onAlarm();
     await this.scheduleAlarm();
   }
 
@@ -356,6 +413,7 @@ export default class ParticipantDirectory {
       participant.role = "host";
     }
     this.writeParticipant(participant, this.recordCreatedAt(participant.id));
+    this.onHostActivated(participant);
     await this.scheduleAlarm();
     this.broadcastParticipant(EVENTS.PARTICIPANT_UPDATED, participant);
   }

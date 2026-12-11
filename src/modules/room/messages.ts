@@ -21,3 +21,19 @@ export const roomConnectionLabel = {
 } as const;
 
 export type RoomConnection = keyof typeof roomConnectionLabel;
+
+const VIDEO_ERRORS: Record<string, string> = {
+  FILE_TOO_LARGE: "This file is over the upload limit.",
+  NOT_HOST: "Only the host can change the video.",
+  SEEK_OUT_OF_RANGE: "That position is not uploaded yet.",
+  WAITING_FOR_UPLOAD: "Playback is waiting for more of the video to upload.",
+  UPLOAD_INCOMPLETE: "The video is still uploading.",
+  FINGERPRINT_MISMATCH: "Choose the same video file to continue this upload.",
+  UPLOAD_FAILED: "The upload failed. You can try the same file again.",
+  PLAYLIST_FAILED: "The live playlist could not be updated.",
+  INVALID_MEDIA: "This video could not be accepted.",
+};
+
+export function videoErrorText(code: string, fallback?: string): string {
+  return VIDEO_ERRORS[code] ?? fallback ?? "The video could not be played.";
+}

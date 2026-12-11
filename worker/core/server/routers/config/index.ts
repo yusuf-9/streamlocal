@@ -18,6 +18,9 @@ export default class ConfigRouter {
       maxUploadBytes: this.config.app.maxUploadBytes,
       roomTtlSeconds: this.config.app.roomTtlSeconds,
       chatMaxLength: this.config.app.chatMaxLength,
+      uploadStartBufferSeconds: this.config.app.uploadStartBufferSeconds,
+      uploadLowWatermarkSeconds: this.config.app.uploadLowWatermarkSeconds,
+      uploadResumeBufferSeconds: this.config.app.uploadResumeBufferSeconds,
     });
   }
 }

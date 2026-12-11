@@ -10,21 +10,25 @@ export default function CreateRoomForm({ onNotice }: Props) {
     useCreateRoom({ onNotice });
 
   return (
-    <form className="panel" onSubmit={submit}>
-      <p className="eyebrow">Start a room</p>
-      <h2>Bring your people together.</h2>
-      <label htmlFor="host-name">Your display name</label>
-      <input
-        id="host-name"
-        name="name"
-        autoComplete="nickname"
-        maxLength={40}
-        minLength={1}
-        value={name}
-        onChange={(event) => setName(event.target.value)}
-        placeholder="What should we call you?"
-        required
-      />
+    <form className="panel form-stack" onSubmit={submit}>
+      <div className="form-intro">
+        <p className="eyebrow">Start a room</p>
+        <h2>Bring your people together.</h2>
+      </div>
+      <div className="field">
+        <label htmlFor="host-name">Your display name</label>
+        <input
+          id="host-name"
+          name="name"
+          autoComplete="nickname"
+          maxLength={40}
+          minLength={1}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="What should we call you?"
+          required
+        />
+      </div>
       <div
         id="turnstile-widget"
         ref={challengeContainer}

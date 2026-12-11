@@ -9,6 +9,7 @@ import useInviteLink from "../../hooks/use-invite-link";
 import { roomConnectionLabel } from "../../messages";
 import { personStatusLabel } from "../../person-status";
 import ChatPanel from "../chat-panel";
+import VideoStage from "../video-stage";
 import VoiceControls from "../voice-controls";
 
 type Props = {
@@ -32,12 +33,12 @@ export default function RoomView({ roomId }: Props) {
   if (!snapshot) return null;
 
   const isHost = snapshot.selfParticipantId === snapshot.hostParticipantId;
-  const voiceLabel = voice.micPublished
-    ? voice.muted
-      ? "You are muted."
-      : "You are live."
-    : voice.micDenied
-      ? "You are listening."
+  const voiceLabel = voice.micDenied
+    ? ""
+    : voice.micPublished
+      ? voice.muted
+        ? "You are muted."
+        : "You are live."
       : "Joining the call.";
 
   const leave = async () => {
@@ -49,18 +50,20 @@ export default function RoomView({ roomId }: Props) {
   return (
     <main className="room-page" data-expanded={expanded ? "true" : "false"}>
       <header className="room-topbar">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            S
-          </span>
-          <span>streamlocal</span>
+        <div className="room-identity">
+          <div className="brand">
+            <span className="brand-mark" aria-hidden="true">
+              S
+            </span>
+            <span>streamlocal</span>
+          </div>
+          <p className="room-summary">
+            {isHost
+              ? "You are the host. Friends can join the voice call without your video file."
+              : "You’re in the voice call."}{" "}
+            <span>Deleted {new Date(snapshot.expiresAt).toLocaleString()}</span>
+          </p>
         </div>
-        <p className="room-summary">
-          {isHost
-            ? "You are the host. Friends can join the voice call without your video file."
-            : "You’re in the voice call."}{" "}
-          <span>Deleted {new Date(snapshot.expiresAt).toLocaleString()}</span>
-        </p>
         <div className="room-actions">
           <span className="connection">
             <i className={connection === "connected" ? "online" : ""} />
@@ -140,8 +143,9 @@ export default function RoomView({ roomId }: Props) {
           >
             {expanded ? <CollapseIcon /> : <ExpandIcon />}
           </button>
-          <div className="stage-surface">
-            <p className="stage-state">{voiceLabel}</p>
+          <div className="stage-surface video-stage-surface">
+            <VideoStage roomId={roomId} />
+            {voiceLabel && <p className="stage-state">{voiceLabel}</p>}
           </div>
         </section>
         <ChatPanel roomId={roomId} />
