@@ -94,7 +94,6 @@ export default function useRoomVideo(roomId: string) {
   const fileRef = useRef<File | null>(null);
   const segmentedRef = useRef<SegmentedMedia | null>(null);
   const resumeVideoIdRef = useRef<string | null>(null);
-  const bufferingRef = useRef(false);
   const suppressHostEventsUntilRef = useRef(0);
   const appliedPlaybackRef = useRef<string | null>(null);
 
@@ -176,10 +175,6 @@ export default function useRoomVideo(roomId: string) {
     const timer = window.setInterval(() => setNowTick(Date.now()), 1_000);
     return () => window.clearInterval(timer);
   }, [video?.hostDisconnectedDeadline]);
-
-  useEffect(() => {
-    if (!isHost && !video) bufferingRef.current = false;
-  }, [isHost, video]);
 
   async function selectFile(file: File): Promise<void> {
     if (!config) {
@@ -432,20 +427,6 @@ export default function useRoomVideo(roomId: string) {
     setUpload(EMPTY_UPLOAD);
   }
 
-  function handleWaiting(): void {
-    if (!isHost && !bufferingRef.current) {
-      bufferingRef.current = true;
-      socket.reportBuffering(true);
-    }
-  }
-
-  function handlePlaying(): void {
-    if (!isHost && bufferingRef.current) {
-      bufferingRef.current = false;
-      socket.reportBuffering(false);
-    }
-  }
-
   /** Playback controls are host commands; viewers follow websocket updates. */
   function handlePlay(): void {
     if (!isHost) {
@@ -468,10 +449,6 @@ export default function useRoomVideo(roomId: string) {
 
   function handlePause(): void {
     if (!isHost) {
-      if (bufferingRef.current) {
-        bufferingRef.current = false;
-        socket.reportBuffering(false);
-      }
       return;
     }
     if (Date.now() < suppressHostEventsUntilRef.current) return;
@@ -513,15 +490,6 @@ export default function useRoomVideo(roomId: string) {
   const hostDisconnectedSeconds = video?.hostDisconnectedDeadline
     ? Math.max(0, Math.ceil((video.hostDisconnectedDeadline - nowTick) / 1_000))
     : null;
-  const bufferingNames =
-    video?.bufferingParticipantIds
-      .map(
-        (id) =>
-          snapshot?.participants.find((participant) => participant.id === id)
-            ?.displayName,
-      )
-      .filter((name): name is string => Boolean(name)) ?? [];
-
   return {
     isHost,
     video,
@@ -539,13 +507,10 @@ export default function useRoomVideo(roomId: string) {
     subtitleVisible,
     toggleSubtitles,
     captionsSrc,
-    handleWaiting,
-    handlePlaying,
     handlePlay,
     handlePause,
     handleSeeked,
     uploadSlow,
     hostDisconnectedSeconds,
-    bufferingNames,
   };
 }

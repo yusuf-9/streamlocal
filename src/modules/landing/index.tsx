@@ -25,7 +25,9 @@ export default function Landing() {
 
       <section className="hero">
         <p className="eyebrow">A little closer, wherever you are</p>
-        <h1>Watch together.</h1>
+        <h1>
+          Watch <span>together.</span>
+        </h1>
         <p className="intro">
           Start a watch party from a video on your computer. There is a voice
           call in the room, and friends do not need the file.

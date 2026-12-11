@@ -68,13 +68,6 @@ export const clientToServerMessageSchemas = {
       positionSeconds: z.number().nonnegative(),
     })
     .strict(),
-  PLAYBACK_BUFFERING: z
-    .object({
-      version: z.literal(PROTOCOL_VERSION),
-      type: z.literal(EVENTS.PLAYBACK_BUFFERING),
-      buffering: z.boolean(),
-    })
-    .strict(),
 } as const;
 
 export const serverToClientMessageSchemas = {
@@ -179,7 +172,6 @@ export const clientToServerMessageSchema = z.discriminatedUnion("type", [
   clientToServerMessageSchemas.PLAYBACK_PLAY,
   clientToServerMessageSchemas.PLAYBACK_PAUSE,
   clientToServerMessageSchemas.PLAYBACK_SEEK,
-  clientToServerMessageSchemas.PLAYBACK_BUFFERING,
 ]);
 
 export const serverToClientMessageSchema = z.discriminatedUnion("type", [

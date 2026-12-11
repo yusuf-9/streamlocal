@@ -59,7 +59,6 @@ const storedVideoSchema = z.object({
   ),
   playback: roomPlaybackSchema,
   playbackStarted: z.boolean(),
-  bufferingParticipantIds: z.array(z.string().uuid()),
   hostDisconnectedDeadline: z.number().nullable(),
 });
 
@@ -94,7 +93,6 @@ export default class RoomVideo {
         ? stableMediaPath(roomId, video.id, "captions.vtt")
         : null,
       playback: video.playback,
-      bufferingParticipantIds: video.bufferingParticipantIds,
       hostDisconnectedDeadline: video.hostDisconnectedDeadline,
     };
   }
@@ -207,7 +205,6 @@ export default class RoomVideo {
       })),
       playback: idlePlayback(now),
       playbackStarted: false,
-      bufferingParticipantIds: [],
       hostDisconnectedDeadline: null,
     };
     this.write(video);
@@ -401,20 +398,6 @@ export default class RoomVideo {
     this.write(video);
     this.broadcastPlayback(video, EVENTS.PLAYBACK_CHANGED);
     await this.directory.scheduleAlarm();
-  }
-
-  public async buffering(
-    participant: RoomParticipant,
-    buffering: boolean,
-  ): Promise<void> {
-    const video = this.read();
-    if (!video) return;
-    const ids = new Set(video.bufferingParticipantIds);
-    if (buffering) ids.add(participant.id);
-    else ids.delete(participant.id);
-    video.bufferingParticipantIds = [...ids];
-    this.write(video);
-    this.directory.broadcastSnapshots();
   }
 
   private hostVideo(participant: RoomParticipant): StoredVideo {

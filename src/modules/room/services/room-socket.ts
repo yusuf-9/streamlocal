@@ -138,16 +138,6 @@ export default class RoomSocketService {
     );
   }
 
-  public reportBuffering(buffering: boolean): void {
-    this.send(
-      clientToServerMessageSchemas.PLAYBACK_BUFFERING.parse({
-        version: PROTOCOL_VERSION,
-        type: EVENTS.PLAYBACK_BUFFERING,
-        buffering,
-      }),
-    );
-  }
-
   private send(message: unknown): boolean {
     const socket = this.socket;
     if (!socket || socket.readyState !== WebSocket.OPEN) return false;

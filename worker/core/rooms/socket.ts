@@ -139,11 +139,6 @@ export default class RoomSocket {
           ),
         );
         return;
-      case EVENTS.PLAYBACK_BUFFERING:
-        await this.playback(socket, (participant) =>
-          this.video.buffering(participant, message.buffering),
-        );
-        return;
       default: {
         const unreachable: never = message;
         return unreachable;

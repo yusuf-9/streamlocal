@@ -14,7 +14,6 @@ export const EVENTS = {
   PLAYBACK_PLAY: "playback:play",
   PLAYBACK_PAUSE: "playback:pause",
   PLAYBACK_SEEK: "playback:seek",
-  PLAYBACK_BUFFERING: "playback:buffering",
 
   // server -> client
   ROOM_SNAPSHOT: "room:snapshot",

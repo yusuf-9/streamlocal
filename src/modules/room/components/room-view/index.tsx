@@ -7,10 +7,8 @@ import useRoomSocket from "../../hooks/use-room-socket";
 import useAudioConference from "../../hooks/use-audio-conference";
 import useInviteLink from "../../hooks/use-invite-link";
 import { roomConnectionLabel } from "../../messages";
-import { personStatusLabel } from "../../person-status";
 import ChatPanel from "../chat-panel";
 import VideoStage from "../video-stage";
-import VoiceControls from "../voice-controls";
 
 type Props = {
   roomId: string;
@@ -25,21 +23,11 @@ export default function RoomView({ roomId }: Props) {
   const invite = useInviteLink(snapshot?.roomId ?? roomId);
   const leaveDialog = useRef<HTMLDialogElement>(null);
   const [expanded, setExpanded] = useState(false);
-  const [volumeFor, setVolumeFor] = useState<string | null>(null);
 
   useRoomSocket();
   const voice = useAudioConference();
 
   if (!snapshot) return null;
-
-  const isHost = snapshot.selfParticipantId === snapshot.hostParticipantId;
-  const voiceLabel = voice.micDenied
-    ? ""
-    : voice.micPublished
-      ? voice.muted
-        ? "You are muted."
-        : "You are live."
-      : "Joining the call.";
 
   const leave = async () => {
     await api.leaveRoom(roomId).catch(() => undefined);
@@ -50,83 +38,29 @@ export default function RoomView({ roomId }: Props) {
   return (
     <main className="room-page" data-expanded={expanded ? "true" : "false"}>
       <header className="room-topbar">
-        <div className="room-identity">
-          <div className="brand">
-            <span className="brand-mark" aria-hidden="true">
-              S
-            </span>
-            <span>streamlocal</span>
-          </div>
-          <p className="room-summary">
-            {isHost
-              ? "You are the host. Friends can join the voice call without your video file."
-              : "You’re in the voice call."}{" "}
-            <span>Deleted {new Date(snapshot.expiresAt).toLocaleString()}</span>
-          </p>
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            S
+          </span>
+          <span>streamlocal</span>
         </div>
         <div className="room-actions">
           <span className="connection">
             <i className={connection === "connected" ? "online" : ""} />
             {roomConnectionLabel[connection]}
           </span>
-          <div className="avatar-stack">
-            {snapshot.participants.map((participant) => {
-              const label = `${participant.displayName}${
-                participant.id === snapshot.selfParticipantId ? " (you)" : ""
-              }. ${personStatusLabel(participant)}`;
-              const remote =
-                participant.id !== snapshot.selfParticipantId &&
-                Boolean(participant.audioSessionId);
-              return (
-                <div className="stack-avatar-wrap" key={participant.id}>
-                  <button
-                    type="button"
-                    className={
-                      participant.isSpeaking
-                        ? "stack-avatar is-speaking"
-                        : "stack-avatar"
-                    }
-                    data-tooltip={label}
-                    aria-label={label}
-                    aria-expanded={volumeFor === participant.id}
-                    onClick={() =>
-                      setVolumeFor((current) =>
-                        remote && current !== participant.id
-                          ? participant.id
-                          : null,
-                      )
-                    }
-                  >
-                    {participant.displayName.slice(0, 1).toUpperCase()}
-                  </button>
-                  {volumeFor === participant.id && remote && (
-                    <label className="avatar-volume">
-                      Voice
-                      <input
-                        aria-label={`Voice volume for ${participant.displayName}`}
-                        type="range"
-                        min="0"
-                        max="1"
-                        step="0.05"
-                        value={voice.volumes[participant.id] ?? 1}
-                        onChange={(event) =>
-                          voice.setVolume(
-                            participant.id,
-                            Number(event.target.value),
-                          )
-                        }
-                      />
-                    </label>
-                  )}
-                </div>
-              );
-            })}
-          </div>
           <button
             className="secondary-button copy-button"
             onClick={() => void invite.copy()}
           >
             {invite.copied ? "Link copied" : "Copy invite link"}
+          </button>
+          <button
+            type="button"
+            className="leave-room-button"
+            onClick={() => leaveDialog.current?.showModal()}
+          >
+            Leave room
           </button>
         </div>
       </header>
@@ -145,25 +79,10 @@ export default function RoomView({ roomId }: Props) {
           </button>
           <div className="stage-surface video-stage-surface">
             <VideoStage roomId={roomId} />
-            {voiceLabel && <p className="stage-state">{voiceLabel}</p>}
           </div>
         </section>
-        <ChatPanel roomId={roomId} />
+        <ChatPanel roomId={roomId} snapshot={snapshot} voice={voice} />
       </div>
-
-      <footer className="room-dock">
-        <VoiceControls voice={voice}>
-          <button
-            type="button"
-            className="icon-button"
-            data-tooltip="Leave room"
-            aria-label="Leave room"
-            onClick={() => leaveDialog.current?.showModal()}
-          >
-            <LeaveIcon />
-          </button>
-        </VoiceControls>
-      </footer>
 
       <dialog
         ref={leaveDialog}
@@ -209,21 +128,6 @@ function CollapseIcon() {
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path
         d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function LeaveIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        d="M10 7V5H5v14h5v-2M10 12h9M16 9l4 3-4 3"
         fill="none"
         stroke="currentColor"
         strokeWidth="1.8"

@@ -117,6 +117,13 @@ describe("room video upload", () => {
     const { room, bucket, sockets } = createRoom(() => now);
     const host = await room.createRoom(roomId, "Host", now);
     const created = await room.createVideo(host.token, request(), now);
+    const uploadJoiner = await room.join("Upload joiner", now + 1);
+    expect(uploadJoiner.snapshot.video).toMatchObject({
+      id: created.videoId,
+      status: "uploading",
+      uploadedThroughSeconds: 0,
+      playback: { status: "idle", version: 0 },
+    });
 
     expect(created.files.map((file) => file.name)).toEqual([
       "init.mp4",
@@ -185,7 +192,16 @@ describe("room video upload", () => {
         participantId: host.snapshot.selfParticipantId,
       }),
     };
+    const viewer = await room.join("Viewer", now + 2);
+    const viewerSocket = {
+      send: vi.fn(),
+      close: vi.fn(),
+      deserializeAttachment: () => ({
+        participantId: viewer.snapshot.selfParticipantId,
+      }),
+    };
     sockets.push(hostSocket);
+    sockets.push(viewerSocket);
     await room.videoProgress(
       host.token,
       created.videoId,
@@ -198,6 +214,17 @@ describe("room video upload", () => {
     expect(JSON.stringify(hostSocket.send.mock.calls)).toContain(
       "playback:changed",
     );
+    expect(JSON.stringify(viewerSocket.send.mock.calls)).toContain(
+      "playback:changed",
+    );
+
+    const playbackJoiner = await room.join("Playback joiner", now + 3);
+    expect(playbackJoiner.snapshot.video).toMatchObject({
+      id: created.videoId,
+      status: "uploading",
+      uploadedThroughSeconds: 120,
+      playback: { status: "playing", positionSeconds: 0, version: 1 },
+    });
 
     await room.webSocketMessage(
       hostSocket as unknown as WebSocket,

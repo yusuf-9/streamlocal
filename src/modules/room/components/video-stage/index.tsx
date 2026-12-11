@@ -31,9 +31,6 @@ export default function VideoStage({ roomId }: Props) {
               controls={video.isHost}
               playsInline
               preload="auto"
-              onWaiting={video.handleWaiting}
-              onStalled={video.handleWaiting}
-              onPlaying={video.handlePlaying}
               onPlay={video.handlePlay}
               onPause={video.handlePause}
               onSeeked={video.handleSeeked}
@@ -305,12 +302,6 @@ function PlayerNotices({ video }: { video: ReturnType<typeof useRoomVideo> }) {
       {video.video?.playback.status === "waiting-for-upload" && (
         <p className="video-warning">
           Waiting for more of the video to upload.
-        </p>
-      )}
-      {video.isHost && video.bufferingNames.length > 0 && (
-        <p className="video-muted">
-          Buffering for {video.bufferingNames.join(", ")}. The room keeps
-          playing.
         </p>
       )}
     </>

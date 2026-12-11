@@ -13,6 +13,7 @@ export default function RoomToaster() {
     <Toaster
       theme="dark"
       richColors
+      closeButton
       position="top-right"
       duration={5000}
       offset={16}

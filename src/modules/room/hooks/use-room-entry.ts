@@ -17,7 +17,7 @@ import { useRoomStore } from "../contexts/store.context";
 
 /** Coordinates invite status and joining a room. */
 export default function useRoomEntry(roomId: string) {
-  const { api, microphone } = useRoomDependencies();
+  const { api } = useRoomDependencies();
   const config = usePublicConfig();
   const challengeContainer = useRef<HTMLDivElement>(null);
   const turnstile = useMemo(() => new TurnstileService(), []);
@@ -26,8 +26,6 @@ export default function useRoomEntry(roomId: string) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [previewStream, setPreviewStream] = useState<MediaStream | null>(null);
-  const [listenerHelp, setListenerHelp] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -50,11 +48,7 @@ export default function useRoomEntry(roomId: string) {
     setBusy(true);
     setNotice(null);
 
-    const capture = microphone.captureAvailable();
     try {
-      const microphoneAvailable = await capture;
-      setPreviewStream(microphone.currentStream());
-      setListenerHelp(!microphoneAvailable);
       if (!config?.turnstileSiteKey) {
         throw new Error(
           "The security check is not configured yet. Please try again later.",
@@ -74,7 +68,7 @@ export default function useRoomEntry(roomId: string) {
       const joined = await api.joinRoom(
         roomId,
         name,
-        microphoneAvailable,
+        false,
         token,
       );
       setSnapshot(joined.snapshot);
@@ -111,7 +105,5 @@ export default function useRoomEntry(roomId: string) {
     join,
     refresh,
     challengeContainer,
-    previewStream,
-    listenerHelp,
   };
 }

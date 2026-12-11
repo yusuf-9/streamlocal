@@ -20,7 +20,6 @@ export const roomVideoSchema = z.object({
   livePlaylistUrl: z.string().min(1),
   captionsUrl: z.string().min(1).nullable(),
   playback: roomPlaybackSchema,
-  bufferingParticipantIds: z.array(z.string().uuid()),
   hostDisconnectedDeadline: z.number().int().nullable(),
 });
 

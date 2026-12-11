@@ -5,7 +5,6 @@ import StateCard from "@/common/components/state-card";
 import { formatDuration } from "@/common/utils";
 import useRoomEntry from "../../hooks/use-room-entry";
 import { useErrorToast } from "../../hooks/use-error-toast";
-import MicLevel from "../mic-level";
 
 type Props = {
   roomId: string;
@@ -22,8 +21,6 @@ export default function RoomEntry({ roomId }: Props) {
     setName,
     join,
     challengeContainer,
-    previewStream,
-    listenerHelp,
   } = useRoomEntry(roomId);
   const goHome = () => navigate(routes.home);
   useErrorToast(
@@ -150,17 +147,7 @@ export default function RoomEntry({ roomId }: Props) {
             className="challenge-widget challenge-hidden"
             aria-live="polite"
           />
-          <MicLevel stream={previewStream} />
           <p className="helper">Headphones are recommended to prevent echo.</p>
-          {listenerHelp && (
-            <p className="listener-warning" role="status">
-              <strong>You will join as a listener.</strong>
-              <span>
-                Allow the microphone in your browser’s site settings, then join
-                again if you want to talk. You can still listen without it.
-              </span>
-            </p>
-          )}
           <button className="primary-button" type="submit" disabled={busy}>
             {busy ? "Joining room…" : "Join room"}
           </button>
