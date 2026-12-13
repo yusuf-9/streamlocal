@@ -1,0 +1,85 @@
+# Communication contracts
+
+Status: confirmed decisions 96–107; voice contracts provisional.
+
+## HTTP (96–97, superseded in part by 141 and the combined admission amendment)
+Same-origin, unversioned API. JSON except upgrades and redirects.
+
+| Method | Route | Contract |
+|---|---|---|
+| POST | /api/rooms/create-and-join | `{displayName, turnstileToken}` returns 201 with the admission response |
+| POST | /api/rooms/:roomId/join | `{displayName, turnstileToken}` returns 201 with the admission response |
+| GET | /api/rooms/:roomId/ws | Authenticated WebSocket upgrade |
+| GET | /api/rooms/:roomId/videos/:videoId/media/:filename | Authorized 307 redirect to short-lived signed R2 GET URL |
+
+Both admission endpoints limit the JSON body to 16,384 bytes, including whitespace and escapes. A streamed body exceeding the limit is cancelled and rejected with HTTP 413 and INVALID_INPUT before verification. Malformed UTF-8, JSON and invalid fields return HTTP 400 and INVALID_INPUT.
+
+Both operations verify Turnstile once and return `{roomId, createdAt, expiresAt, participantId, token, isHost}` with `Cache-Control: no-store`. The creator becomes the initial host in the transaction that writes the room, initial playback and disconnected participant. Room lifetime begins at creation. A later admission to a vacant room gets the host role only on connection. No standalone creation route exists. Admission validates 1–30 trimmed Unicode code points and reserves names through disconnect grace.
+
+The browser offers `room-v1` and the JWT as separate WebSocket subprotocols. Only `room-v1` is negotiated. The Worker verifies the origin and room-bound HS256 JWT. The room verifies membership and deadlines. The first frame is a snapshot. Identity and credentials remain in memory.
+
+## Envelope and errors (98–99)
+Requests: `{type, requestId, payload}`. Acknowledgements use the same requestId. Unsolicited events and fire-and-forget updates omit requestId. JSON, domain.action naming, dedicated payload schemas. Acknowledge sender only and broadcast resulting changes to others where applicable. Commit before acknowledgement/broadcast.
+
+HTTP errors: `{code, message}` with appropriate HTTP status. WS errors: `{type: "error", requestId?, payload: {code, message}}`. Stable UPPER_SNAKE_CASE codes, shared TypeScript definition, safe display messages; no internal details. Feature-specific codes defined with feature contracts.
+
+## Snapshot (100)
+First application message on each connection is `room.snapshot` with payload `{room: Room, selfParticipantId: string, participants: Participant[], messages: ChatMessage[], video: Video|null, upload: Upload|null, playback: RoomPlayback, participantPlaybacks: ParticipantPlayback[], voiceSessions: VoiceSession[]}`. Exclude permanently departed participants but retain their chat attribution. Replace server-derived client state on reconnect; preserve local unsent input and mic preferences. Incremental events follow without gaps; no polling or periodic snapshots.
+
+## Room lifecycle (101)
+| Request | Ack |
+|---|---|
+| room.leave | room.left |
+| room.terminate | room.terminated |
+
+Events: `participant.joined` (Participant, on HTTP admission); `participant.connected` (participantId, on WS connection/reconnection); `participant.disconnected` (participantId, disconnectedAt); `participant.left` (participantId, explicit leave or grace expiry); `host.changed` (new host participant ID or null); `room.closed` (reason EXPIRED or TERMINATED). Server detects disconnection. Explicit leave is acknowledged before closing the sender socket with code 1000 and reason `Left`. A matching room.left still confirms departure after a request timeout. If the acknowledgement is lost, only that specific close with an outstanding leave on the current socket confirms departure. Other disconnects retain normal recovery behavior. Host-only termination acknowledged before room.closed broadcast and socket closure.
+
+## Chat (102)
+`chat.send` payload `{clientMessageId, body}`; `chat.sent` acknowledgement and `chat.message` broadcast payload `{id, clientMessageId, participantId, displayName, body, createdAt}`. Server assigns ID and timestamp, derives identity from connection, validates and persists before sending. Duplicate participant/clientMessageId returns existing message without rebroadcast. requestId correlates requests; clientMessageId provides idempotency. History only in snapshot. No read/delivery receipts or typing indicators.
+
+## Playback (103)
+Host requests `playback.play`, `playback.pause`, `playback.seek`, `playback.end` carry current, target or final position as appropriate; acknowledgement `playback.updated` carries authoritative state. Server validates seek within available duration and persists host commands before acknowledgement/broadcast.
+
+All participants send `playback.position` (position, status) every five seconds and immediately on local play/pause/seek/buffering/recovery/completion; no ack. Server broadcasts `participant.playback.updated` (participantId, position, status, timestamp) to others. Viewer controls local only. Sync with host uses latest authoritative state locally; no automatic corrective seeking.
+
+Server events:
+- `playback.started`: authoritative state, all participants including host.
+- `playback.changed`: authoritative state, others for host requests; everyone for server changes.
+- `playback.reset`: reset state, everyone on discard.
+
+Server initiates first playback when reported upload progress meets playable threshold (or full availability per domain rules), atomically transitioning IDLE to PLAYING. Host handles playback.started identically to viewers; autoplay restrictions may require local interaction. Host controls subsequent authoritative playback.
+
+## Video upload (104)
+| Host request | Ack | Payload purpose |
+|---|---|---|
+| upload.start | upload.started | Video metadata, selected tracks |
+| upload.authorize | upload.authorized | Object manifest |
+| upload.progress | upload.progress.accepted | Uploaded segment count, available duration |
+| upload.complete | upload.completed | Video ID |
+| upload.discard | upload.discard.accepted | Video ID |
+
+Events: `video.created` (video metadata and upload state), `upload.updated` (state and progress), `upload.interrupted` (upload state), `upload.finished` (final upload and video state), `video.discarded` (video ID after cleanup succeeds). Start creates records; authorize returns renewable signed PUT and stable retrieval URLs. Progress triggers threshold evaluation; completion independently verified against R2. Discard acknowledgement indicates cleanup initiation, not completion. No media bytes over WS. Manifest and verification details deferred to video feature spec.
+
+## Voice (105, provisional)
+| Request | Ack | Purpose |
+|---|---|---|
+| voice.connect | voice.connected | Initialize SFU session |
+| voice.publish | voice.published | Publish audio |
+| voice.subscribe | voice.subscribed | Subscribe to audio |
+| voice.renegotiate | voice.renegotiated | SDP renegotiation |
+| voice.turn.credentials | voice.turn.credentials.issued | Temporary TURN credentials |
+| voice.mute | voice.mute.updated | Mic state |
+| voice.status | voice.status.updated | Voice connection state |
+
+Events: `voice.track.published`, `voice.track.removed`, `voice.participant.updated` (mic and connection status). Auto initialize on room entry; receive without publishing; signaling via Room DO WS; media directly to Cloudflare infrastructure. Speaking detection client-only. Recover without rejoining. Exact operations and payloads subject to provider API review.
+
+## Connection lifecycle (106)
+One WS per application instance per room. Reconnect once per second within the configured grace period with the existing JWT. A stalled handshake or missing first snapshot exhausts the one-second attempt budget. Close and detach that attempt before starting another. Application command timeouts are independent. Wait for snapshot before sending room requests. Configurable request timeout; reject pending requests on disconnect; no automatic replay, feature-specific recovery. Chat retry retains clientMessageId. Process messages in arrival order per connection. Malformed messages receive structured errors without closing. No application heartbeat in v1; silent failures may delay detection and grace period start.
+
+## Shared definitions (107)
+Zod schemas in `src/shared/contracts/` for HTTP, WS and shared domain types; infer TypeScript types. Validate incoming requests/messages server-side and incoming responses/events client-side. Reject unknown types. Database models separate; explicitly map public fields. No OpenAPI, AsyncAPI or generated clients in v1.
+
+## Deferred details
+Upload manifest, provider-specific voice contracts and future feature limits remain open. See [OPEN_QUESTIONS.md](../planning/OPEN_QUESTIONS.md). M1 uses strict schemas in `src/shared/contracts`. Leave and terminate requests and acknowledgements carry empty payload objects. Request IDs have 1–128 characters. M1 lifecycle requests are limited to 4096 UTF-8 bytes. The client uses the configured request timeout and rejects pending requests on disconnection.
+
+HTTP errors use INVALID_INPUT (400), UNAUTHORIZED (401), CHALLENGE_FAILED or FORBIDDEN (403), NOT_FOUND or ROOM_UNAVAILABLE (404), ROOM_FULL or NAME_TAKEN (409), and UNAVAILABLE (503). Malformed socket requests receive INVALID_INPUT with a valid request ID when available. Unauthorized termination receives FORBIDDEN.

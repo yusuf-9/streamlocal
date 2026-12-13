@@ -1,0 +1,73 @@
+# Watch Party — UX and Interface Design
+
+Status: Approved requirements (decisions 70–76). This specification defines interaction and layout, not final visual styling.
+
+## 1. Routes and navigation
+
+| Route | Purpose |
+|---|---|
+| `/` | Landing page and embedded room creation form |
+| `/about` | Product information, limitations and open-source information |
+| `/privacy` | Privacy policy |
+| `/terms` | Terms of use |
+| `/room/:roomId` | Admission and watch party interface |
+
+Public pages are statically generated and share a header and footer. The room route is client-side rendered and uses a dedicated layout without the public header or footer. Creation and admission require a display name and Turnstile. Successful admission replaces the join form without changing the room URL. Explicit leave redirects to the landing page. Nonexistent, expired or terminated rooms show an unavailable state with a link home. No dashboard, settings page or dedicated creation page.
+
+## 2. Room layout
+
+Desktop: top bar across the room; main video area on the left; participant list above chat in the right sidebar. Chat and participant panels scroll independently. Video is the primary visual element.
+
+- Top bar: copy invitation, microphone toggle, leave, host-only termination control.
+- Main area: player, host upload interface, upload progress and expandable technical metadata.
+- Room information popover: creation and expiration timestamps.
+- Mobile: player above tabs for chat and participants; support portrait and landscape. Chat tab shows unread count while inactive.
+
+## 3. Video selection and upload
+
+1. Empty player offers drag-and-drop and file picker to the host.
+2. Inspect and validate file before upload; show specific compatibility errors.
+3. Display file metadata and track selection controls even when only one track exists. Select one video, one audio if present (cannot intentionally omit audio), and optionally one embedded subtitle. Files without audio are accepted; files without video are rejected.
+4. Host explicitly confirms with Start upload.
+5. Processing and uploading begin; progress and available duration are visible to everyone.
+6. Playback starts automatically when sufficient media is available, subject to browser autoplay restrictions.
+
+Viewers see a waiting state until playback is available. Progress remains visible below the player during playback. Only the host sees upload, retry and discard controls when applicable. Discard requires confirmation. Chat and voice remain usable throughout processing and upload. Warn host that closing, refreshing or backgrounding the page may interrupt upload.
+
+Player controls: play/pause, seek, current position and available duration, volume/mute, fullscreen, subtitle toggle where available. Viewer-only Sync with host control belongs in the player. Host playback commands propagate globally; viewer commands are local. Keyboard shortcuts for playback, seek, volume, mute and fullscreen must not interfere with chat typing. No speed, quality, picture-in-picture or download controls. Show filename, duration, resolution, video/audio codecs, original size, upload status/progress and available duration; technical details may be expanded.
+
+## 4. Participant list
+
+Each entry shows display name, host/self labels where applicable, connection status, microphone status, speaking indicator, playback timestamp and playback status (playing, paused, buffering or ended when applicable). Host first, others in admission order. Disconnected participants remain visible with reduced opacity and a reconnecting label. Count includes disconnected participants within grace. Extrapolate timestamps locally between server updates while appropriate; disconnected participants retain last known position. No context menus or moderation controls.
+
+## 5. Chat
+
+Chronological messages, newest at bottom, with sender name, timestamp and body. Enter sends; Shift+Enter inserts newline. Input expands to a fixed maximum height. Auto-scroll unless user has scrolled up; then show a new-message indicator that jumps to latest. Pending messages have reduced opacity; failed messages have retry controls. URLs open in a new tab. During disconnection, preserve visible history and unsent text in memory and disable input. System alerts are transient toasts outside chat, not persisted messages. Inactive mobile chat tab shows unread count.
+
+## 6. Feedback and confirmations
+
+| Situation | Treatment |
+|---|---|
+| Invite copied | Temporary toast |
+| Participant joins/leaves or host changes | Temporary toast |
+| Room connection lost | Persistent non-blocking banner |
+| Voice connection fails | Inline error and retry |
+| Playback fails | Player error overlay |
+| File validation fails | Inline upload error |
+| Upload interrupted | Persistent status and applicable recovery controls |
+| Admission fails | Inline join form error |
+| Room terminated/expired | Full-page unavailable state |
+
+Require confirmation before host leaves, host terminates room, or host discards incomplete upload (including cancellation). Viewers leave without confirmation. Errors are specific, actionable, subsystem-local where possible, and do not expose technical internals.
+
+## 7. Accessibility and preferences
+
+- Light and dark themes, defaulting to system preference, with manual switching.
+- Theme preference may persist in localStorage; this is an explicit exception to the client storage restriction. Authentication tokens, participant identity and room state remain in memory only.
+- Keyboard accessibility required for forms and video playback controls. Full WCAG 2.2 AA compliance is not a v1 requirement.
+- Visible focus indicators, accessible labels, status cues beyond colour, tooltips for ambiguous icon-only controls, and respect for reduced-motion preference.
+- English only; no internationalisation infrastructure in v1.
+
+## 8. Deferred details
+
+Final visual styling, exact responsive breakpoints, dimensions, typography, component implementation, shortcut key mappings, toast durations, input maximum height and exact error copy remain unspecified. Browser autoplay handling and media compatibility mechanisms require technical design. No additional product decisions are implied by this document.

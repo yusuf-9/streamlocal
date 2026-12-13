@@ -1,0 +1,51 @@
+# Infrastructure and deployment — V1
+
+Decisions 149–153. This specification supersedes earlier CI/CD requirements.
+
+## Provisioning and environments
+
+Maintain local development and production only. Manually provision Cloudflare Realtime SFU application, TURN service, private R2 bucket and Turnstile widget. Manually configure R2 CORS to allow the intended application origins and required methods and headers. Configure Worker bindings, SQLite Durable Object migrations, static assets and non-sensitive variables in `wrangler.jsonc`. No Terraform, Pulumi, automated provisioning or setup wizard.
+
+Use separate local and production credentials. Store local secrets in gitignored `.dev.vars`; provide `.dev.vars.example` with placeholders. Configure production secrets with `wrangler secret put`. Never expose infrastructure credentials in client configuration. Deploy manually with `wrangler deploy` (or the npm deploy script). No GitHub Actions or CI/CD pipeline in V1.
+
+## Local quality gates
+
+Use Husky pre-commit hooks. Run Prettier formatting on every branch. On `main`, additionally run ESLint, TypeScript checking and all automated tests. Failed checks block commits. Run production builds and milestone acceptance tests locally before release. Automated testing scope remains as defined in [TESTING.md](TESTING.md); its CI requirements are superseded by this document.
+
+## npm scripts
+
+| Script | Purpose |
+|---|---|
+| dev | Start local development |
+| build | Generate production build |
+| deploy | Build and deploy to Cloudflare |
+| typecheck | TypeScript validation |
+| lint | ESLint validation |
+| format | Apply Prettier formatting |
+| format:check | Validate formatting |
+| test | Run all automated tests |
+| test:unit | Run unit tests |
+| test:integration | Run integration tests |
+| test:e2e | Run Playwright tests |
+
+Hooks invoke the scripts instead of duplicating commands.
+
+## Deployment configuration
+
+| Variable | Default |
+|---|---:|
+| ROOM_MAX_PARTICIPANTS | 20 |
+| ROOM_TTL_SECONDS | 86400 |
+| PARTICIPANT_RECONNECT_GRACE_SECONDS | 120 |
+| CHAT_MAX_MESSAGE_LENGTH | 2000 |
+| WS_REQUEST_TIMEOUT_MS | 15000 |
+
+All values are deployment-configurable; validate at initialization. Participant capacity includes disconnected participants within their grace period. No global room limit or application-level rate limiting. Other video, voice and security configuration remains governed by the corresponding specifications. The default video source limit is 2 GB (2,000,000,000 bytes).
+
+## Self-hosting documentation
+
+[README.md](../../README.md) must document prerequisites, dependencies, manual resource provisioning, R2 CORS, environment variables and defaults, secrets, local development, production deployment, updating deployments, infrastructure usage limits and potential costs. No dedicated documentation website in V1. Exact provider setup commands and current quotas should be verified when implementing the README.
+
+## Superseded decisions
+
+Decision 147's CI workflow, PR checks and automatic production deployment are replaced by local hooks and manual deployment. No change to automated test coverage or milestone acceptance testing.

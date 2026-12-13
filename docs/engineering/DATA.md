@@ -1,0 +1,144 @@
+# Data modelling specification
+
+Decisions 86–95 — Watch Party
+
+## Conventions (86)
+Each room owns an isolated Durable Object SQLite database. Use plural table names (except the confirmed `room_playback` name), snake_case columns, UUID v4 IDs as TEXT, Unix millisecond timestamps as INTEGER, seconds as REAL, booleans as INTEGER (0/1), and TEXT enums with CHECK constraints. Columns are NOT NULL unless explicitly nullable. Use foreign keys and direct SQL through the Durable Object SQLite API, without an ORM or query builder. Version schema migrations and execute them transactionally on initialization when necessary. A lookup without an existing schema is read-only. First creation runs migrations and writes the initial room in one transaction. After all cleanup work succeeds, remove the entire SQLite database and alarm using Durable Object storage.deleteAll().
+
+## Rooms and participants (87)
+
+| rooms column | Type | Constraint |
+|---|---|---|
+| id | TEXT | PK |
+| status | TEXT | ACTIVE, TERMINATING |
+| created_at | INTEGER | |
+| expires_at | INTEGER | |
+| host_participant_id | TEXT | Nullable FK participants.id |
+
+Exactly one room record during its active lifetime.
+
+| participants column | Type | Constraint |
+|---|---|---|
+| id | TEXT | PK |
+| room_id | TEXT | FK rooms.id |
+| display_name | TEXT | |
+| status | TEXT | CONNECTED, DISCONNECTED, LEFT |
+| joined_at | INTEGER | |
+| disconnected_at | INTEGER | Nullable |
+| left_at | INTEGER | Nullable |
+
+Enforce case-insensitive active name uniqueness during atomic admission using Unicode-aware case folding in application code; no normalized-name column. Retain departed participants for chat attribution. Host role is derived from the room host pointer. Derive reconnection deadlines from disconnected_at. Index (status, disconnected_at). Do not store JWTs, IP addresses or fingerprints.
+
+## Chat (88)
+
+| chat_messages column | Type | Constraint |
+|---|---|---|
+| id | TEXT | PK |
+| participant_id | TEXT | FK participants.id |
+| client_message_id | TEXT | |
+| body | TEXT | |
+| created_at | INTEGER | |
+
+Unique (participant_id, client_message_id) for idempotency. Index chronological retrieval by created_at with id as deterministic tie-breaker. Join participant for display name. Messages immutable; delivery status client-only. System notifications not persisted. Delete on termination.
+
+## Videos (89)
+
+| videos column | Type | Constraint |
+|---|---|---|
+| id | TEXT | PK |
+| room_id | TEXT | Unique FK rooms.id |
+| filename | TEXT | |
+| file_size_bytes | INTEGER | |
+| duration_seconds | REAL | |
+| width | INTEGER | |
+| height | INTEGER | |
+| frame_rate | REAL | |
+| video_codec | TEXT | |
+| audio_codec | TEXT | Nullable |
+| has_subtitles | INTEGER | Boolean |
+| availability | TEXT | UNAVAILABLE, PARTIALLY_AVAILABLE, FULLY_AVAILABLE |
+| available_duration_seconds | REAL | Default 0 |
+| created_at | INTEGER | |
+
+At most one video per room. Metadata immutable after upload initiation except availability and available duration. Derive playlist URLs from IDs. Never persist presigned URLs. Upload lifecycle separate. Delete incomplete video record after discard cleanup.
+
+## Uploads (90)
+
+| uploads column | Type | Constraint |
+|---|---|---|
+| id | TEXT | PK |
+| video_id | TEXT | Unique FK videos.id |
+| participant_id | TEXT | FK participants.id |
+| status | TEXT | PROCESSING, UPLOADING, INTERRUPTED, COMPLETED, DISCARDING |
+| total_segments | INTEGER | Nullable until known |
+| uploaded_segments | INTEGER | Default 0 |
+| created_at | INTEGER | |
+| updated_at | INTEGER | |
+| completed_at | INTEGER | Nullable |
+
+Exactly one upload per video. Ownership immutable. Persist aggregate segment counters, not bytes or individual segment statuses. Individual statuses remain in client memory. Progress is uploaded_segments / total_segments × 100, indeterminate until total known. Generate presigned URLs on demand. Verify uploaded objects against R2 before completion. Delete upload and video together after successful discard cleanup.
+
+## Room playback (91)
+
+| room_playback column | Type | Constraint |
+|---|---|---|
+| room_id | TEXT | PK, FK rooms.id |
+| status | TEXT | IDLE, PLAYING, PAUSED, ENDED |
+| position_seconds | REAL | Default 0 |
+| updated_at | INTEGER | |
+
+Initialize one record on room creation. Persist host commands, host reassignment and periodic host position updates. PLAYING position is stored position plus elapsed seconds, capped at available duration. Individual playback positions and buffering states are transient. Discard resets to IDLE and zero. No event history.
+
+## Voice sessions (92 — provisional)
+
+| voice_sessions column | Type | Constraint |
+|---|---|---|
+| participant_id | TEXT | PK, FK participants.id |
+| sfu_session_id | TEXT | Nullable |
+| audio_track_name | TEXT | Nullable |
+| status | TEXT | CONNECTING, CONNECTED, RECONNECTING, FAILED |
+| mic_status | TEXT | UNAVAILABLE, MUTED, UNMUTED |
+| updated_at | INTEGER | |
+
+At most one record per participant. Persist SFU session and track identifiers for recovery and cleanup. Do not persist TURN credentials, SDP or ICE candidates. Speaking detection is entirely client-side via Web Audio API. Delete voice records on permanent departure. No history or recordings. Voice status independent of participant connection status. Revisit SFU-specific fields against Cloudflare's actual API during voice specification.
+
+## R2 object keys (93)
+
+```text
+rooms/{room_id}/videos/{video_id}/init.mp4
+rooms/{room_id}/videos/{video_id}/seg_000.m4s
+rooms/{room_id}/videos/{video_id}/seg_001.m4s
+...
+rooms/{room_id}/videos/{video_id}/captions.vtt
+rooms/{room_id}/videos/{video_id}/playlist.m3u8
+```
+
+One progressively updated playlist finalized on completion. Captions optional. Isolate each video prefix. Never upload original source files. Keys derived from IDs, not filenames. Delete video prefix on discard and room prefix on termination. R2 stores media and playlists only.
+
+## Cleanup tasks (94)
+
+| cleanup_tasks column | Type | Constraint |
+|---|---|---|
+| id | TEXT | PK |
+| resource_type | TEXT | R2_PREFIX, SFU_SESSION |
+| resource_identifier | TEXT | |
+| attempt_count | INTEGER | Default 0 |
+| next_retry_at | INTEGER | |
+| created_at | INTEGER | |
+
+Persist tasks before external deletion. Delete successful tasks immediately; reschedule failures with exponential backoff. Process through Durable Object Alarms. Delete remaining SQLite data only after external cleanup succeeds on termination. No permanent cleanup history. SFU cleanup requirements provisional.
+
+## Consistency and transactions (95)
+
+- Related mutations execute in one SQLite transaction.
+- Admission atomically checks room status, capacity and name uniqueness before insertion.
+- Departure and resulting host reassignment are atomic.
+- Video and upload creation/deletion are atomic.
+- Upload completion and video availability changes are atomic.
+- Acknowledgements and broadcasts follow successful commits.
+- External R2, SFU and TURN calls occur outside transactions.
+- Persist lifecycle states for recovery from partial external failures.
+
+## Deferred details
+
+Exact SQL migration implementation, numerical limits, retry timings, R2 verification protocol and media authorization contracts are not yet specified. Voice resource fields and cleanup must be validated against the provider API. This document records confirmed logical schemas, not executable DDL.

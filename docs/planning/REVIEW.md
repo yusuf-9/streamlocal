@@ -1,0 +1,7 @@
+# Watch Party — Specification review guide
+
+Phases 1–11 were discussed with the owner; Phases 12–13 are proposed here without additional questions. Start with [TASKS.md](TASKS.md) and [AGENTS.md](../../AGENTS.md), then [DECISIONS.md](DECISIONS.md) and [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md). [GLOSSARY.md](GLOSSARY.md) is a convenience reference. All documents are Markdown for repository use.
+
+The original review archive contained the existing 12 specification files (including the two feature specifications) plus the six new planning/reference documents. Earlier source documents are preserved unchanged: [DECISIONS.md](DECISIONS.md) records binding amendments to avoid implementing stale requirements. At the time of that review, no source code, provider integration or acceptance tests had been run. See the [implementation plan](TASKS.md) for current milestone status. The implementation plan is derived from the existing project specifications and discussion; no new infrastructure, scope or deadlines have been approved or imposed.
+
+Review priorities: milestone/task granularity; approval checkpoints and test-first workflow; unresolved browser/provider/security checks; precedence of combined admission, HLS.js-only media, client-trusted completion and local-only quality gates. The task ordering, ID scheme, additional validation checks and agent reporting template are proposed planning choices.
