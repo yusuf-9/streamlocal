@@ -1,15 +1,46 @@
 import { readFileSync } from "node:fs";
+import { unstable_readConfig } from "wrangler";
 import { parseSettings, publicSettings } from "../src/shared/config/settings";
 
+interface ConfigurationSource {
+  /** Reads the Wrangler vars for the selected deployment environment. */
+  readConfig: (options: { config: string; env?: string }) => {
+    vars?: Record<string, unknown>;
+  };
+  /** Reads the local Worker dotenv file used by `wrangler dev`. */
+  readEnvFile: (path: string) => Record<string, string>;
+}
+
+const defaultSource: ConfigurationSource = {
+  readConfig: unstable_readConfig,
+  readEnvFile: readDotEnv,
+};
+
 /**
- * Loads local Worker settings from the same ignored dotenv file Wrangler uses.
- * Only the shared allowlist is compiled into the browser bundle.
+ * Projects the selected deployment's public settings into the browser bundle.
+ *
+ * Local builds compile the values `wrangler dev` gives the Worker: Wrangler
+ * vars plus the ignored `.dev.vars` file. A named deployment
+ * (`CLOUDFLARE_ENV`) compiles only its declared environment vars, because
+ * Wrangler does not upload `.dev.vars`; every deployed public setting must
+ * therefore live in `wrangler.jsonc`. Compiling different values makes the
+ * Worker's `assertSettingsAgreement` reject every request at runtime.
  */
 export function publicDefines(
   environment: NodeJS.ProcessEnv = process.env,
+  source: ConfigurationSource = defaultSource,
 ): Record<string, string> {
-  const localEnvironment = readDotEnv(".dev.vars");
-  const settings = { ...localEnvironment, ...environment };
+  const target = environment.CLOUDFLARE_ENV || undefined;
+  const configuration = source.readConfig({
+    config: "wrangler.jsonc",
+    env: target,
+  });
+  const localEnvironment = target ? {} : source.readEnvFile(".dev.vars");
+  const settings = {
+    ...configuration.vars,
+    ...localEnvironment,
+    ...environment,
+  };
   return {
     __STREAMLOCAL_PUBLIC_CONFIG__: JSON.stringify(
       publicSettings(parseSettings(settings)),

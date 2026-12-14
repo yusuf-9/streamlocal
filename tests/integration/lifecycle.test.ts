@@ -264,6 +264,33 @@ test("a replacement socket fences stale callbacks and viewers cannot terminate",
   }
 });
 
+test("an unrecognised host frame is rejected without terminating the room", async () => {
+  const host = await identity("Host");
+  const connection = await connect(host);
+  try {
+    connection.socket.send(
+      JSON.stringify({
+        type: "playback.pause",
+        requestId: "future-frame",
+        payload: {},
+      }),
+    );
+    await expect
+      .poll(() => connection.frames.at(-1))
+      .toMatchObject({
+        type: "error",
+        requestId: "future-frame",
+        payload: { code: "INVALID_INPUT" },
+      });
+    expect(connection.frames.some(({ type }) => type === "room.closed")).toBe(
+      false,
+    );
+    expect((await admit("Later", host.roomId)).status).toBe(201);
+  } finally {
+    connection.socket.close();
+  }
+});
+
 test("initial reservation expires at the exact grace boundary and leaves vacant ownership", async () => {
   const host = await identity("Host");
   const stub = env.ROOMS.getByName(host.roomId);

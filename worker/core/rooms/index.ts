@@ -24,6 +24,15 @@ import { authorizeRoomMedia, type MediaGrant } from "./media-authorization";
 type AdmissionOutcome = { admission: AdmissionMetadata } | { error: ErrorCode };
 
 /**
+ * Rejects a client command that has no handler. The `never` parameter turns an
+ * unhandled client message into a compile-time error, so an unrecognised host
+ * frame can never fall through to room termination.
+ */
+function unhandledCommand(command: never): never {
+  throw new Error(`Unhandled client command: ${String(command)}`);
+}
+
+/**
  * Composes a room's admission, persistence and hibernating connections.
  *
  * Membership and realtime changes run synchronously through the first
@@ -222,21 +231,33 @@ export class Room extends DurableObject<WorkerBindings> {
     if (!parsed.ok) {
       this.replyError(socket, "INVALID_INPUT", parsed.requestId);
     } else {
-      const { type, requestId } = parsed.message;
-      if (type === "room.leave") {
-        const events = this.membership.leave(room, identity.participantId, now);
-        this.sockets.send(socket, {
-          type: "room.left",
-          requestId,
-          payload: {},
-        });
-        this.sockets.close(socket, 1000, "Left");
-        this.sockets.broadcast(events);
-      } else if (this.authorization.host(identity, view, now)) {
-        await this.lifecycle.terminate(room, now, { socket, requestId });
-        return;
-      } else {
-        this.replyError(socket, "FORBIDDEN", requestId);
+      const { requestId } = parsed.message;
+      switch (parsed.message.type) {
+        case "room.leave": {
+          const events = this.membership.leave(
+            room,
+            identity.participantId,
+            now,
+          );
+          this.sockets.send(socket, {
+            type: "room.left",
+            requestId,
+            payload: {},
+          });
+          this.sockets.close(socket, 1000, "Left");
+          this.sockets.broadcast(events);
+          break;
+        }
+        case "room.terminate": {
+          if (!this.authorization.host(identity, view, now)) {
+            this.replyError(socket, "FORBIDDEN", requestId);
+            break;
+          }
+          await this.lifecycle.terminate(room, now, { socket, requestId });
+          return;
+        }
+        default:
+          unhandledCommand(parsed.message);
       }
     }
     await this.lifecycle.schedule(room);

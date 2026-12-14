@@ -10,6 +10,10 @@ export default defineConfig({
   esbuild: { jsx: "automatic" },
   test: {
     environment: "node",
-    include: ["worker/**/*.test.ts", "src/**/*.test.{ts,tsx}"],
+    include: [
+      "worker/**/*.test.ts",
+      "src/**/*.test.{ts,tsx}",
+      "scripts/**/*.test.ts",
+    ],
   },
 });
