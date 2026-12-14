@@ -1,28 +1,12 @@
-# Environment contract for the Worker (validated in worker/core/config).
-# Copy to .dev.vars locally. Configure the same keys as Worker vars/secrets in Cloudflare.
-APP_ENV=development
-MAX_PARTICIPANTS=12
-MAX_UPLOAD_BYTES=2147483648
-ROOM_TTL_SECONDS=86400
-RECONNECT_GRACE_SECONDS=120
-CHAT_MAX_LENGTH=2000
-CHAT_RATE_LIMIT_COUNT=5
-CHAT_RATE_LIMIT_WINDOW_SECONDS=10
-UPLOAD_START_BUFFER_SECONDS=120
-UPLOAD_LOW_WATERMARK_SECONDS=25
-UPLOAD_RESUME_BUFFER_SECONDS=120
-SIGNED_MEDIA_URL_TTL_SECONDS=90
-SIGNED_UPLOAD_URL_TTL_SECONDS=3600
-TURNSTILE_SITE_KEY=
+# Local Worker secrets. Put public settings in the selected Wrangler environment's vars.
+# Generate a random JWT_SECRET with at least 256 bits of entropy.
 JWT_SECRET=
 TURNSTILE_SECRET_KEY=
-
-# Required to use room voice. Keep these values in local .dev.vars or Worker secrets.
+R2_ACCOUNT_ID=
+R2_BUCKET_NAME=
+R2_ACCESS_KEY_ID=
+R2_SECRET_ACCESS_KEY=
 REALTIME_SFU_APP_ID=
 REALTIME_SFU_APP_SECRET=
 REALTIME_TURN_KEY_ID=
 REALTIME_TURN_KEY_SECRET=
-R2_ACCOUNT_ID=
-R2_BUCKET_NAME=streamlocal-development-media
-R2_ACCESS_KEY_ID=
-R2_SECRET_ACCESS_KEY=

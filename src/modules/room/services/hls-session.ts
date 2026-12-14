@@ -1,130 +1,67 @@
-export interface ProgressiveHls {
-  on: (event: string, callback: (...args: unknown[]) => void) => void;
-  loadSource: (url: string) => void;
-  attachMedia: (media: unknown) => void;
-  destroy: () => void;
-}
+import { MEDIA_PATH_PATTERN } from "@/shared/contracts/paths";
 
-export interface ProgressiveHlsEvents {
-  ERROR: string;
-  FRAG_LOAD_ERROR?: string;
-  MANIFEST_PARSED: string;
-}
-
-export interface ProgressiveHlsOptions {
-  startPosition: number;
-  debug: boolean;
-  xhrSetup?: (
-    xhr: { setRequestHeader: (name: string, value: string) => void },
-    url: string,
-  ) => void;
-}
-
-export interface HlsConstructor {
-  new (options: ProgressiveHlsOptions): ProgressiveHls;
-}
-
-const IN_PROGRESS_UNSUPPORTED =
-  "In-progress playback requires hls.js support in this browser.";
-
-/** Same-origin playlist and media routes. Signed R2 hosts are excluded. */
 export function isWorkerMediaRequest(url: string, origin: string): boolean {
   try {
-    const parsed = new URL(url, origin);
-    if (parsed.origin !== origin) return false;
+    const target = new URL(url, origin);
     return (
-      parsed.pathname.startsWith("/media/") ||
-      parsed.pathname.startsWith("/playlists/")
+      target.origin === origin &&
+      !target.username &&
+      !target.password &&
+      MEDIA_PATH_PATTERN.test(target.pathname)
     );
   } catch {
     return false;
   }
 }
 
-export function captionsTrackSrc(
-  path: string,
-  token: string,
+/**
+ * Builds the HLS.js header callback for the canonical same-origin media route.
+ * The browser handles the redirect and strips Authorization on an origin change.
+ */
+export function createMediaHeaderSetup(
   origin: string,
-): string {
-  const url = new URL(path, origin);
-  url.searchParams.set("access_token", token);
-  return `${url.pathname}${url.search}`;
+  readToken: () => string | null,
+) {
+  return (xhr: Pick<XMLHttpRequest, "setRequestHeader">, url: string): void => {
+    if (!isWorkerMediaRequest(url, origin)) return;
+    const token = readToken();
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+  };
 }
 
-export function beforeUnloadAction(uploadActive: boolean): "warn" | "leave" {
-  return uploadActive ? "warn" : "leave";
+interface CaptionDependencies {
+  readonly fetcher: typeof fetch;
+  readonly objectUrls: Pick<typeof URL, "createObjectURL" | "revokeObjectURL">;
+  readonly origin: string;
 }
 
 /**
- * Starter playUploadedFromR2. The only addition is a bearer token on
- * same-origin Worker requests.
+ * Retrieves authorized captions and creates a local text-track URL.
+ * The caller owns the returned URL and releases it when the track is removed.
  */
-export function startProgressivePlayback(input: {
-  Hls: HlsConstructor;
-  supported: boolean;
-  events: ProgressiveHlsEvents;
-  livePlaylistUrl: string;
-  playlistReady: boolean;
-  video: { play: () => Promise<void> };
-  previous: ProgressiveHls | null;
-  origin: string;
-  readToken: () => string | null;
-  log?: (message: string, detail?: unknown) => void;
-}): { player: ProgressiveHls | null; message: string | null } {
-  const log = input.log ?? (() => undefined);
-  if (!input.playlistReady || !input.livePlaylistUrl) {
-    return {
-      player: input.previous,
-      message: "Wait for the init file and first segment to upload.",
-    };
-  }
-  if (!input.supported) {
-    log(
-      "[progressive-playback] hls.js is unavailable or Media Source Extensions are unsupported.",
-    );
-    return { player: input.previous, message: IN_PROGRESS_UNSUPPORTED };
-  }
-
-  input.previous?.destroy();
-  let player: ProgressiveHls;
+export async function fetchCaptions(
+  path: string,
+  token: string,
+  deps: CaptionDependencies,
+  signal?: AbortSignal,
+): Promise<{ url: string; dispose: () => void } | null> {
+  if (!isWorkerMediaRequest(path, deps.origin)) return null;
   try {
-    player = new input.Hls({
-      startPosition: 0,
-      debug: false,
-      xhrSetup: (xhr, url) => {
-        const token = input.readToken();
-        if (token && isWorkerMediaRequest(url, input.origin)) {
-          xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-        }
-      },
+    const response = await deps.fetcher(new URL(path, deps.origin), {
+      headers: { Authorization: `Bearer ${token}` },
+      credentials: "omit",
+      cache: "no-store",
+      redirect: "follow",
+      signal,
     });
-  } catch (error) {
-    log("[progressive-playback] Could not create hls.js instance.", error);
-    return {
-      player: null,
-      message: `Could not start HLS playback: ${error instanceof Error ? error.message : "unknown error"}`,
-    };
+    if (!response.ok) return null;
+    const text = await response.text();
+    if (signal?.aborted) return null;
+    const url = deps.objectUrls.createObjectURL(
+      new Blob([text], { type: "text/vtt" }),
+    );
+    return { url, dispose: () => deps.objectUrls.revokeObjectURL(url) };
+  } catch {
+    return null;
   }
-
-  player.on(input.events.ERROR, (_event, data) => {
-    log("[HLS ERROR]", data);
-    if (
-      input.events.FRAG_LOAD_ERROR &&
-      typeof data === "object" &&
-      data !== null &&
-      "details" in data &&
-      data.details === input.events.FRAG_LOAD_ERROR
-    ) {
-      log("[FRAGMENT LOAD ERROR]", data);
-    }
-  });
-  player.on(input.events.MANIFEST_PARSED, () => {
-    void input.video.play().catch((error: unknown) => {
-      if (error instanceof Error && error.name === "AbortError") return;
-      log("[progressive-playback] Browser rejected video.play().", error);
-    });
-  });
-  player.loadSource(input.livePlaylistUrl);
-  player.attachMedia(input.video);
-  return { player, message: null };
 }

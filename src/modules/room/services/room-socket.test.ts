@@ -1,12 +1,29 @@
-import { describe, expect, it } from "vitest";
-import { roomSessionEnded } from "./room-socket";
+import { expect, test, vi } from "vitest";
+import { openRoomSocket } from "./room-socket";
 
-describe("room session end codes", () => {
-  it("ends the socket session for a missing room the same way as an expired one", () => {
-    expect(roomSessionEnded("ROOM_NOT_FOUND")).toBe(true);
-    expect(roomSessionEnded("ROOM_EXPIRED")).toBe(true);
-    expect(roomSessionEnded("SESSION_INVALID")).toBe(true);
-    expect(roomSessionEnded("SESSION_EXPIRED")).toBe(true);
-    expect(roomSessionEnded("INTERNAL")).toBe(false);
+test("offers the room protocol and credential separately without putting a token in the URL", () => {
+  const socket = new EventTarget() as WebSocket;
+  const factory = vi.fn(() => socket);
+  const deliver = vi.fn();
+  openRoomSocket({
+    origin: "https://app.invalid",
+    roomId: "room",
+    token: "fixture",
+    createSocket: factory,
+    deliver,
   });
+  expect(factory).toHaveBeenCalledWith("wss://app.invalid/api/rooms/room/ws", [
+    "room-v1",
+    "fixture",
+  ]);
+  socket.dispatchEvent(
+    new MessageEvent("message", { data: '{"type":"wrong","payload":{}}' }),
+  );
+  expect(deliver).not.toHaveBeenCalled();
+  socket.dispatchEvent(
+    new MessageEvent("message", {
+      data: '{"type":"error","payload":{"code":"FORBIDDEN","message":"Permission denied."}}',
+    }),
+  );
+  expect(deliver).toHaveBeenCalledOnce();
 });

@@ -1,1 +1,5 @@
-npm test
+npm run format:check || exit $?
+
+if [ "$(git branch --show-current)" = "main" ]; then
+  npm run lint && npm run typecheck && npm test
+fi

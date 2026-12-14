@@ -1,14 +1,42 @@
 import { fileURLToPath, URL } from "node:url";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import tailwindcss from "@tailwindcss/vite";
+import { defineConfig, type Plugin } from "vite";
+import { publicDefines } from "./scripts/compiler-settings";
 
-export default defineConfig({
-  plugins: [react(), cloudflare()],
+function excludePreviewSecrets(): Plugin {
+  return {
+    name: "exclude-preview-credentials",
+    apply: "build",
+    enforce: "post",
+    generateBundle: {
+      order: "post",
+      handler(_options, output) {
+        for (const name of Object.keys(output)) {
+          if (/(?:^|\/)\.dev\.vars(?:\.|$)/.test(name)) delete output[name];
+        }
+      },
+    },
+  };
+}
+
+export default defineConfig(({ command, isPreview }) => ({
+  plugins: [
+    react(),
+    tailwindcss(),
+    cloudflare({ remoteBindings: false }),
+    excludePreviewSecrets(),
+  ],
+  define: {
+    ...publicDefines(),
+    __STREAMLOCAL_DEV__: JSON.stringify(command === "serve" && !isPreview),
+  },
+  envPrefix: [],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
   build: { outDir: "dist/client", emptyOutDir: true },
-});
+}));

@@ -4,13 +4,13 @@ Status: Approved requirements (decisions 70–76). This specification defines in
 
 ## 1. Routes and navigation
 
-| Route | Purpose |
-|---|---|
-| `/` | Landing page and embedded room creation form |
-| `/about` | Product information, limitations and open-source information |
-| `/privacy` | Privacy policy |
-| `/terms` | Terms of use |
-| `/room/:roomId` | Admission and watch party interface |
+| Route           | Purpose                                                      |
+| --------------- | ------------------------------------------------------------ |
+| `/`             | Landing page and embedded room creation form                 |
+| `/about`        | Product information, limitations and open-source information |
+| `/privacy`      | Privacy policy                                               |
+| `/terms`        | Terms of use                                                 |
+| `/room/:roomId` | Admission and watch party interface                          |
 
 Public pages are statically generated and share a header and footer. The room route is client-side rendered and uses a dedicated layout without the public header or footer. Creation and admission require a display name and Turnstile. Successful admission replaces the join form without changing the room URL. Explicit leave redirects to the landing page. Nonexistent, expired or terminated rooms show an unavailable state with a link home. No dashboard, settings page or dedicated creation page.
 
@@ -46,17 +46,17 @@ Chronological messages, newest at bottom, with sender name, timestamp and body. 
 
 ## 6. Feedback and confirmations
 
-| Situation | Treatment |
-|---|---|
-| Invite copied | Temporary toast |
-| Participant joins/leaves or host changes | Temporary toast |
-| Room connection lost | Persistent non-blocking banner |
-| Voice connection fails | Inline error and retry |
-| Playback fails | Player error overlay |
-| File validation fails | Inline upload error |
-| Upload interrupted | Persistent status and applicable recovery controls |
-| Admission fails | Inline join form error |
-| Room terminated/expired | Full-page unavailable state |
+| Situation                                | Treatment                                          |
+| ---------------------------------------- | -------------------------------------------------- |
+| Invite copied                            | Temporary toast                                    |
+| Participant joins/leaves or host changes | Temporary toast                                    |
+| Room connection lost                     | Persistent non-blocking banner                     |
+| Voice connection fails                   | Inline error and retry                             |
+| Playback fails                           | Player error overlay                               |
+| File validation fails                    | Inline upload error                                |
+| Upload interrupted                       | Persistent status and applicable recovery controls |
+| Admission fails                          | Inline join form error                             |
+| Room terminated/expired                  | Full-page unavailable state                        |
 
 Require confirmation before host leaves, host terminates room, or host discards incomplete upload (including cancellation). Viewers leave without confirmation. Errors are specific, actionable, subsystem-local where possible, and do not expose technical internals.
 

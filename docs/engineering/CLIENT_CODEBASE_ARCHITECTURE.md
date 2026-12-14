@@ -1,5 +1,7 @@
 # Client Architecture Playbook
 
+> Reference playbook. Follow DECISIONS.md and the confirmed specifications for Streamlocal requirements.
+
 > A reusable guide to the folder structure, layering, and coding patterns used in a
 > feature-first React/TypeScript client. The names here are deliberately generic so the
 > playbook can be copied into a different product without carrying any domain baggage.
@@ -90,7 +92,7 @@ architecture.
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-**Key idea:** dependencies point *inward and downward*:
+**Key idea:** dependencies point _inward and downward_:
 
 ```
 UI → hooks → application services → domain models
@@ -120,15 +122,15 @@ layer and is imported by features; features never reach into each other's intern
 - **Server state** is fetched through services and written into the store.
 - **Derived state** is computed, never stored twice.
 
-### 3.3 Separate *what* from *how*
+### 3.3 Separate _what_ from _how_
 
-| Concern | Lives in | Knows about |
-|---|---|---|
-| What the user sees | Components | Props, hooks, design system |
-| What happens on interaction | Hooks | Store, services, events |
-| What the operation means | Services | Store, persistence, APIs |
-| How the domain is computed | Models | Domain types and data |
-| How bytes move | Infrastructure | Libraries, endpoints, storage |
+| Concern                     | Lives in       | Knows about                   |
+| --------------------------- | -------------- | ----------------------------- |
+| What the user sees          | Components     | Props, hooks, design system   |
+| What happens on interaction | Hooks          | Store, services, events       |
+| What the operation means    | Services       | Store, persistence, APIs      |
+| How the domain is computed  | Models         | Domain types and data         |
+| How bytes move              | Infrastructure | Libraries, endpoints, storage |
 
 ### 3.4 Explicit composition over hidden globals
 
@@ -184,18 +186,18 @@ should stay simple.
 
 ### 4.1 Layers and responsibilities
 
-| # | Layer | Responsibility | May depend on |
-|---|---|---|---|
-| 1 | **Entry / Shell** | Mount the app, install global providers, select the active feature | Common providers, feature root |
-| 2 | **Feature Root** | Compose the feature's providers and layout; own the public surface | Feature contexts, feature components |
-| 3 | **Components** | Render UI, wire user events to hook handlers | Hooks, shared UI, types, utils |
-| 4 | **Hooks** | Orchestrate state, services, events, and local UI state | Store, services, events, models, utils |
-| 5 | **Store** | Hold feature state and synchronous mutations | Types, constants, pure utils |
-| 6 | **Application Services** | Execute use cases; coordinate store + persistence + domain + events | Store handle, models, infrastructure, types |
-| 7 | **Domain Models** | Pure domain computation and transformation | Types, constants, pure utils |
-| 8 | **Infrastructure** | Talk to the outside world: HTTP, storage, events, files, browser APIs | Third-party libraries, config |
-| 9 | **Common / Shared** | Design system, generic hooks, utilities, base providers, base models, config, styles | Third-party libraries only |
-| 10 | **API Adapters** | Thin typed functions over endpoints | HTTP wrapper, types |
+| #   | Layer                    | Responsibility                                                                       | May depend on                               |
+| --- | ------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------- |
+| 1   | **Entry / Shell**        | Mount the app, install global providers, select the active feature                   | Common providers, feature root              |
+| 2   | **Feature Root**         | Compose the feature's providers and layout; own the public surface                   | Feature contexts, feature components        |
+| 3   | **Components**           | Render UI, wire user events to hook handlers                                         | Hooks, shared UI, types, utils              |
+| 4   | **Hooks**                | Orchestrate state, services, events, and local UI state                              | Store, services, events, models, utils      |
+| 5   | **Store**                | Hold feature state and synchronous mutations                                         | Types, constants, pure utils                |
+| 6   | **Application Services** | Execute use cases; coordinate store + persistence + domain + events                  | Store handle, models, infrastructure, types |
+| 7   | **Domain Models**        | Pure domain computation and transformation                                           | Types, constants, pure utils                |
+| 8   | **Infrastructure**       | Talk to the outside world: HTTP, storage, events, files, browser APIs                | Third-party libraries, config               |
+| 9   | **Common / Shared**      | Design system, generic hooks, utilities, base providers, base models, config, styles | Third-party libraries only                  |
+| 10  | **API Adapters**         | Thin typed functions over endpoints                                                  | HTTP wrapper, types                         |
 
 ### 4.2 Dependency rules
 
@@ -211,7 +213,7 @@ should stay simple.
 
 - Component → Storage / HTTP / DOM persistence directly
 - Component → Service instantiation (`new Service()` inside a component)
-- Model → Store writes (models may *read*; they must not mutate)
+- Model → Store writes (models may _read_; they must not mutate)
 - Model → React, JSX, hooks, or UI libraries
 - Service → JSX or component state
 - Common → Feature internals
@@ -297,22 +299,22 @@ src/
 
 ### 5.2 Why `common/` and `modules/`?
 
-- `common/` answers: *"Would another feature, or a different product, want this?"*
+- `common/` answers: _"Would another feature, or a different product, want this?"_
   If yes, it belongs here. It must never mention a feature name.
-- `modules/` answers: *"Does this describe one business capability?"*
+- `modules/` answers: _"Does this describe one business capability?"_
   If yes, it belongs in exactly one module.
 
 A useful litmus test:
 
-| Question | Destination |
-|---|---|
-| Is it a generic button, dialog, or token? | `common/components/ui` |
-| Is it a reusable browser hook (`useLocalStorage`, `useDebounce`)? | `common/hooks` |
-| Is it a pure helper with no domain knowledge? | `common/utils` |
-| Is it a domain entity or value object? | `modules/<feature>/types` |
-| Is it a use case ("save X", "share Y")? | `modules/<feature>/services` |
-| Is it a computation over domain data? | `modules/<feature>/models` |
-| Is it UI for one feature only? | `modules/<feature>/components` |
+| Question                                                          | Destination                    |
+| ----------------------------------------------------------------- | ------------------------------ |
+| Is it a generic button, dialog, or token?                         | `common/components/ui`         |
+| Is it a reusable browser hook (`useLocalStorage`, `useDebounce`)? | `common/hooks`                 |
+| Is it a pure helper with no domain knowledge?                     | `common/utils`                 |
+| Is it a domain entity or value object?                            | `modules/<feature>/types`      |
+| Is it a use case ("save X", "share Y")?                           | `modules/<feature>/services`   |
+| Is it a computation over domain data?                             | `modules/<feature>/models`     |
+| Is it UI for one feature only?                                    | `modules/<feature>/components` |
 
 ### 5.3 Component folder anatomy
 
@@ -352,19 +354,19 @@ components/
 
 ### 5.4 Naming conventions for folders
 
-| Folder | Contains | Example |
-|---|---|---|
-| `components/` | Renderable UI | `chart-canvas/`, `toolbar/` |
-| `hooks/` | Hook files named `use-*.ts` | `use-selection.ts` |
-| `sections/` | Large layout regions or wizard steps | `settings-panel/` |
-| `services/` | One folder per cohesive service | `workspace-service/` |
-| `models/` | One folder per domain strategy | `line-strategy/` |
-| `store/` | Store factory and selectors | `editor.store.ts` |
-| `contexts/` | Provider + consumer hooks | `editor.context.tsx` |
-| `types/` | Domain type modules | `entity.ts`, `index.ts` |
-| `constants/` | Frozen maps, defaults, descriptors | `events.ts`, `defaults.ts` |
-| `utils/` | Pure functions | `format.ts` |
-| `api/` | Endpoint functions | `index.ts` |
+| Folder        | Contains                             | Example                     |
+| ------------- | ------------------------------------ | --------------------------- |
+| `components/` | Renderable UI                        | `chart-canvas/`, `toolbar/` |
+| `hooks/`      | Hook files named `use-*.ts`          | `use-selection.ts`          |
+| `sections/`   | Large layout regions or wizard steps | `settings-panel/`           |
+| `services/`   | One folder per cohesive service      | `workspace-service/`        |
+| `models/`     | One folder per domain strategy       | `line-strategy/`            |
+| `store/`      | Store factory and selectors          | `editor.store.ts`           |
+| `contexts/`   | Provider + consumer hooks            | `editor.context.tsx`        |
+| `types/`      | Domain type modules                  | `entity.ts`, `index.ts`     |
+| `constants/`  | Frozen maps, defaults, descriptors   | `events.ts`, `defaults.ts`  |
+| `utils/`      | Pure functions                       | `format.ts`                 |
+| `api/`        | Endpoint functions                   | `index.ts`                  |
 
 ### 5.5 Barrel files
 
@@ -428,20 +430,20 @@ contract, not an accident.
 
 ### 6.3 What belongs inside a module
 
-| Artifact | Purpose |
-|---|---|
-| `index.tsx` | Composition root and public entry |
-| `store/` | State shape + synchronous actions |
-| `contexts/` | Store provider/consumer, DI provider/consumer |
-| `services/` | Use-case orchestration |
-| `models/` | Domain strategies and transformers |
-| `api/` | Network endpoint wrappers |
-| `components/` | UI and UI controllers |
-| `constants/` | Frozen enums, defaults, descriptor maps |
-| `types/` | Domain and view-model types |
-| `utils/` | Pure feature helpers |
+| Artifact      | Purpose                                       |
+| ------------- | --------------------------------------------- |
+| `index.tsx`   | Composition root and public entry             |
+| `store/`      | State shape + synchronous actions             |
+| `contexts/`   | Store provider/consumer, DI provider/consumer |
+| `services/`   | Use-case orchestration                        |
+| `models/`     | Domain strategies and transformers            |
+| `api/`        | Network endpoint wrappers                     |
+| `components/` | UI and UI controllers                         |
+| `constants/`  | Frozen enums, defaults, descriptor maps       |
+| `types/`      | Domain and view-model types                   |
+| `utils/`      | Pure feature helpers                          |
 
-### 6.4 What must *not* belong inside a module
+### 6.4 What must _not_ belong inside a module
 
 - Cross-feature shared widgets (move to `common/`).
 - Product-wide design tokens (move to `common/styles/`).
@@ -521,14 +523,16 @@ export interface FeatureStore {
 // store/feature.store.ts
 import { create } from "zustand";
 
-export interface FeatureStore { /* … */ }
+export interface FeatureStore {
+  /* … */
+}
 
 export const createFeatureStore = () =>
   create<FeatureStore>((set, get) => ({
     entities: [],
-    addEntity: input => {
+    addEntity: (input) => {
       const entity = { id: createId(), ...input };
-      set(state => ({ entities: [...state.entities, entity] }));
+      set((state) => ({ entities: [...state.entities, entity] }));
       return entity;
     },
     // …
@@ -543,7 +547,9 @@ const StoreContext = createContext<FeatureStoreApi | null>(null);
 
 export function StoreProvider({ children }: PropsWithChildren) {
   const store = useMemo(() => createFeatureStore(), []);
-  return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
+  return (
+    <StoreContext.Provider value={store}>{children}</StoreContext.Provider>
+  );
 }
 
 /** Reactive: re-renders when the selected slice changes. */
@@ -556,7 +562,8 @@ export function useSelector<T>(selector: (state: FeatureStore) => T): T {
 /** Non-reactive: stable handle for services, effects, and callbacks. */
 export function useStoreHandle(): FeatureStoreApi {
   const store = useContext(StoreContext);
-  if (!store) throw new Error("useStoreHandle must be used inside StoreProvider");
+  if (!store)
+    throw new Error("useStoreHandle must be used inside StoreProvider");
   return store;
 }
 ```
@@ -564,12 +571,12 @@ export function useStoreHandle(): FeatureStoreApi {
 ### 7.5 Why both reactive and non-reactive access?
 
 - Components need reactivity and should subscribe to minimal slices.
-- Services and event callbacks must read or write the *latest* state without causing the
+- Services and event callbacks must read or write the _latest_ state without causing the
   service to re-render or capture stale closures. They use `store.getState()` through the
   handle.
 - Hooks that construct services need a stable handle, not a reactive value.
 
-### 7.6 What does *not* go in the store
+### 7.6 What does _not_ go in the store
 
 - Server response caches that belong to a dedicated data-fetching layer, unless the
   feature deliberately treats them as domain state.
@@ -602,7 +609,8 @@ const ServicesContext = createContext<FeatureServices | null>(null);
 
 export function useServices(): FeatureServices {
   const services = useContext(ServicesContext);
-  if (!services) throw new Error("useServices must be used inside ServicesProvider");
+  if (!services)
+    throw new Error("useServices must be used inside ServicesProvider");
   return services;
 }
 
@@ -616,19 +624,23 @@ export function ServicesProvider({ children }: PropsWithChildren) {
   // Application services receive their dependencies explicitly.
   const entityService = useMemo(
     () => new EntityService(store, persistence, events),
-    [store, persistence, events]
+    [store, persistence, events],
   );
   const bootService = useMemo(
     () => new BootService(store, persistence, entityService),
-    [store, persistence, entityService]
+    [store, persistence, entityService],
   );
 
   const services = useMemo(
     () => ({ entityService, bootService, events }),
-    [entityService, bootService, events]
+    [entityService, bootService, events],
   );
 
-  return <ServicesContext.Provider value={services}>{children}</ServicesContext.Provider>;
+  return (
+    <ServicesContext.Provider value={services}>
+      {children}
+    </ServicesContext.Provider>
+  );
 }
 ```
 
@@ -660,7 +672,7 @@ ServicesProvider
 Components ──▶ useServices() ──▶ specific service
 ```
 
-### 8.5 When *not* to inject
+### 8.5 When _not_ to inject
 
 - Pure utilities (`formatDate`, `cn`, `createId`) can be imported directly.
 - Constants and types can be imported directly.
@@ -691,7 +703,7 @@ export class EntityService {
   constructor(
     private store: StoreHandle,
     private persistence: PersistenceAdapter,
-    private events: EventBus
+    private events: EventBus,
   ) {}
 
   async create(input: EntityInput): Promise<Entity> {
@@ -744,13 +756,13 @@ export class EntityService {
 
 ### 9.4 Service vs. model
 
-| Service | Model |
-|---|---|
-| Has dependencies (store, storage, API) | Depends only on types/data |
-| Performs side effects | Pure transformation |
-| Represents a use case | Represents domain knowledge |
-| Can be async | Should be synchronous unless computationally async |
-| Tested with fakes | Tested with plain inputs/outputs |
+| Service                                | Model                                              |
+| -------------------------------------- | -------------------------------------------------- |
+| Has dependencies (store, storage, API) | Depends only on types/data                         |
+| Performs side effects                  | Pure transformation                                |
+| Represents a use case                  | Represents domain knowledge                        |
+| Can be async                           | Should be synchronous unless computationally async |
+| Tested with fakes                      | Tested with plain inputs/outputs                   |
 
 If a service grows a large amount of pure calculation, extract a model.
 
@@ -794,7 +806,7 @@ export class VariantAModel extends BaseModel {
   build(input: ModelInput): RenderConfig {
     const records = this.store.getState().records;
     // pure domain transformation
-    return { /* … */ };
+    return {/* … */};
   }
 }
 ```
@@ -858,7 +870,7 @@ The component becomes mostly declarative JSX.
 ```ts
 export function useEntityEditor({ onClose }: { onClose: () => void }) {
   const entityService = useServices().entityService;
-  const entity = useSelector(state => state.entities.find(/* … */));
+  const entity = useSelector((state) => state.entities.find(/* … */));
 
   const [draft, setDraft] = useState<Draft>(() => toDraft(entity));
   const [step, setStep] = useState(0);
@@ -866,7 +878,7 @@ export function useEntityEditor({ onClose }: { onClose: () => void }) {
   const canAdvance = useMemo(() => isDraftValid(draft), [draft]);
 
   const handleChange = useCallback((patch: Partial<Draft>) => {
-    setDraft(prev => ({ ...prev, ...patch }));
+    setDraft((prev) => ({ ...prev, ...patch }));
   }, []);
 
   const handleSave = useCallback(async () => {
@@ -917,13 +929,13 @@ export default function EntityEditor({ onClose }: Props) {
 
 ### 11.4 Hook categories
 
-| Category | Location | Example |
-|---|---|---|
-| Generic browser/utility hook | `common/hooks` | persist to local storage, debounce |
-| Feature orchestration hook | `modules/<feature>/components/<component>/hooks` | wizard flow |
-| Data + service hook | same | load/import/export |
-| Adapter hook | `contexts/` | store selector, DI access |
-| Presentational-local hook | same component folder | toggle, expansion |
+| Category                     | Location                                         | Example                            |
+| ---------------------------- | ------------------------------------------------ | ---------------------------------- |
+| Generic browser/utility hook | `common/hooks`                                   | persist to local storage, debounce |
+| Feature orchestration hook   | `modules/<feature>/components/<component>/hooks` | wizard flow                        |
+| Data + service hook          | same                                             | load/import/export                 |
+| Adapter hook                 | `contexts/`                                      | store selector, DI access          |
+| Presentational-local hook    | same component folder                            | toggle, expansion                  |
 
 ### 11.5 Effect discipline
 
@@ -982,8 +994,8 @@ code splitting and avoids hidden work.
 const EditorDialog = lazy(() => import("./modal"));
 
 export default function EditorOverlay() {
-  const isOpen = useSelector(state => state.isEditorOpen);
-  const setOpen = useSelector(state => state.setEditorOpen);
+  const isOpen = useSelector((state) => state.isEditorOpen);
+  const setOpen = useSelector((state) => state.setEditorOpen);
 
   return (
     <Suspense fallback={null}>
@@ -1008,8 +1020,12 @@ monolithic component with dozens of booleans.
 <Wizard>
   <WizardTabs current={step} onChange={setStep} canVisit={canVisit} />
   {step === STEPS.TYPE && <TypeSection onSelect={handleType} />}
-  {step === STEPS.DATA && <DataSection traces={traces} onChange={handleTrace} />}
-  {step === STEPS.STYLE && <StyleSection settings={settings} onChange={handleStyle} />}
+  {step === STEPS.DATA && (
+    <DataSection traces={traces} onChange={handleTrace} />
+  )}
+  {step === STEPS.STYLE && (
+    <StyleSection settings={settings} onChange={handleStyle} />
+  )}
   <WizardFooter onBack={back} onNext={next} canAdvance={canAdvance} />
 </Wizard>
 ```
@@ -1124,23 +1140,23 @@ For maps keyed by a discriminator, type the map explicitly so missing entries ar
 
 ```ts
 export const DEFAULTS_BY_TYPE: Record<EntityType, EntityDefaults> = {
-  [ENTITY_TYPES.ALPHA]: { /* … */ },
-  [ENTITY_TYPES.BETA]: { /* … */ },
+  [ENTITY_TYPES.ALPHA]: {/* … */},
+  [ENTITY_TYPES.BETA]: {/* … */},
 };
 ```
 
 ### 13.2 Categories of constants
 
-| Kind | Example | Notes |
-|---|---|---|
-| Type tags | `ENTITY_TYPES` | Single source for discriminators |
-| Option keys | `SETTING_KEYS` | Used by defaults and descriptors |
-| Defaults | `DEFAULT_ENTITY` | Plain data, no UI |
-| Input descriptors | `SETTING_INPUTS` | Drives generated forms |
-| Constraints | `REQUIRED_FIELDS_BY_TYPE` | Validation rules |
-| Event names | `EVENTS` | Namespaced strings |
-| Storage keys | `STORES`, `LOCAL_KEYS` | Avoid string duplication |
-| Layout constants | `DEFAULT_PANEL_SIZE` | Framework-agnostic values |
+| Kind              | Example                   | Notes                            |
+| ----------------- | ------------------------- | -------------------------------- |
+| Type tags         | `ENTITY_TYPES`            | Single source for discriminators |
+| Option keys       | `SETTING_KEYS`            | Used by defaults and descriptors |
+| Defaults          | `DEFAULT_ENTITY`          | Plain data, no UI                |
+| Input descriptors | `SETTING_INPUTS`          | Drives generated forms           |
+| Constraints       | `REQUIRED_FIELDS_BY_TYPE` | Validation rules                 |
+| Event names       | `EVENTS`                  | Namespaced strings               |
+| Storage keys      | `STORES`, `LOCAL_KEYS`    | Avoid string duplication         |
+| Layout constants  | `DEFAULT_PANEL_SIZE`      | Framework-agnostic values        |
 
 Keep **defaults** separate from **input descriptors**. Defaults are domain values;
 descriptors are presentation metadata. Combining them couples the domain to the UI.
@@ -1168,7 +1184,7 @@ export type BaseConfig<TSettings = object> = {
 };
 
 // Variant contract
-export type AlphaSettings = { /* alpha-only */ };
+export type AlphaSettings = {/* alpha-only */};
 export type AlphaConfig = BaseConfig<AlphaSettings>;
 
 // Union for consumers
@@ -1189,12 +1205,12 @@ export type AnyConfig = AlphaConfig | BetaConfig | GammaConfig;
 
 ### 13.5 Type layers
 
-| Layer | Example | Purpose |
-|---|---|---|
-| Domain | `Entity`, `EntityConfig` | Business shape |
-| Persistence | `StoredEntity` | Adds storage metadata (`updatedAt`) |
-| Transport | `EntityResponseDto` | API shape |
-| View | `EntityCardProps` | Component contract |
+| Layer       | Example                  | Purpose                             |
+| ----------- | ------------------------ | ----------------------------------- |
+| Domain      | `Entity`, `EntityConfig` | Business shape                      |
+| Persistence | `StoredEntity`           | Adds storage metadata (`updatedAt`) |
+| Transport   | `EntityResponseDto`      | API shape                           |
+| View        | `EntityCardProps`        | Component contract                  |
 
 Do not force one type to serve all four; map explicitly at the boundary.
 
@@ -1218,7 +1234,11 @@ class HttpClient {
     }
   }
 
-  async post<T>(url: string, body: unknown, config?: RequestConfig): Promise<ApiEnvelope<T>> {
+  async post<T>(
+    url: string,
+    body: unknown,
+    config?: RequestConfig,
+  ): Promise<ApiEnvelope<T>> {
     try {
       return await this.client.post(url, body, config);
     } catch (error) {
@@ -1274,17 +1294,27 @@ class PersistenceAdapter {
     this.ready = this.initialize();
   }
 
-  private initialize(): Promise<void> { /* open database, create stores */ }
+  private initialize(): Promise<void> {
+    /* open database, create stores */
+  }
 
   async upsert(store: string, value: StoredValue): Promise<void> {
     await this.ready;
     /* … */
   }
 
-  async get(store: string, key: string): Promise<StoredValue | null> { /* … */ }
-  async getAll(store: string): Promise<StoredValue[]> { /* … */ }
-  async remove(store: string, key: string): Promise<void> { /* … */ }
-  async clear(store: string): Promise<void> { /* … */ }
+  async get(store: string, key: string): Promise<StoredValue | null> {
+    /* … */
+  }
+  async getAll(store: string): Promise<StoredValue[]> {
+    /* … */
+  }
+  async remove(store: string, key: string): Promise<void> {
+    /* … */
+  }
+  async clear(store: string): Promise<void> {
+    /* … */
+  }
 }
 ```
 
@@ -1293,7 +1323,7 @@ class PersistenceAdapter {
 - **Initialization is a promise.** Every method awaits readiness, so callers do not race
   the connection.
 - The adapter knows storage schemas, not domain rules.
-- Services decide *when* to persist; the adapter decides *how*.
+- Services decide _when_ to persist; the adapter decides _how_.
 - Version the schema and plan migrations from day one.
 - Handle quota/blocked/version-change errors deliberately.
 
@@ -1305,7 +1335,9 @@ A tiny publish/subscribe adapter for cross-cutting notifications.
 class EventBus {
   private emitter = new Emitter();
 
-  emit(event: string, payload?: unknown): void { /* … */ }
+  emit(event: string, payload?: unknown): void {
+    /* … */
+  }
   subscribe(event: string, handler: (payload?: unknown) => void): () => void {
     this.emitter.on(event, handler);
     return () => this.emitter.off(event, handler);
@@ -1323,7 +1355,7 @@ Retry is infrastructure policy. Keep it generic.
 export async function retry<T>(
   operation: () => Promise<T>,
   attempts = 3,
-  delayMs = 1000
+  delayMs = 1000,
 ): Promise<T> {
   // attempt loop with delay and a typed final error
 }
@@ -1491,12 +1523,18 @@ export function BootGate({ children }: PropsWithChildren) {
     let active = true;
     bootService
       .boot({ onProgress: setProgress, onLabel: setLabel })
-      .catch(error => toast.error(error.message))
+      .catch((error) => toast.error(error.message))
       .finally(() => active && setReady(true));
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [bootService]);
 
-  return ready ? children : <LoadingOverlay progress={progress} label={label} />;
+  return ready ? (
+    children
+  ) : (
+    <LoadingOverlay progress={progress} label={label} />
+  );
 }
 ```
 
@@ -1538,13 +1576,13 @@ A provider must not depend on a provider below it. If it does, the order is wron
 
 ### 18.1 Layers of defense
 
-| Layer | Mechanism | Purpose |
-|---|---|---|
-| HTTP/API | Normalized errors | Consistent messages and shapes |
-| Service | Throw / return typed failure | Stop invalid operations |
-| Hook | try/catch around async commands | Surface to the user |
-| UI | Toasts, inline errors, empty states | Recover gracefully |
-| Boundary | Error boundary | Contain render failures |
+| Layer    | Mechanism                           | Purpose                        |
+| -------- | ----------------------------------- | ------------------------------ |
+| HTTP/API | Normalized errors                   | Consistent messages and shapes |
+| Service  | Throw / return typed failure        | Stop invalid operations        |
+| Hook     | try/catch around async commands     | Surface to the user            |
+| UI       | Toasts, inline errors, empty states | Recover gracefully             |
+| Boundary | Error boundary                      | Contain render failures        |
 
 ### 18.2 Error boundary rules
 
@@ -1557,15 +1595,20 @@ A provider must not depend on a provider below it. If it does, the order is wron
 ### 18.3 Async command handling
 
 ```ts
-const handleSave = useCallback(async () => {
-  try {
-    await entityService.save(draft);
-    toast.success("Saved");
-    onClose();
-  } catch (error) {
-    toast.error(error instanceof Error ? error.message : "Something went wrong");
-  }
-}, [/* deps */]);
+const handleSave = useCallback(
+  async () => {
+    try {
+      await entityService.save(draft);
+      toast.success("Saved");
+      onClose();
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Something went wrong",
+      );
+    }
+  },
+  [/* deps */],
+);
 ```
 
 - Never leave a rejected promise unhandled.
@@ -1580,7 +1623,10 @@ incompatible data). They carry a message and can be distinguished by callers.
 
 ```ts
 export class DomainError extends Error {
-  constructor(message: string, readonly code: string) {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
     super(message);
     this.name = "DomainError";
     Object.setPrototypeOf(this, DomainError.prototype);
@@ -1681,11 +1727,11 @@ className={cn(
 
 ### 19.4 UI primitives vs. feature components
 
-| Layer | Location | Rules |
-|---|---|---|
-| Primitives | `common/components/ui` | No domain knowledge, fully reusable |
-| Generic composites | `common/components/*` | Domain-agnostic (error boundary, overlay) |
-| Feature components | `modules/<feature>/components` | Domain-aware, use primitives |
+| Layer              | Location                       | Rules                                     |
+| ------------------ | ------------------------------ | ----------------------------------------- |
+| Primitives         | `common/components/ui`         | No domain knowledge, fully reusable       |
+| Generic composites | `common/components/*`          | Domain-agnostic (error boundary, overlay) |
+| Feature components | `modules/<feature>/components` | Domain-aware, use primitives              |
 
 Never put feature-specific copy or business rules in `ui/`.
 
@@ -1704,37 +1750,37 @@ Never put feature-specific copy or business rules in `ui/`.
 
 ### 20.1 Files
 
-| Kind | Convention | Example |
-|---|---|---|
-| Component folder | kebab-case | `entity-editor/` |
-| Component entry | `index.tsx` | `entity-editor/index.tsx` |
-| Hook | `use-<concern>.ts` | `use-entity-editor.ts` |
-| Store | `<feature>.store.ts` | `editor.store.ts` |
-| Context | `<concern>.context.tsx` | `store.context.tsx` |
-| Service | kebab-case folder + `index.ts` | `entity-service/index.ts` |
-| Model | kebab-case folder + `index.ts` | `alpha-model/index.ts` |
-| Constants | `index.ts` or `<topic>.ts` | `events.ts`, `defaults.ts` |
-| Types | `<topic>.ts` + `index.ts` barrel | `entity.ts` |
-| Utility | kebab-case | `format-date.ts` |
-| API | `index.ts` | `api/index.ts` |
+| Kind             | Convention                       | Example                    |
+| ---------------- | -------------------------------- | -------------------------- |
+| Component folder | kebab-case                       | `entity-editor/`           |
+| Component entry  | `index.tsx`                      | `entity-editor/index.tsx`  |
+| Hook             | `use-<concern>.ts`               | `use-entity-editor.ts`     |
+| Store            | `<feature>.store.ts`             | `editor.store.ts`          |
+| Context          | `<concern>.context.tsx`          | `store.context.tsx`        |
+| Service          | kebab-case folder + `index.ts`   | `entity-service/index.ts`  |
+| Model            | kebab-case folder + `index.ts`   | `alpha-model/index.ts`     |
+| Constants        | `index.ts` or `<topic>.ts`       | `events.ts`, `defaults.ts` |
+| Types            | `<topic>.ts` + `index.ts` barrel | `entity.ts`                |
+| Utility          | kebab-case                       | `format-date.ts`           |
+| API              | `index.ts`                       | `api/index.ts`             |
 
 ### 20.2 Identifiers
 
-| Kind | Convention | Example |
-|---|---|---|
-| Component | PascalCase | `EntityEditor` |
-| Hook | camelCase with `use` | `useEntityEditor` |
-| Service class | PascalCase, noun | `EntityService` |
-| Model class | PascalCase, noun | `AlphaModel` |
-| Store factory | `create<Feature>Store` | `createEditorStore` |
-| Store type | `<Feature>Store` | `EditorStore` |
-| Constants object | SCREAMING_SNAKE | `ENTITY_TYPES` |
-| Event name | `domain:action` | `entity:created` |
-| Boolean | `is` / `has` / `can` / `should` | `isReadOnly`, `canAdvance` |
-| Handler | `handle<Event>` | `handleSave`, `handleDrop` |
-| Callback prop | `on<Event>` | `onSelect`, `onClose` |
-| Derived value | descriptive noun | `visibleEntities` |
-| Async state | `status`, `error`, `progress` | `status: "loading"` |
+| Kind             | Convention                      | Example                    |
+| ---------------- | ------------------------------- | -------------------------- |
+| Component        | PascalCase                      | `EntityEditor`             |
+| Hook             | camelCase with `use`            | `useEntityEditor`          |
+| Service class    | PascalCase, noun                | `EntityService`            |
+| Model class      | PascalCase, noun                | `AlphaModel`               |
+| Store factory    | `create<Feature>Store`          | `createEditorStore`        |
+| Store type       | `<Feature>Store`                | `EditorStore`              |
+| Constants object | SCREAMING_SNAKE                 | `ENTITY_TYPES`             |
+| Event name       | `domain:action`                 | `entity:created`           |
+| Boolean          | `is` / `has` / `can` / `should` | `isReadOnly`, `canAdvance` |
+| Handler          | `handle<Event>`                 | `handleSave`, `handleDrop` |
+| Callback prop    | `on<Event>`                     | `onSelect`, `onClose`      |
+| Derived value    | descriptive noun                | `visibleEntities`          |
+| Async state      | `status`, `error`, `progress`   | `status: "loading"`        |
 
 ### 20.3 Import conventions
 
@@ -1772,15 +1818,15 @@ Never put feature-specific copy or business rules in `ui/`.
 
 ### 21.2 What to test where
 
-| Layer | Strategy |
-|---|---|
-| Pure utils | Direct input/output tests |
-| Models | Feed store snapshots + configs; assert generated output |
-| Services | Stub store, fake persistence, fake event bus; assert call order and effects |
-| Hooks | Render with providers; assert returned values and state transitions |
-| Components | Render with providers; assert accessible roles and user interactions |
-| Boot | Simulate stored data / shared URL; assert final store state |
-| Error boundary | Throw in a child; assert fallback and reset |
+| Layer          | Strategy                                                                    |
+| -------------- | --------------------------------------------------------------------------- |
+| Pure utils     | Direct input/output tests                                                   |
+| Models         | Feed store snapshots + configs; assert generated output                     |
+| Services       | Stub store, fake persistence, fake event bus; assert call order and effects |
+| Hooks          | Render with providers; assert returned values and state transitions         |
+| Components     | Render with providers; assert accessible roles and user interactions        |
+| Boot           | Simulate stored data / shared URL; assert final store state                 |
+| Error boundary | Throw in a child; assert fallback and reset                                 |
 
 ### 21.3 Test doubles
 
@@ -1858,15 +1904,15 @@ Mount
 
 ### 22.4 Read/write ownership summary
 
-| Concern | Owner |
-|---|---|
-| Current in-memory values | Store |
-| Durable copy | Persistence adapter (called by services) |
-| Use-case rules | Services |
-| Pure domain computation | Models |
-| UI state | Hooks / local component state |
-| Cross-cutting notifications | Event bus |
-| Transport | HTTP wrapper + API functions |
+| Concern                     | Owner                                    |
+| --------------------------- | ---------------------------------------- |
+| Current in-memory values    | Store                                    |
+| Durable copy                | Persistence adapter (called by services) |
+| Use-case rules              | Services                                 |
+| Pure domain computation     | Models                                   |
+| UI state                    | Hooks / local component state            |
+| Cross-cutting notifications | Event bus                                |
+| Transport                   | HTTP wrapper + API functions             |
 
 ---
 
@@ -1949,24 +1995,24 @@ No component should need a new `switch` case if the registry is in place.
 
 ### 24.1 Architecture smells
 
-| Smell | Symptom | Fix |
-|---|---|---|
-| God component | 500+ line component with fetching, state, layout | Extract hooks, sections, services |
-| Service in component | `new Service()` inside JSX | Inject via provider |
-| Store doing I/O | `fetch` inside a store action | Move to a service |
-| Model mutating state | Model calls store actions | Return a result; let the service write |
-| UI in common | Feature copy in `common/components` | Move to feature |
-| Cross-feature reach-in | Importing another feature's internals | Move shared code to common or expose a public API |
-| Duplicated switch | Same variant switch in many files | Registry + map |
-| Boolean soup | Many contradictory flags | Explicit status union |
-| Stale closure | Handler reads old state | Use store handle or correct deps |
-| Leaking listener | No cleanup in effect | Return unsubscribe |
-| Prop drilling | Same prop through 4 levels | Context or compound component |
-| Hidden singleton | Module-level mutable instance | Create in provider/composition root |
-| Raw color classes | Hard-coded hex everywhere | Semantic tokens |
-| Type duplication | String unions repeated by hand | Derive from constants |
-| Any at boundaries | `any` in API/service signatures | `unknown` + narrow |
-| Double source of truth | Reading persistence directly in UI | Store is the read source |
+| Smell                  | Symptom                                          | Fix                                               |
+| ---------------------- | ------------------------------------------------ | ------------------------------------------------- |
+| God component          | 500+ line component with fetching, state, layout | Extract hooks, sections, services                 |
+| Service in component   | `new Service()` inside JSX                       | Inject via provider                               |
+| Store doing I/O        | `fetch` inside a store action                    | Move to a service                                 |
+| Model mutating state   | Model calls store actions                        | Return a result; let the service write            |
+| UI in common           | Feature copy in `common/components`              | Move to feature                                   |
+| Cross-feature reach-in | Importing another feature's internals            | Move shared code to common or expose a public API |
+| Duplicated switch      | Same variant switch in many files                | Registry + map                                    |
+| Boolean soup           | Many contradictory flags                         | Explicit status union                             |
+| Stale closure          | Handler reads old state                          | Use store handle or correct deps                  |
+| Leaking listener       | No cleanup in effect                             | Return unsubscribe                                |
+| Prop drilling          | Same prop through 4 levels                       | Context or compound component                     |
+| Hidden singleton       | Module-level mutable instance                    | Create in provider/composition root               |
+| Raw color classes      | Hard-coded hex everywhere                        | Semantic tokens                                   |
+| Type duplication       | String unions repeated by hand                   | Derive from constants                             |
+| Any at boundaries      | `any` in API/service signatures                  | `unknown` + narrow                                |
+| Double source of truth | Reading persistence directly in UI               | Store is the read source                          |
 
 ### 24.2 Common mistakes
 
@@ -2058,25 +2104,25 @@ When reviewing a change, ask:
 
 Use this table as a quick decision tool.
 
-| You are writing… | Put it in… | Because… |
-|---|---|---|
-| A button, dialog, or input | `common/components/ui` | Reusable primitive |
-| A generic loading/error widget | `common/components` | Not domain-specific |
-| A reusable browser hook | `common/hooks` | No domain knowledge |
-| A date/id/class-name helper | `common/utils` | Pure and generic |
-| A global theme/confirm provider | `common/providers` | Cross-cutting concern |
-| An API endpoint function | `modules/<f>/api` | Transport adapter |
-| A use case (“save”, “share”, “import”) | `modules/<f>/services` | Orchestration + side effects |
-| A domain calculation | `modules/<f>/models` | Pure domain logic |
-| State and synchronous mutations | `modules/<f>/store` | Single source of truth |
-| Provider/consumer for store or DI | `modules/<f>/contexts` | Feature wiring |
-| An entity/type definition | `modules/<f>/types` | Domain shape |
-| A type tag, default, or descriptor | `modules/<f>/constants` | Configuration |
-| UI only one feature uses | `modules/<f>/components` | Feature-bound |
-| A component-specific controller | `.../components/<c>/hooks` | Local orchestration |
-| A large region or wizard step | `.../components/<c>/sections` | Composition |
-| A small private child | `.../components/<c>/components` | Local reuse |
-| A feature-specific pure helper | `modules/<f>/utils` | Domain-aware helper |
+| You are writing…                       | Put it in…                      | Because…                     |
+| -------------------------------------- | ------------------------------- | ---------------------------- |
+| A button, dialog, or input             | `common/components/ui`          | Reusable primitive           |
+| A generic loading/error widget         | `common/components`             | Not domain-specific          |
+| A reusable browser hook                | `common/hooks`                  | No domain knowledge          |
+| A date/id/class-name helper            | `common/utils`                  | Pure and generic             |
+| A global theme/confirm provider        | `common/providers`              | Cross-cutting concern        |
+| An API endpoint function               | `modules/<f>/api`               | Transport adapter            |
+| A use case (“save”, “share”, “import”) | `modules/<f>/services`          | Orchestration + side effects |
+| A domain calculation                   | `modules/<f>/models`            | Pure domain logic            |
+| State and synchronous mutations        | `modules/<f>/store`             | Single source of truth       |
+| Provider/consumer for store or DI      | `modules/<f>/contexts`          | Feature wiring               |
+| An entity/type definition              | `modules/<f>/types`             | Domain shape                 |
+| A type tag, default, or descriptor     | `modules/<f>/constants`         | Configuration                |
+| UI only one feature uses               | `modules/<f>/components`        | Feature-bound                |
+| A component-specific controller        | `.../components/<c>/hooks`      | Local orchestration          |
+| A large region or wizard step          | `.../components/<c>/sections`   | Composition                  |
+| A small private child                  | `.../components/<c>/components` | Local reuse                  |
+| A feature-specific pure helper         | `modules/<f>/utils`             | Domain-aware helper          |
 
 **Three tie-breakers**
 
@@ -2088,27 +2134,27 @@ Use this table as a quick decision tool.
 
 ## 27. Glossary
 
-| Term | Meaning |
-|---|---|
-| **Feature module** | A self-contained business capability with its own UI, state, services, and domain logic. |
-| **Composition root** | The single place where concrete dependencies are constructed and wired. |
-| **Store** | The in-memory source of truth for feature state; synchronous and observable. |
-| **Reactive access** | Reading state through a selector that subscribes the component to changes. |
-| **Non-reactive access** | Reading/writing the latest state through a stable store handle without subscribing. |
-| **Service** | An application-layer object that executes a use case and coordinates side effects. |
-| **Model** | A domain-layer object that performs pure computation over domain data. |
-| **Adapter** | Infrastructure wrapper that hides a third-party library behind a project-owned API. |
-| **Descriptor** | Data that describes how to render or validate a field/setting. |
-| **Registry** | A map from a discriminator to a factory/implementation, replacing long switches. |
-| **Dependency injection** | Supplying dependencies from outside rather than constructing/importing them inside. |
-| **Boot gate** | A component that waits for hydration and renders children only when ready. |
-| **Domain event** | A named notification emitted after a meaningful state change. |
-| **Discriminated union** | A union of types distinguished by a shared literal field (e.g., `type`). |
-| **Read-only mode** | A mode where services refuse to persist writes (shared/external documents). |
-| **Local-first** | The app treats local state/storage as primary and syncs externally as needed. |
-| **Optimistic update** | Updating UI before durable persistence has succeeded. |
-| **Hydration** | Loading persisted data and writing it into the in-memory store on boot. |
-| **Public surface** | The exported entry point of a module or component folder. |
+| Term                     | Meaning                                                                                  |
+| ------------------------ | ---------------------------------------------------------------------------------------- |
+| **Feature module**       | A self-contained business capability with its own UI, state, services, and domain logic. |
+| **Composition root**     | The single place where concrete dependencies are constructed and wired.                  |
+| **Store**                | The in-memory source of truth for feature state; synchronous and observable.             |
+| **Reactive access**      | Reading state through a selector that subscribes the component to changes.               |
+| **Non-reactive access**  | Reading/writing the latest state through a stable store handle without subscribing.      |
+| **Service**              | An application-layer object that executes a use case and coordinates side effects.       |
+| **Model**                | A domain-layer object that performs pure computation over domain data.                   |
+| **Adapter**              | Infrastructure wrapper that hides a third-party library behind a project-owned API.      |
+| **Descriptor**           | Data that describes how to render or validate a field/setting.                           |
+| **Registry**             | A map from a discriminator to a factory/implementation, replacing long switches.         |
+| **Dependency injection** | Supplying dependencies from outside rather than constructing/importing them inside.      |
+| **Boot gate**            | A component that waits for hydration and renders children only when ready.               |
+| **Domain event**         | A named notification emitted after a meaningful state change.                            |
+| **Discriminated union**  | A union of types distinguished by a shared literal field (e.g., `type`).                 |
+| **Read-only mode**       | A mode where services refuse to persist writes (shared/external documents).              |
+| **Local-first**          | The app treats local state/storage as primary and syncs externally as needed.            |
+| **Optimistic update**    | Updating UI before durable persistence has succeeded.                                    |
+| **Hydration**            | Loading persisted data and writing it into the in-memory store on boot.                  |
+| **Public surface**       | The exported entry point of a module or component folder.                                |
 
 ---
 
@@ -2152,5 +2198,4 @@ DATA FLOW
 
 ---
 
-*End of playbook.*
-
+_End of playbook._

@@ -3,36 +3,47 @@
 Status: confirmed, decisions 134–143. This document supersedes conflicting earlier specifications.
 
 ## 134 — JWT authentication
+
 Use jose and HS256 with a deployment secret of at least 256 bits. Issue JWTs only on successful admission. Claims: sub (participant ID), roomId, iat, exp (room expiry), iss, aud. Keep tokens exclusively in client memory. No refresh or renewal. Host privileges are not claims. Verify signature, algorithm, claims, expiry and current membership. Never log tokens or secrets.
 
 ## 135 — WebSocket authentication
+
 Pass `room-v1` and the JWT as WebSocket subprotocol offers. Verify before upgrade; negotiate only `room-v1`. Validate membership in the Room DO. Associate participant identity with the socket using hibernation-compatible attachments. Reconnect using the same token. Reject invalid or expired credentials before upgrade. Do not log authentication headers.
 
 ## 136 — Media authentication
+
 Use HLS.js exclusively; native HLS fallback is excluded. Attach the participant JWT as an Authorization Bearer header to every Worker media request. Authenticate subtitle retrieval similarly and load the result locally. Worker verifies JWT and DO validates membership and current video/object access before returning a 307 redirect to a presigned R2 GET URL. Cross-origin redirect must not forward the JWT. R2 serves bytes directly and remains private. No cookies, JWT query parameters or JWT-bearing playlists. Unsupported browsers can still use other room features.
 
 ## 137 — Presigned URLs
+
 Deployment defaults: R2_UPLOAD_URL_TTL_SECONDS=300; R2_MEDIA_URL_TTL_SECONDS=90. Scope URLs to a specific object and HTTP operation (PUT or GET respectively). Cap validity at room expiration. Renew upload URLs through authenticated WebSocket requests; issue retrieval URLs on demand. Reject new URLs during discard or termination. Account for outstanding signed PUTs and in-flight writes during cleanup to avoid orphaned objects. Do not persist or log signed URLs. Existing signed URLs cannot be individually revoked.
 
 ## 138 — Authorization
+
 Derive identity from verified JWT or authenticated socket, never client-supplied identity. Room DO checks membership, lifecycle, current host role for privileged operations, active upload ownership for upload authorization, current video/object membership for media retrieval, and same-room track ownership for SFU subscriptions. Reject new operations in terminating rooms. Centralize reusable authorization checks. Client checks are UX only.
 
 ## 139 — Secrets
+
 Use Worker Secrets for JWT, R2 signing, SFU, TURN and Turnstile credentials. Scope R2 credentials to the application bucket. Non-sensitive settings use environment variables; expose only designated public Vite settings. Separate local and production credentials. Git-ignore `.dev.vars`; provide `.dev.vars.example` with placeholders. Never expose permanent credentials. No automated rotation in v1.
 
 ## 140 — Validation and browser security
+
 Validate incoming HTTP and WS messages using Zod. Render user content as plain text; allow only HTTP(S) chat links. Validate WebSocket origins. Restrict R2 CORS to application origins and required methods/headers. Validate object keys against the current video prefix. Use HTTPS in production, prohibit external embedding, prevent caching of authentication responses and authorized redirects. Configure CSP compatible with FFmpeg WASM, HLS.js and Turnstile; exact directives deferred to implementation.
 
 ## 141 — Resource protection and admission amendment
+
 Require server-side Turnstile verification for both creator and ordinary joiner, once per admission. Replace standalone creation with `POST /api/rooms/create-and-join`, accepting displayName and turnstileToken, returning room metadata, participant identity and JWT. Internally create room and admit creator as initial host before returning success; keep operations logically separate. `POST /api/rooms/:roomId/join` remains for other participants. Room expiry begins at creation. This supersedes decisions 96–97 and conflicting earlier first-join semantics.
 
 Default source file limit 2 GB, configurable; configurable participant capacity; room lifetime 24 hours; one active upload per room. Scope signed uploads to approved keys and enforce upload size constraints where supported. Reject oversized WS and chat messages. No application rate limiting, IP bans, reputation, automated moderation or global concurrent room limit. Client-reported source size is not a guarantee of aggregate uploaded size; enforcement capabilities need implementation verification.
 
 ## 142 — Logging
+
 Structured operational logging is deferred to v2. Sensitive credentials, JWTs and signed URLs must never be logged. Avoid logging raw authentication headers or payloads containing secrets. No new structured logging subsystem in v1.
 
 ## 143 — Revocation
+
 Explicit departure immediately invalidates application authorization. Unexpected disconnect retains membership and authorization during the two-minute grace period. Grace expiry permanently invalidates membership. Termination immediately invalidates all participant authorization. Host reassignment immediately revokes previous host privileges. Existing signed R2 URLs remain usable until expiry or object deletion. No blacklist, separate revocation store, refresh or renewal. DO membership is authoritative.
 
 ## Outstanding implementation details
+
 Exact CSP/CORS directives, authenticated subtitle loading, safe cleanup after outstanding PUTs (including in-flight requests), enforceable upload-size constraints, message size limits and provider-specific SFU/TURN details require implementation validation or later configuration decisions. No claim of completed security testing is made.

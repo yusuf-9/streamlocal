@@ -1,64 +1,61 @@
 import { useState } from "react";
-import NoticeCard from "@/common/components/notice-card";
-import type { Notice } from "@/common/models/notice";
-import { formatBytes, formatDuration } from "@/common/utils";
-import {
-  usePublicConfig,
-  usePublicConfigUnavailable,
-} from "@/app/providers/public-config.context";
-import CreateRoomForm from "./components/create-room-form";
-import JoinByLinkForm from "./components/join-by-link-form";
+import { ArrowRight } from "lucide-react";
+import { useNavigate } from "react-router";
+import Button from "@/common/components/Button";
+import { uuidSchema } from "@/shared/contracts/domain";
+import { roomPath, ROOM_PATH_PATTERN } from "@/shared/contracts/paths";
 
 export default function Landing() {
-  const config = usePublicConfig();
-  const configUnavailable = usePublicConfigUnavailable();
-  const [notice, setNotice] = useState<Notice | null>(null);
-
+  const navigate = useNavigate();
+  const [link, setLink] = useState("");
+  const [invalid, setInvalid] = useState(false);
   return (
-    <main className="page-shell">
-      <header className="brand">
-        <span className="brand-mark" aria-hidden="true">
-          S
-        </span>
-        <span>streamlocal</span>
-      </header>
-
-      <section className="hero">
-        <p className="eyebrow">A little closer, wherever you are</p>
-        <h1>
-          Watch <span>together.</span>
-        </h1>
-        <p className="intro">
-          Start a watch party from a video on your computer. There is a voice
-          call in the room, and friends do not need the file.
-        </p>
-        {config ? (
-          <div className="promise-row">
-            <span>{formatBytes(config.maxUploadBytes)}</span>
-            <span>
-              Rooms and videos are deleted after{" "}
-              {formatDuration(config.roomTtlSeconds)}
-            </span>
-          </div>
-        ) : configUnavailable ? (
-          <p className="intro" role="status">
-            Room limits could not be loaded, so creating a room is unavailable.
-            Refresh the page to try again.
+    <>
+      <h1>Watch together with Streamlocal</h1>
+      <p>
+        Streamlocal is an open-source watch party for local video. Only the host
+        needs the file.
+      </p>
+      <form
+        className="room-link-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const candidate = URL.canParse(link.trim())
+            ? new URL(link.trim()).pathname
+            : link.trim();
+          const id = ROOM_PATH_PATTERN.exec(candidate)?.[1];
+          const parsed = uuidSchema.safeParse(id);
+          if (!parsed.success) {
+            setInvalid(true);
+            return;
+          }
+          navigate(roomPath(parsed.data.toLowerCase()));
+        }}
+      >
+        <label htmlFor="invite">Room invitation</label>
+        <div className="form-input-row">
+          <input
+            id="invite"
+            value={link}
+            onChange={(event) => {
+              setLink(event.target.value);
+              setInvalid(false);
+            }}
+            placeholder="Paste a room link"
+            required
+            aria-invalid={invalid}
+            aria-describedby={invalid ? "invite-error" : undefined}
+          />
+          <Button type="submit">
+            Open room <ArrowRight size={16} aria-hidden="true" />
+          </Button>
+        </div>
+        {invalid && (
+          <p role="alert" id="invite-error">
+            Enter a valid Streamlocal room link.
           </p>
-        ) : null}
-      </section>
-
-      <section className="entry-grid" aria-label="Room options">
-        <CreateRoomForm onNotice={setNotice} />
-        <JoinByLinkForm onNotice={setNotice} />
-      </section>
-
-      {notice && <NoticeCard notice={notice} />}
-
-      <footer>
-        Private rooms for good company. Your room and video are removed after{" "}
-        {formatDuration(config?.roomTtlSeconds)}.
-      </footer>
-    </main>
+        )}
+      </form>
+    </>
   );
 }

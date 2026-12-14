@@ -14,31 +14,31 @@ Use Husky pre-commit hooks. Run Prettier formatting on every branch. On `main`, 
 
 ## npm scripts
 
-| Script | Purpose |
-|---|---|
-| dev | Start local development |
-| build | Generate production build |
-| deploy | Build and deploy to Cloudflare |
-| typecheck | TypeScript validation |
-| lint | ESLint validation |
-| format | Apply Prettier formatting |
-| format:check | Validate formatting |
-| test | Run all automated tests |
-| test:unit | Run unit tests |
-| test:integration | Run integration tests |
-| test:e2e | Run Playwright tests |
+| Script           | Purpose                        |
+| ---------------- | ------------------------------ |
+| dev              | Start local development        |
+| build            | Generate production build      |
+| deploy           | Build and deploy to Cloudflare |
+| typecheck        | TypeScript validation          |
+| lint             | ESLint validation              |
+| format           | Apply Prettier formatting      |
+| format:check     | Validate formatting            |
+| test             | Run all automated tests        |
+| test:unit        | Run unit tests                 |
+| test:integration | Run integration tests          |
+| test:e2e         | Run Playwright tests           |
 
 Hooks invoke the scripts instead of duplicating commands.
 
 ## Deployment configuration
 
-| Variable | Default |
-|---|---:|
-| ROOM_MAX_PARTICIPANTS | 20 |
-| ROOM_TTL_SECONDS | 86400 |
-| PARTICIPANT_RECONNECT_GRACE_SECONDS | 120 |
-| CHAT_MAX_MESSAGE_LENGTH | 2000 |
-| WS_REQUEST_TIMEOUT_MS | 15000 |
+| Variable                            | Default |
+| ----------------------------------- | ------: |
+| ROOM_MAX_PARTICIPANTS               |      20 |
+| ROOM_TTL_SECONDS                    |   86400 |
+| PARTICIPANT_RECONNECT_GRACE_SECONDS |     120 |
+| CHAT_MAX_MESSAGE_LENGTH             |    2000 |
+| WS_REQUEST_TIMEOUT_MS               |   15000 |
 
 All values are deployment-configurable; validate at initialization. Participant capacity includes disconnected participants within their grace period. No global room limit or application-level rate limiting. Other video, voice and security configuration remains governed by the corresponding specifications. The default video source limit is 2 GB (2,000,000,000 bytes).
 

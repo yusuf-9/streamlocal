@@ -1,246 +1,145 @@
 import { DurableObject } from "cloudflare:workers";
-import Config from "../config";
-import SessionService from "../auth";
-import type { Env } from "../../types";
-import { CloudflareRealtimeSfu } from "../../services/realtime-sfu";
-import RoomRepository from "./repository";
-import ParticipantDirectory from "./directory";
-import RoomMembership from "./membership";
-import RoomAudioSession, { type AudioSubscription } from "./audio-session";
-import RoomChat from "./chat";
-import RoomSocket from "./socket";
-import RoomVideo from "./video";
+import { z } from "zod";
+import { uuidSchema } from "../../../src/shared/contracts/domain";
 import {
-  R2PrivateStorage,
-  UnavailableObjectStorage,
-  type PrivateObjectStorage,
-} from "../../services/r2-storage";
+  ROOM_PROTOCOL,
+  parseClientFrame,
+  type ServerMessage,
+} from "../../../src/shared/contracts/realtime";
+import { parseSettings } from "../../../src/shared/config/settings";
+import { MEDIA_FILE_PATTERN, objectKey } from "../../../src/shared/media/names";
+import type { WorkerBindings } from "../../types";
+import { errorPayload, errorResponse } from "../server/errors";
+import { RoomRepository } from "./repository";
+import {
+  RoomAuthorization,
+  type AuthorizationView,
+  type Principal,
+} from "./authorization";
 
-export type { RoomAccess, RoomStatusView } from "./membership";
+const principalSchema = z.strictObject({
+  roomId: uuidSchema,
+  participantId: uuidSchema,
+});
 
-/** Authoritative coordinator for one room. All room mutations run through here. */
-export class Room extends DurableObject<Env> {
-  private readonly membership: RoomMembership;
-  private readonly audio: RoomAudioSession;
-  private readonly chat: RoomChat;
-  private readonly sockets: RoomSocket;
-  private readonly directory: ParticipantDirectory;
-  private readonly video: RoomVideo;
-
-  constructor(
-    ctx: DurableObjectState,
-    env: Env,
-    clock: () => number = () => Date.now(),
-  ) {
-    super(ctx, env);
-    const config = new Config(env);
-    const repository = new RoomRepository(ctx.storage.sql);
-    const sessions = new SessionService(config.jwt.secret);
-    this.directory = new ParticipantDirectory(
-      config,
-      repository,
-      sessions,
-      ctx,
-      clock,
-    );
-    this.membership = new RoomMembership(
-      config,
-      repository,
-      sessions,
-      this.directory,
-    );
-    this.audio = new RoomAudioSession(this.directory, () => {
-      const currentFetch: typeof fetch = (input, init) => fetch(input, init);
-      return new CloudflareRealtimeSfu(config, currentFetch);
-    });
-    this.chat = new RoomChat(this.directory);
-    this.video = new RoomVideo(
-      this.directory,
-      objectStorage(env, config, clock),
-    );
-    this.directory.videoView = () => this.video.view();
-    this.directory.onHostRemoved = () => this.video.onHostRemoved();
-    this.directory.onHostActivated = (participant) =>
-      this.video.onHostActivated(participant);
-    this.directory.onRoomExpired = () => this.video.onRoomExpired();
-    this.directory.mediaDeadlines = () => this.video.deadlines();
-    this.directory.onAlarm = () => this.video.onAlarm();
-    this.sockets = new RoomSocket(
-      sessions,
-      this.directory,
-      this.membership,
-      this.audio,
-      this.chat,
-      this.video,
-    );
-  }
-
-  public initializeDevelopmentRoom(roomId: string): Promise<void> {
-    return this.membership.initializeDevelopmentRoom(roomId);
-  }
-
-  public createRoom(roomId: string, displayName: string, now: number) {
-    return this.membership.createRoom(roomId, displayName, now);
-  }
-
-  public getStatus(now: number) {
-    return this.membership.getStatus(now);
-  }
-
-  public join(displayName: string, now: number, microphoneAvailable = false) {
-    return this.membership.join(displayName, now, microphoneAvailable);
-  }
-
-  public restore(token: string, now: number) {
-    return this.membership.restore(token, now);
-  }
-
-  public renew(token: string, now: number) {
-    return this.membership.renew(token, now);
-  }
-
-  public leave(token: string, now: number): Promise<void> {
-    return this.membership.leave(token, now);
-  }
-
-  public publishAudio(
-    token: string,
-    description: Parameters<RoomAudioSession["publishAudio"]>[1],
-    mid: string,
-    now: number,
-  ) {
-    return this.audio.publishAudio(token, description, mid, now);
-  }
-
-  public subscribeAudio(
-    token: string,
-    restart: boolean,
-    now: number,
-  ): Promise<AudioSubscription> {
-    return this.audio.subscribeAudio(token, restart, now);
-  }
-
-  public answerAudioSubscription(
-    token: string,
-    sessionId: string,
-    description: Parameters<RoomAudioSession["answerAudioSubscription"]>[2],
-    now: number,
-  ): Promise<void> {
-    return this.audio.answerAudioSubscription(
-      token,
-      sessionId,
-      description,
-      now,
-    );
-  }
-
-  public updateMicrophoneMute(
-    token: string,
-    muted: boolean,
-    now: number,
-  ): Promise<void> {
-    return this.audio.updateMicrophoneMute(token, muted, now);
-  }
-
-  public updateSpeaking(
-    token: string,
-    isSpeaking: boolean,
-    now: number,
-  ): Promise<void> {
-    return this.audio.updateSpeaking(token, isSpeaking, now);
-  }
-
-  public listAudioPublications(token: string, now: number) {
-    return this.audio.listAudioPublications(token, now);
-  }
-
-  public chatHistory(token: string, cursor: string | null, now: number) {
-    return this.chat.history(token, cursor, now);
-  }
-
-  public sendChatMessage(
-    token: string,
-    rawText: string,
-    clientMessageId: string,
-    now: number,
-  ) {
-    return this.chat.send(token, rawText, clientMessageId, now);
-  }
-
-  public fetch(request: Request): Promise<Response> {
-    return this.sockets.fetch(request);
-  }
-
-  public webSocketMessage(
-    socket: WebSocket,
-    data: string | ArrayBuffer,
-  ): Promise<void> {
-    return this.sockets.webSocketMessage(socket, data);
-  }
-
-  public webSocketClose(socket: WebSocket): Promise<void> {
-    return this.sockets.webSocketClose(socket);
-  }
-
-  public webSocketError(socket: WebSocket): Promise<void> {
-    return this.sockets.webSocketError(socket);
-  }
-
-  public alarm(): Promise<void> {
-    return this.directory.alarm();
-  }
-
-  public createVideo(
-    token: string,
-    input: Parameters<RoomVideo["create"]>[1],
-    now: number,
-  ) {
-    return this.video.create(token, input, now);
-  }
-
-  public videoProgress(
-    token: string,
-    videoId: string,
-    playlist: string,
-    now: number,
-  ) {
-    return this.video.progress(token, videoId, playlist, now);
-  }
-
-  public completeVideo(
-    token: string,
-    videoId: string,
-    playlist: string,
-    now: number,
-  ) {
-    return this.video.complete(token, videoId, playlist, now);
-  }
-
-  public resumeVideo(
-    token: string,
-    videoId: string,
-    fingerprint: string,
-    now: number,
-  ) {
-    return this.video.resume(token, videoId, fingerprint, now);
-  }
-
-  public authorizeMedia(
-    token: string,
-    videoId: string,
-    objectName: string,
-    now: number,
-  ) {
-    return this.video.authorize(token, videoId, objectName, now);
-  }
+export interface MediaGrant {
+  readonly key: string;
+  readonly expiresAt: number;
 }
 
-function objectStorage(
-  env: Env,
-  config: Config,
-  clock: () => number,
-): PrivateObjectStorage {
-  return env.MEDIA
-    ? new R2PrivateStorage(env.MEDIA, config, clock)
-    : new UnavailableObjectStorage();
+/**
+ * Composes a room's SQLite repository and access policy in the Durable Object.
+ *
+ * M0 verifies attachment identity without activating membership. M1 supplies
+ * the snapshot, connection state transitions and lifecycle handlers.
+ */
+export class Room extends DurableObject<WorkerBindings> {
+  private readonly repository: RoomRepository;
+  private readonly authorization: RoomAuthorization;
+
+  constructor(
+    context: DurableObjectState,
+    env: WorkerBindings,
+    private readonly clock: () => number = Date.now,
+  ) {
+    super(context, env);
+    this.repository = new RoomRepository(context.storage);
+    this.authorization = new RoomAuthorization(
+      parseSettings(env).reconnectGraceSeconds * 1000,
+    );
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    // The Worker constructs this request after verifying the browser token.
+    const principal = principalSchema.safeParse({
+      roomId: request.headers.get("X-Room-Id"),
+      participantId: request.headers.get("X-Room-Participant"),
+    });
+    if (
+      !principal.success ||
+      request.headers.get("Upgrade")?.toLowerCase() !== "websocket"
+    )
+      return errorResponse("UNAUTHORIZED");
+    const identity = principal.data;
+    const view = this.accessView(identity);
+    if (!view.room) return errorResponse("ROOM_UNAVAILABLE");
+    if (!this.authorization.member(identity, view, this.clock()))
+      return errorResponse("FORBIDDEN");
+
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment(identity);
+    return new Response(null, {
+      status: 101,
+      webSocket: client,
+      headers: { "Sec-WebSocket-Protocol": ROOM_PROTOCOL },
+    });
+  }
+
+  webSocketMessage(socket: WebSocket, frame: string | ArrayBuffer): void {
+    const identity = principalSchema.safeParse(socket.deserializeAttachment());
+    if (
+      !identity.success ||
+      !this.authorization.member(
+        identity.data,
+        this.accessView(identity.data),
+        this.clock(),
+      )
+    ) {
+      socket.close(1008, "Room unavailable");
+      return;
+    }
+    const parsed = parseClientFrame(frame);
+    const requestId = parsed.ok ? parsed.message.requestId : parsed.requestId;
+    const message = {
+      type: "error",
+      ...(requestId === undefined ? {} : { requestId }),
+      payload: errorPayload(parsed.ok ? "UNAVAILABLE" : "INVALID_INPUT"),
+    } satisfies ServerMessage;
+    socket.send(JSON.stringify(message));
+  }
+
+  authorizeMedia(
+    principal: Principal,
+    videoId: string,
+    filename: string,
+  ): MediaGrant | null {
+    const view = this.accessView(principal);
+    if (!view.room || !this.authorization.member(principal, view, this.clock()))
+      return null;
+    if (filename !== "playlist.m3u8" && !MEDIA_FILE_PATTERN.test(filename))
+      return null;
+
+    const media = this.repository.findMedia(principal.roomId, videoId);
+    if (
+      !media ||
+      media.status === "DISCARDING" ||
+      media.availability === "UNAVAILABLE"
+    )
+      return null;
+    if (filename === "captions.vtt" && !media.hasSubtitles) return null;
+    if (filename.startsWith("seg_")) {
+      const index = Number(filename.slice(4, -4));
+      if (
+        !Number.isSafeInteger(index) ||
+        index >= media.uploadedSegments ||
+        filename !== `seg_${String(index).padStart(3, "0")}.m4s`
+      )
+        return null;
+    }
+    return {
+      key: objectKey(principal.roomId, videoId, filename),
+      expiresAt: view.room.expiresAt,
+    };
+  }
+
+  private accessView(principal: Principal): AuthorizationView {
+    return {
+      room: this.repository.findRoom(),
+      participant: this.repository.findMembership(
+        principal.roomId,
+        principal.participantId,
+      ),
+    };
+  }
 }

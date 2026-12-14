@@ -1,36 +1,68 @@
+import { useEffect } from "react";
+import { Link, Route, Routes, useLocation } from "react-router";
 import {
-  BrowserRouter,
-  Navigate,
-  Route,
-  Routes,
-  useParams,
-} from "react-router";
-import DependencyProvider from "./contexts/dependency.provider";
-import PublicConfigProvider from "./providers/public-config.provider";
-import { isRoomId, routes } from "./config/routes";
-import Landing from "@/modules/landing";
+  publicPages,
+  ROOM_ROUTE,
+  type PublicPath,
+} from "@/shared/contracts/paths";
+import type { PublicSettings } from "@/shared/config/settings";
+import ThemeProvider from "@/modules/theme/ThemeProvider";
+import type { ThemeEnvironment } from "@/modules/theme/theme";
 import Room from "@/modules/room";
+import Landing from "@/modules/landing";
+import PublicLayout from "./components/PublicLayout";
+import { About, Privacy, Terms } from "./components/PublicPages";
 
-function RoomRoute() {
-  const { roomId } = useParams<{ roomId: string }>();
-  if (!roomId || !isRoomId(roomId)) {
-    return <Navigate to={routes.home} replace />;
-  }
-  return <Room key={roomId.toLowerCase()} roomId={roomId.toLowerCase()} />;
+function RouteMetadata() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const path = (pathname.replace(/\/$/, "") || "/") as PublicPath;
+    document.title = Object.hasOwn(publicPages, path)
+      ? publicPages[path].title
+      : "Room | Streamlocal";
+    const existing = document.querySelector('meta[name="robots"]');
+    if (pathname.startsWith("/room")) {
+      if (existing) return;
+      const metadata = document.createElement("meta");
+      metadata.name = "robots";
+      metadata.content = "noindex";
+      document.head.append(metadata);
+    } else {
+      existing?.remove();
+    }
+  }, [pathname]);
+  return null;
 }
 
-export default function App() {
+export default function App({
+  settings,
+  theme,
+}: {
+  settings: PublicSettings;
+  theme?: ThemeEnvironment;
+}) {
   return (
-    <DependencyProvider>
-      <PublicConfigProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route path={routes.home} element={<Landing />} />
-            <Route path="/rooms/:roomId" element={<RoomRoute />} />
-            <Route path="*" element={<Landing />} />
-          </Routes>
-        </BrowserRouter>
-      </PublicConfigProvider>
-    </DependencyProvider>
+    <ThemeProvider environment={theme}>
+      <RouteMetadata />
+      <Routes>
+        <Route element={<PublicLayout />}>
+          <Route index element={<Landing />} />
+          <Route path="about" element={<About settings={settings} />} />
+          <Route path="privacy" element={<Privacy />} />
+          <Route path="terms" element={<Terms />} />
+        </Route>
+        <Route path={ROOM_ROUTE} element={<Room />} />
+        <Route path="/room" element={<Room />} />
+        <Route
+          path="*"
+          element={
+            <main className="room-shell">
+              <h1>Page unavailable</h1>
+              <Link to="/">Back to Streamlocal</Link>
+            </main>
+          }
+        />
+      </Routes>
+    </ThemeProvider>
   );
 }

@@ -1,18 +1,16 @@
 import { createContext, useContext } from "react";
-import type RoomsApi from "@/common/api/rooms";
+import type { RoomsApi } from "@/common/api/rooms";
+import type { RoomIdentity } from "@/common/services/identity";
 
 export interface AppDependencies {
-  roomsApi: RoomsApi;
+  readonly roomsApi: RoomsApi;
+  readonly identity: RoomIdentity;
 }
 
-const DependencyContext = createContext<AppDependencies | null>(null);
+export const DependencyContext = createContext<AppDependencies | null>(null);
 
 export function useDependencies(): AppDependencies {
-  const dependencies = useContext(DependencyContext);
-  if (!dependencies) {
-    throw new Error("useDependencies must be used within DependencyProvider");
-  }
-  return dependencies;
+  const value = useContext(DependencyContext);
+  if (!value) throw new Error("Missing application dependencies.");
+  return value;
 }
-
-export default DependencyContext;

@@ -1,39 +1,49 @@
-# Streamlocal app
+# Streamlocal
 
-Single deployable Cloudflare Worker with a Vite/React client. The Worker owns HTTP routing and the SQLite-backed room coordinator; browser and Worker share versioned room protocol types. Room creation, invite links, joining, participant sessions, roster, voice conferencing, and Phase 3 text chat are implemented. Video is a later phase.
-
-## Conventions
-
-The app follows the class-based structure in `reference/` while keeping a single deployable unit.
-
-- Shared transport contracts live in `src/shared/` (`rest/` for HTTP, `ws/` for the versioned socket protocol). Types are inferred from Zod schemas, and both client and Worker validate against them.
-- The Worker is composed in `worker/index.ts`: `Config` validates bindings, `SessionService` signs and verifies participant JWTs with `jose`, `RoomService` is the Durable Object gateway, and `Server` composes small routers under `worker/core/server/routers/`. The `Room` Durable Object (`worker/core/rooms/`) owns state through a `RoomRepository`.
-- The client is organized as `src/app/` (composition, routing, providers), `src/common/` (HTTP adapter, API client, shared components, models, utils), and `src/modules/` (feature modules with their own components, hooks, store, services, and contexts).
-- Dependencies are passed through constructors or React context composition roots so tests can supply deterministic fakes. Configuration comes from the Cloudflare `env` object, with secrets stored as Worker secrets; the server does not read `process.env`.
-
-## Starter template choice
-
-Cloudflare does not publish one starter with this entire product stack pre-wired. The closest base is its [React + Vite + Workers starter](https://github.com/cloudflare/templates/tree/main/react-starter-template), which provides the requested SPA, Worker API, Workers Assets, and Vite development loop. The official [Durable Chat template](https://github.com/cloudflare/templates/tree/main/durable-chat-template) is a useful reference for per-room SQLite and WebSocket patterns, but uses PartyKit and does not set up private R2, Realtime SFU/TURN, or Turnstile. This project keeps the React starter shape and adds the services Streamlocal needs directly.
+Streamlocal is an open-source browser watch party for local video. The foundation branch contains the routable public and room shells, shared contracts, and local verification for room storage and authentication. The room lifecycle milestone wires admission to that foundation. See [the implementation plan](docs/planning/TASKS.md).
 
 ## Local development
 
-1. Install Node.js 20+ and npm, then run `npm install` from this directory.
-2. Run `npm run dev`. The Vite Cloudflare plugin runs the Worker and local bindings.
-3. Copy `.dev.vars.example` to `.dev.vars` and fill in the required local values. `worker/core/config` is the runtime environment contract: required settings have no code defaults, and startup fails when they are missing or invalid. The example file documents that contract; Wrangler config only declares Cloudflare bindings and resources. Chat defaults to 2,000 Unicode characters and 5 messages per 10 seconds per participant; configure `CHAT_MAX_LENGTH`, `CHAT_RATE_LIMIT_COUNT`, and `CHAT_RATE_LIMIT_WINDOW_SECONDS` to change these limits.
-4. Run `npm run build`, `npm run lint`, `npm run typecheck`, `npm test`, and `npm run format:check` before pushing.
+Install Node 24.24.0 using `.nvmrc`. The supported toolchain range is Node 22.19 through 22.x or Node 24 and later.
 
-Wrangler provisions local SQLite-backed Durable Objects and local R2 emulation by default. The Worker and room settings run locally; both room creation and joining require a configured Turnstile widget and call Cloudflare's verification endpoint. Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in `.dev.vars` for local use. If the site key is missing, the client displays a configuration error; if server verification credentials are missing, room creation and joining fail closed with a configuration error. To deploy, configure `APP_ENV`, `MAX_PARTICIPANTS`, `MAX_UPLOAD_BYTES`, `ROOM_TTL_SECONDS`, and `RECONNECT_GRACE_SECONDS` as Worker variables for each environment, plus `TURNSTILE_SITE_KEY` as a variable and `JWT_SECRET` and `TURNSTILE_SECRET_KEY` as secrets. `TURNSTILE_SITE_KEY` must match the Turnstile widget allowed origins. Missing required app settings or `JWT_SECRET` stop Worker startup. Then create the named environment R2 bucket and deploy with `npm run deploy:production` (or `npm run deploy` for development). Add the Phase 2 integration secrets only when enabling those integrations. Keep R2 private; configure CORS for deployed and local origins when browser uploads are introduced.
+```sh
+npm ci
+npx playwright install chromium
+npm run dev
+```
 
-## Cloudflare services
+Run the quality gates locally with `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, and `npm run format:check`. The aggregate test runs `test:unit`, `test:integration`, and `test:e2e`. Integration tests use disposable local Workers, Durable Objects, SQLite and R2. Browser tests start a loopback preview and create isolated contexts. Tests do not need provider credentials. The pre-commit hook enforces formatting on every branch and also runs lint, type checking and tests on `main`.
 
-- Workers serves static assets and API routes.
-- SQLite Durable Objects own room state and hibernating WebSockets.
-- A private R2 bucket is bound for later media storage.
-- Realtime SFU and TURN are typed server-side service boundaries for Phase 2. Room creation verifies Turnstile server-side; only its site key is public. Local development uses the same Turnstile challenge and verification flow as production.
-- Room expiry and reconnect reservations are enforced by the Durable Object. Edge rate limits and media cleanup remain later work.
+Use `npm run preview` to check the generated public HTML and room shell after a build. A preview build excludes `.dev.vars` files from its output. Requests at the secured HTTP boundaries require a configured Worker JWT secret.
 
-## Environments
+## Configuration
 
-`development` and `production` use distinct Worker names and R2 buckets. Create both buckets before deploying. Durable Object SQLite migrations are versioned in Wrangler configuration. Production deployment is explicit via `npm run deploy:production`.
+Use `vars` in **the selected Wrangler environment** for non-secret settings. The Vite build exposes only the approved public projection, and the Worker rejects a mismatch before serving its API. Rebuild after changing public values. `APP_ENV` defaults to development, and `TURNSTILE_SITE_KEY` is optional until room admission is wired.
 
-For local development, start the app and create a room from the landing page. On `localhost` and `127.0.0.1`, the Worker accepts a local-only Turnstile token so the room flow works without Cloudflare credentials. Production always verifies the real challenge server-side.
+| Setting                               |    Default |
+| ------------------------------------- | ---------: |
+| `ROOM_MAX_PARTICIPANTS`               |         20 |
+| `ROOM_TTL_SECONDS`                    |      86400 |
+| `PARTICIPANT_RECONNECT_GRACE_SECONDS` |        120 |
+| `CHAT_MAX_MESSAGE_LENGTH`             |       2000 |
+| `WS_REQUEST_TIMEOUT_MS`               |      15000 |
+| `VIDEO_MAX_FILE_SIZE_BYTES`           | 2000000000 |
+| `VIDEO_SEGMENT_DURATION_SECONDS`      |          6 |
+| `VIDEO_INITIAL_BUFFER_SECONDS`        |         60 |
+| `VIDEO_UPLOAD_CONCURRENCY`            |          4 |
+| `VIDEO_UPLOAD_MAX_RETRIES`            |          3 |
+| `PLAYBACK_REPORT_INTERVAL_SECONDS`    |          5 |
+| `R2_UPLOAD_URL_TTL_SECONDS`           |        300 |
+| `R2_MEDIA_URL_TTL_SECONDS`            |         90 |
+| `VOICE_TURN_CREDENTIAL_TTL_SECONDS`   |      86400 |
+| `VOICE_MAX_RECOVERY_ATTEMPTS`         |          3 |
+| `VOICE_RECOVERY_INTERVAL_MS`          |       2000 |
+| `VOICE_ACTIVITY_SAMPLE_INTERVAL_MS`   |        100 |
+| `VOICE_ACTIVITY_HOLD_DURATION_MS`     |        300 |
+| `VOICE_ACTIVITY_RMS_THRESHOLD`        |       0.02 |
+
+Use `.dev.vars.example` as the list of server-only settings for local development. Provision a randomly generated `JWT_SECRET` with at least 256 bits of entropy. Keep local secrets in the ignored `.dev.vars` file. Set deployment credentials using Worker Secrets and keep them separate from local credentials.
+
+Production deployment is manual. Configure the named environment, private R2 and required Worker Secrets before using `npm run deploy:production`. The script selects the environment at build time and uses its generated Wrangler configuration. Before deploying over an existing prototype environment, verify the state of old rooms and outstanding media writes and follow the approved migration or drain procedure. See [ADR 0002](docs/adr/0002-m0-foundation-layout.md). Full provider, cost, and release setup documentation is a release milestone deliverable.
+
+Licensed under [MIT](LICENSE).

@@ -1,30 +1,23 @@
+import { Link, useParams } from "react-router";
+import { uuidSchema } from "@/shared/contracts/domain";
+import ThemeSelect from "@/modules/theme/ThemeSelect";
 import RoomStoreProvider from "./contexts/store.provider";
-import RoomDependenciesProvider from "./contexts/dependencies.provider";
-import { useRoomStore } from "./contexts/store.context";
-import RoomToaster from "./components/room-toaster";
-import RoomEntry from "./components/room-entry";
-import RoomView from "./components/room-view";
 
-type Props = {
-  roomId: string;
-};
-
-function RoomContainer({ roomId }: Props) {
-  const snapshot = useRoomStore((state) => state.snapshot);
-  return snapshot ? (
-    <RoomView roomId={roomId} />
-  ) : (
-    <RoomEntry roomId={roomId} />
-  );
-}
-
-export default function Room({ roomId }: Props) {
+export default function Room() {
+  const { roomId } = useParams();
+  const id = uuidSchema.safeParse(roomId);
   return (
-    <RoomStoreProvider>
-      <RoomDependenciesProvider roomId={roomId}>
-        <RoomToaster />
-        <RoomContainer roomId={roomId} />
-      </RoomDependenciesProvider>
+    <RoomStoreProvider key={id.success ? id.data.toLowerCase() : "invalid"}>
+      <main className="room-shell">
+        <ThemeSelect />
+        <h1>Room unavailable</h1>
+        <p>
+          {id.success
+            ? "Room admission is unavailable in this build."
+            : "This room link is invalid."}
+        </p>
+        <Link to="/">Back to Streamlocal</Link>
+      </main>
     </RoomStoreProvider>
   );
 }

@@ -1,39 +1,31 @@
 import { z } from "zod";
-import type { Env } from "../../types";
-
-const ApplicationConfigSchema = z.object({
-  environment: z.enum(["development", "production"]),
-  maxParticipants: z.coerce.number().int().min(2).max(12),
-  maxUploadBytes: z.coerce.number().int().positive(),
-  roomTtlSeconds: z.coerce.number().int().positive(),
-  reconnectGraceSeconds: z.coerce.number().int().positive(),
-  chatMaxLength: z.coerce.number().int().min(1).max(4000),
-  chatRateLimitCount: z.coerce.number().int().min(1).max(100),
-  chatRateLimitWindowSeconds: z.coerce.number().int().min(1).max(3600),
-  uploadStartBufferSeconds: z.coerce.number().int().positive(),
-  uploadLowWatermarkSeconds: z.coerce.number().int().positive(),
-  uploadResumeBufferSeconds: z.coerce.number().int().positive(),
-  signedMediaUrlTtlSeconds: z.coerce.number().int().positive(),
-  signedUploadUrlTtlSeconds: z.coerce.number().int().positive(),
-});
+import {
+  assertSettingsAgreement,
+  parseSettings,
+  type PublicSettings,
+  type Settings,
+} from "../../../src/shared/config/settings";
 
 const RequiredSecret = z.string().trim().min(1);
-const JwtSecret = z.string().trim().min(32);
+const JwtSecret = z
+  .string()
+  .refine(
+    (value) =>
+      value === value.trim() &&
+      new TextEncoder().encode(value).byteLength >= 32,
+  );
 
-export interface ApplicationConfig {
-  environment: "development" | "production";
-  maxParticipants: number;
-  maxUploadBytes: number;
-  roomTtlSeconds: number;
-  reconnectGraceSeconds: number;
-  chatMaxLength: number;
-  chatRateLimitCount: number;
-  chatRateLimitWindowSeconds: number;
-  uploadStartBufferSeconds: number;
-  uploadLowWatermarkSeconds: number;
-  uploadResumeBufferSeconds: number;
-  signedMediaUrlTtlSeconds: number;
-  signedUploadUrlTtlSeconds: number;
+interface PrivateConfigBindings extends Record<string, unknown> {
+  JWT_SECRET?: string;
+  REALTIME_SFU_APP_ID?: string;
+  REALTIME_SFU_APP_SECRET?: string;
+  REALTIME_TURN_KEY_ID?: string;
+  REALTIME_TURN_KEY_SECRET?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  R2_ACCOUNT_ID?: string;
+  R2_BUCKET_NAME?: string;
+  R2_ACCESS_KEY_ID?: string;
+  R2_SECRET_ACCESS_KEY?: string;
 }
 
 export interface JwtConfig {
@@ -64,11 +56,15 @@ export interface R2SignerConfig {
 
 /** Validates Worker bindings once, then exposes grouped app and service configuration. */
 export default class Config {
-  public readonly app: ApplicationConfig;
+  public readonly app: Settings;
   public readonly jwt: JwtConfig;
 
-  constructor(private readonly env: Env) {
-    this.app = this.validateApplicationConfig();
+  constructor(
+    private readonly env: PrivateConfigBindings,
+    expected?: PublicSettings,
+  ) {
+    this.app = parseSettings(env);
+    if (expected) assertSettingsAgreement(this.app, expected);
     this.jwt = this.validateJwtConfig();
   }
 
@@ -102,10 +98,6 @@ export default class Config {
     );
   }
 
-  public getTurnstileSiteKey(): string | undefined {
-    return this.env.TURNSTILE_SITE_KEY?.trim() || undefined;
-  }
-
   public getR2SignerConfig(): R2SignerConfig {
     return this.validateServiceConfig(
       z.object({
@@ -130,30 +122,6 @@ export default class Config {
       { secret: this.env.JWT_SECRET },
       "JWT configuration is incomplete. Set JWT_SECRET for this environment.",
     );
-  }
-
-  private validateApplicationConfig(): ApplicationConfig {
-    const result = ApplicationConfigSchema.safeParse({
-      environment: this.env.APP_ENV,
-      maxParticipants: this.env.MAX_PARTICIPANTS,
-      maxUploadBytes: this.env.MAX_UPLOAD_BYTES,
-      roomTtlSeconds: this.env.ROOM_TTL_SECONDS,
-      reconnectGraceSeconds: this.env.RECONNECT_GRACE_SECONDS,
-      chatMaxLength: this.env.CHAT_MAX_LENGTH ?? "2000",
-      chatRateLimitCount: this.env.CHAT_RATE_LIMIT_COUNT ?? "5",
-      chatRateLimitWindowSeconds:
-        this.env.CHAT_RATE_LIMIT_WINDOW_SECONDS ?? "10",
-      uploadStartBufferSeconds: this.env.UPLOAD_START_BUFFER_SECONDS ?? "120",
-      uploadLowWatermarkSeconds: this.env.UPLOAD_LOW_WATERMARK_SECONDS ?? "25",
-      uploadResumeBufferSeconds: this.env.UPLOAD_RESUME_BUFFER_SECONDS ?? "120",
-      signedMediaUrlTtlSeconds: this.env.SIGNED_MEDIA_URL_TTL_SECONDS ?? "90",
-      signedUploadUrlTtlSeconds:
-        this.env.SIGNED_UPLOAD_URL_TTL_SECONDS ?? "3600",
-    });
-    if (!result.success) {
-      throw new Error("Worker application configuration is invalid.");
-    }
-    return result.data;
   }
 
   private validateServiceConfig<T extends z.ZodType>(
