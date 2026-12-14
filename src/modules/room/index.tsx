@@ -11,6 +11,7 @@ import ThemeSelect from "@/modules/theme/ThemeSelect";
 import RoomStoreProvider from "./contexts/store.provider";
 import { useRoomStore } from "./contexts/store.context";
 import { useRoomConnection } from "./hooks/use-room-connection";
+import { useVoiceConnection } from "./hooks/use-voice-connection";
 import RoomConfirmation from "./components/RoomConfirmation";
 import RoomOverview from "./components/RoomOverview";
 
@@ -89,13 +90,21 @@ function ConnectedRoom({
     "leave" | "terminate" | null
   >(null);
   const host = snapshot?.room.hostParticipantId === admission.participantId;
-  const busy = controller.state !== "connected" || controller.pending;
-
-  if (
+  const connected = controller.state === "connected";
+  const busy = !connected || controller.pending;
+  const terminal =
     controller.state === "closed" ||
     controller.state === "unavailable" ||
-    controller.state === "left"
-  ) {
+    controller.state === "left";
+  const voice = useVoiceConnection(
+    snapshot && !terminal ? admission.participantId : null,
+    settings,
+    controller.sendVoice,
+    connected,
+    snapshot?.voiceSessions,
+  );
+
+  if (terminal) {
     return (
       <main className="room-shell">
         <ThemeSelect />
@@ -130,6 +139,14 @@ function ConnectedRoom({
           <Button disabled={!snapshot} onClick={controller.copyInvitation}>
             <Link2 size={16} aria-hidden="true" /> Copy invitation
           </Button>
+          {voice.view?.capture === "available" && (
+            <Button aria-pressed={voice.view.muted} onClick={voice.toggleMute}>
+              {voice.view.muted ? "Unmute microphone" : "Mute microphone"}
+            </Button>
+          )}
+          {voice.view?.capture === "unavailable" && (
+            <Button onClick={voice.capture}>Enable microphone</Button>
+          )}
           <Button
             disabled={busy}
             onClick={() =>
@@ -162,9 +179,10 @@ function ConnectedRoom({
         <RoomOverview
           snapshot={snapshot}
           capacity={settings.maxParticipants}
-          connected={controller.state === "connected"}
+          connected={connected}
           chatMaxLength={settings.chatMaxLength}
           sendChat={controller.sendChat}
+          voice={voice}
         />
       )}
       {confirmation && host && (

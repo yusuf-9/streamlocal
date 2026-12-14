@@ -110,6 +110,8 @@ Local M2 implementation and evidence are recorded in [CONFORMANCE.md](CONFORMANC
 | M5.6 | Align TURN TTL (86,400s default) and recovery limits with `VOICE.md`                     | Config tests; mocked failure/retry tests; manual provider check                          |
 | M5.7 | Remove per-participant volume controls and legacy REST audio routes                      | UI audit and route inventory                                                             |
 
+M5 implementation and supporting evidence are recorded in [CONFORMANCE.md](CONFORMANCE.md#m5-local-and-development-provider-acceptance--2026-12-14).
+
 ---
 
 ## M3 — Video upload

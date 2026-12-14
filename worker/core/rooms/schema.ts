@@ -71,6 +71,31 @@ export const roomMigrations = [
       )`,
     ],
   },
+  {
+    version: 2,
+    statements: [
+      `CREATE TABLE voice_sessions (
+        participant_id TEXT PRIMARY KEY NOT NULL REFERENCES participants(id),
+        sfu_session_id TEXT,
+        publication_id TEXT,
+        audio_mid TEXT,
+        awaiting_answer INTEGER NOT NULL DEFAULT 0 CHECK (awaiting_answer IN (0, 1)),
+        status TEXT NOT NULL CHECK (status IN ('CONNECTING','CONNECTED','RECONNECTING','FAILED')),
+        mic_status TEXT NOT NULL CHECK (mic_status IN ('UNAVAILABLE','MUTED','UNMUTED')),
+        updated_at INTEGER NOT NULL
+      )`,
+      `CREATE TABLE voice_subscriptions (
+        participant_id TEXT NOT NULL REFERENCES voice_sessions(participant_id) ON DELETE CASCADE,
+        publication_id TEXT NOT NULL,
+        mid TEXT NOT NULL,
+        PRIMARY KEY (participant_id, publication_id)
+      )`,
+    ],
+  },
+  {
+    version: 3,
+    statements: ["ALTER TABLE voice_sessions ADD COLUMN pending_track_id TEXT"],
+  },
 ] as const;
 
 export const currentRoomSchemaVersion =

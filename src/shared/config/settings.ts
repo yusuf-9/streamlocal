@@ -26,7 +26,7 @@ const settingsSchema = z
     VIDEO_UPLOAD_MAX_RETRIES: nonnegative(3),
     PLAYBACK_REPORT_INTERVAL_SECONDS: positive(5),
     VOICE_TURN_CREDENTIAL_TTL_SECONDS: numberValue(
-      z.number().int().min(1).max(86_400),
+      z.number().int().min(1).max(172_800),
       86_400,
     ),
     VOICE_MAX_RECOVERY_ATTEMPTS: nonnegative(3),

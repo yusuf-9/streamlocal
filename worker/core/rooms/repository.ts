@@ -86,8 +86,34 @@ export class RoomRepository {
     return rows.length;
   }
 
+  /**
+   * Migrates recognized existing rooms atomically. An unknown or empty lookup
+   * remains read-only, as does an already current database.
+   */
+  private prepareExistingRoom(): boolean {
+    const version = this.schemaVersion();
+    if (version === null || version === 0 || version > currentRoomSchemaVersion)
+      return false;
+    if (version < currentRoomSchemaVersion) {
+      this.storage.transactionSync(() => this.applyMigrationsAfter(version));
+    }
+    return true;
+  }
+
+  private applyMigrationsAfter(version: number): void {
+    const sql = this.storage.sql;
+    for (const migration of roomMigrations) {
+      if (migration.version <= version) continue;
+      for (const statement of migration.statements) sql.exec(statement);
+      sql.exec(
+        "INSERT INTO schema_migrations (version) VALUES (?)",
+        migration.version,
+      );
+    }
+  }
+
   findRoom(): Room | null {
-    if (this.schemaVersion() !== currentRoomSchemaVersion) return null;
+    if (!this.prepareExistingRoom()) return null;
     const row = this.storage.sql
       .exec(
         `SELECT id, status, created_at AS createdAt, expires_at AS expiresAt,
@@ -109,13 +135,7 @@ export class RoomRepository {
       sql.exec(
         "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY NOT NULL)",
       );
-      for (const migration of roomMigrations) {
-        for (const statement of migration.statements) sql.exec(statement);
-        sql.exec(
-          "INSERT INTO schema_migrations (version) VALUES (?)",
-          migration.version,
-        );
-      }
+      this.applyMigrationsAfter(version);
       sql.exec(
         "INSERT INTO rooms (id, status, created_at, expires_at) VALUES (?, 'ACTIVE', ?, ?)",
         input.roomId,

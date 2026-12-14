@@ -64,7 +64,14 @@ export class RoomLifecycle {
    * membership change. Empty rooms retain their fixed expiry deadline.
    */
   schedule(room: Room): Promise<void> {
-    return this.context.storage.setAlarm(this.membership.nextDeadline(room));
+    const current = this.repository.findRoom();
+    if (current?.status !== "ACTIVE") return Promise.resolve();
+    return this.context.storage.setAlarm(
+      Math.min(
+        this.membership.nextDeadline(room),
+        this.cleanup.nextDeadline() ?? Infinity,
+      ),
+    );
   }
 
   /**
@@ -75,14 +82,16 @@ export class RoomLifecycle {
     const room = this.repository.findRoom();
     if (!room) return;
     if (room.status === "ACTIVE" && room.expiresAt > now) {
-      await this.schedule(this.reconcile(room, now));
+      const current = this.reconcile(room, now);
+      await this.cleanup.run(false);
+      await this.schedule(current);
       return;
     }
     if (room.status === "ACTIVE") {
       this.cleanup.begin(room.id, now);
       this.sockets.closeRoom("EXPIRED");
     }
-    await this.cleanup.run();
+    await this.cleanup.run(true);
   }
 
   private reconcile(room: Room, now: number): Room {

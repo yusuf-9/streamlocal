@@ -32,7 +32,7 @@ test("missing lookup stays read-only and failed creation rolls back migrations",
   );
 });
 
-test("creation commits one version, room, initial host and playback atomically", async () => {
+test("creation commits current migrations, room, initial host and playback atomically", async () => {
   const input = fixture();
   const room = env.ROOMS.getByName(input.roomId);
   await runInDurableObject(room, (_room, context) => {
@@ -51,7 +51,7 @@ test("creation commits one version, room, initial host and playback atomically",
     });
     const sql = context.storage.sql;
     expect(sql.exec("SELECT version FROM schema_migrations").toArray()).toEqual(
-      [{ version: 1 }],
+      [{ version: 1 }, { version: 2 }, { version: 3 }],
     );
     expect(sql.exec("SELECT status FROM participants").one().status).toBe(
       "DISCONNECTED",
@@ -89,4 +89,73 @@ test("legacy data is recognized and preserved", async () => {
       ).toEqual([{ name: "room_data" }]);
     },
   );
+});
+
+test("migrates a previously initialized room without losing admission or playback", async () => {
+  const input = fixture();
+  const room = env.ROOMS.getByName(input.roomId);
+  await runInDurableObject(room, (_room, context) => {
+    const repo = new RoomRepository(context.storage);
+    expect(repo.initialize(input)).toBe(true);
+    context.storage.transactionSync(() => {
+      const { sql } = context.storage;
+      sql.exec("DROP TABLE voice_subscriptions");
+      sql.exec("DROP TABLE voice_sessions");
+      sql.exec("DELETE FROM schema_migrations WHERE version >= 2");
+    });
+  });
+  await evictDurableObject(room);
+  await runInDurableObject(room, (_room, context) => {
+    const repo = new RoomRepository(context.storage);
+    expect(repo.findRoom()?.hostParticipantId).toBe(input.participantId);
+    expect(repo.participants()).toHaveLength(1);
+    expect(repo.playback().status).toBe("IDLE");
+    expect(
+      context.storage.sql
+        .exec("SELECT version FROM schema_migrations ORDER BY version")
+        .toArray(),
+    ).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }]);
+    expect(
+      context.storage.sql.exec("SELECT * FROM voice_sessions").toArray(),
+    ).toEqual([]);
+    expect(repo.findRoom()?.hostParticipantId).toBe(input.participantId);
+  });
+});
+
+test("adds unresolved track locators without replacing existing voice sessions", async () => {
+  const input = fixture();
+  const room = env.ROOMS.getByName(input.roomId);
+  await runInDurableObject(room, (_room, context) => {
+    const repo = new RoomRepository(context.storage);
+    expect(repo.initialize(input)).toBe(true);
+    context.storage.transactionSync(() => {
+      const { sql } = context.storage;
+      sql.exec("ALTER TABLE voice_sessions DROP COLUMN pending_track_id");
+      sql.exec("DELETE FROM schema_migrations WHERE version = 3");
+      sql.exec(
+        `INSERT INTO voice_sessions (participant_id, status, mic_status, updated_at)
+         VALUES (?, 'CONNECTED', 'UNMUTED', ?)`,
+        input.participantId,
+        input.createdAt,
+      );
+    });
+  });
+  await evictDurableObject(room);
+  await runInDurableObject(room, (_room, context) => {
+    expect(new RoomRepository(context.storage).findRoom()?.id).toBe(
+      input.roomId,
+    );
+    expect(
+      context.storage.sql
+        .exec(
+          "SELECT participant_id, status, mic_status, pending_track_id FROM voice_sessions",
+        )
+        .one(),
+    ).toEqual({
+      participant_id: input.participantId,
+      status: "CONNECTED",
+      mic_status: "UNMUTED",
+      pending_track_id: null,
+    });
+  });
 });

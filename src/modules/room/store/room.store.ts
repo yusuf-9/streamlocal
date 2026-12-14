@@ -1,5 +1,9 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
-import type { ChatMessage, RoomSnapshot } from "@/shared/contracts/domain";
+import type {
+  ChatMessage,
+  RoomSnapshot,
+  VoiceSession,
+} from "@/shared/contracts/domain";
 import type { ServerMessage } from "@/shared/contracts/realtime";
 
 type MembershipEvent = Extract<
@@ -41,6 +45,7 @@ export interface RoomState {
   applySnapshot(snapshot: RoomSnapshot): void;
   applyMembership(event: MembershipEvent): void;
   applyChatMessage(message: ChatMessage): void;
+  applyVoice(session: VoiceSession): void;
   queueChat(message: NewChatMessage): void;
   failChat(clientMessageId: string): void;
   reset(): void;
@@ -84,6 +89,25 @@ export function createRoomStore(): StoreApi<RoomState> {
               message.participantId !== snapshot.selfParticipantId ||
               clientMessageId !== message.clientMessageId,
           ),
+        };
+      }),
+    applyVoice: (session) =>
+      set(({ snapshot }) => {
+        if (
+          !snapshot ||
+          !snapshot.participants.some(({ id }) => id === session.participantId)
+        )
+          return {};
+        return {
+          snapshot: {
+            ...snapshot,
+            voiceSessions: [
+              ...snapshot.voiceSessions.filter(
+                ({ participantId }) => participantId !== session.participantId,
+              ),
+              session,
+            ],
+          },
         };
       }),
     queueChat: (message) =>
@@ -131,6 +155,9 @@ function reduceMembership(
     case "participant.left":
       return {
         ...snapshot,
+        voiceSessions: snapshot.voiceSessions.filter(
+          ({ participantId }) => participantId !== event.payload.participantId,
+        ),
         participants: participants.filter(
           ({ id }) => id !== event.payload.participantId,
         ),

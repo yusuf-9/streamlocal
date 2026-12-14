@@ -70,3 +70,26 @@ describe("Cloudflare TURN adapter", () => {
     ]);
   });
 });
+
+it("preserves the configured 24 hour default and accepts the provider's 48 hour ceiling", async () => {
+  const fetcher = vi.fn(async () =>
+    Response.json({
+      iceServers: [{ urls: "turn:x", username: "u", credential: "p" }],
+    }),
+  );
+  const turn = new CloudflareTurnCredentials(config, fetcher);
+  await turn.createCredentials(config.app.turnTtlSeconds);
+  await turn.createCredentials(172_800);
+  await expect(turn.createCredentials(172_801)).rejects.toThrow("lifetime");
+  expect(fetcher).toHaveBeenNthCalledWith(
+    1,
+    expect.any(String),
+    expect.objectContaining({ body: JSON.stringify({ ttl: 86_400 }) }),
+  );
+  expect(fetcher).toHaveBeenNthCalledWith(
+    2,
+    expect.any(String),
+    expect.objectContaining({ body: JSON.stringify({ ttl: 172_800 }) }),
+  );
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});

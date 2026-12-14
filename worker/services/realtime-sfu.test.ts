@@ -17,6 +17,7 @@ describe("Cloudflare Realtime SFU adapter", () => {
       .mockResolvedValueOnce(
         Response.json({
           sessionDescription: { type: "answer", sdp: "sfu-answer" },
+          tracks: [{ mid: "0", trackName: "microphone" }],
         }),
       );
     const sfu = new CloudflareRealtimeSfu(config, fetcher as typeof fetch);
@@ -39,6 +40,158 @@ describe("Cloudflare Realtime SFU adapter", () => {
           Authorization: "Bearer app-secret",
         }),
       }),
+    );
+  });
+
+  it("does not treat a failed track item as a successful publication", async () => {
+    const sfu = new CloudflareRealtimeSfu(
+      config,
+      vi.fn(async () =>
+        Response.json({
+          sessionDescription: { type: "answer", sdp: "provider-answer" },
+          tracks: [{ mid: "0", trackName: "mic", errorCode: "provider_error" }],
+        }),
+      ),
+    );
+    await expect(
+      sfu.publishTracks("session", { type: "offer", sdp: "offer" }, [
+        { mid: "0", trackName: "mic" },
+      ]),
+    ).rejects.toThrow("Realtime SFU");
+  });
+
+  it("correlates forced close by receiving session mid and accepts an already-closed item", async () => {
+    const fetcher = vi.fn(async () =>
+      Response.json({
+        tracks: [{ mid: "1", errorCode: "close_track_error" }],
+        requiresImmediateRenegotiation: false,
+      }),
+    );
+    const sfu = new CloudflareRealtimeSfu(config, fetcher);
+    await sfu.closeTracks("session", ["1"]);
+    expect(fetcher).toHaveBeenCalledWith(
+      "https://rtc.live.cloudflare.com/v1/apps/app-id/sessions/session/tracks/close",
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({ tracks: [{ mid: "1" }], force: true }),
+      }),
+    );
+  });
+
+  it("keeps the failed closure batch pending after closing at most 64 tracks per call", async () => {
+    const batchSizes: number[] = [];
+    const fetcher = vi.fn(
+      async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const { tracks } = JSON.parse(String(init?.body)) as {
+          tracks: Array<{ mid: string }>;
+        };
+        batchSizes.push(tracks.length);
+        return Response.json({
+          tracks: tracks.map(({ mid }) =>
+            mid === "64" && batchSizes.length === 2
+              ? { mid, errorCode: "internal_error" }
+              : { mid, errorCode: "close_track_error" },
+          ),
+        });
+      },
+    );
+    const sfu = new CloudflareRealtimeSfu(config, fetcher);
+    const mids = Array.from({ length: 65 }, (_, index) => String(index));
+    await expect(sfu.closeTracks("session", mids)).rejects.toThrow(
+      "closure failed",
+    );
+    await expect(sfu.closeTracks("session", mids)).resolves.toBeUndefined();
+    expect(batchSizes).toEqual([64, 1, 64, 1]);
+  });
+
+  it("distinguishes a correlated single-track rejection from an uncertain result", async () => {
+    const failure = {
+      sessionId: "publisher",
+      trackName: "microphone",
+      errorCode: "empty_track_error",
+    };
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          tracks: [failure],
+          requiresImmediateRenegotiation: false,
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          tracks: [failure],
+          requiresImmediateRenegotiation: true,
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ tracks: [{ errorCode: "not_found_track_error" }] }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ tracks: [{ ...failure, trackName: "different" }] }),
+      );
+    const sfu = new CloudflareRealtimeSfu(config, fetcher as typeof fetch);
+    const tracks = [{ sessionId: "publisher", trackName: "microphone" }];
+    await expect(sfu.subscribeTracks("receiver", tracks)).rejects.toMatchObject(
+      { reason: "subscription-rejected" },
+    );
+    await expect(sfu.subscribeTracks("receiver", tracks)).rejects.toMatchObject(
+      { reason: "upstream" },
+    );
+    await expect(sfu.subscribeTracks("receiver", tracks)).rejects.toMatchObject(
+      { reason: "subscription-rejected" },
+    );
+    await expect(sfu.subscribeTracks("receiver", tracks)).rejects.toMatchObject(
+      { reason: "upstream" },
+    );
+  });
+
+  it("distinguishes empty inspection, a matching mid and an ended session", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ tracks: [] }))
+      .mockResolvedValueOnce(
+        Response.json({
+          tracks: [
+            { location: "remote", trackName: "publication", mid: "2" },
+            { location: "local", trackName: "different", mid: "0" },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ errorCode: "session_error" }, { status: 410 }),
+      );
+    const sfu = new CloudflareRealtimeSfu(config, fetcher as typeof fetch);
+    await expect(sfu.findTrackMids("receiver", "publication")).resolves.toEqual(
+      [],
+    );
+    await expect(sfu.findTrackMids("receiver", "publication")).resolves.toEqual(
+      ["2"],
+    );
+    await expect(
+      sfu.findTrackMids("receiver", "publication"),
+    ).resolves.toBeNull();
+    expect(fetcher).toHaveBeenCalledWith(
+      expect.stringContaining("/sessions/receiver"),
+      expect.objectContaining({ method: "GET" }),
+    );
+  });
+
+  it("confirms a gone session after a rejected forced close", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ errorCode: "session_error" }, { status: 425 }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ errorCode: "session_error" }, { status: 410 }),
+      );
+    const sfu = new CloudflareRealtimeSfu(config, fetcher as typeof fetch);
+    await sfu.closeTracks("session", ["1"]);
+    expect(fetcher).toHaveBeenNthCalledWith(
+      2,
+      "https://rtc.live.cloudflare.com/v1/apps/app-id/sessions/session",
+      expect.objectContaining({ method: "GET", redirect: "manual" }),
     );
   });
 

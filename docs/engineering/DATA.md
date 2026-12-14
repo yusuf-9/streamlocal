@@ -90,18 +90,21 @@ Exactly one upload per video. Ownership immutable. Persist aggregate segment cou
 
 Initialize one record on room creation. Persist host commands, host reassignment and periodic host position updates. PLAYING position is stored position plus elapsed seconds, capped at available duration. Individual playback positions and buffering states are transient. Discard resets to IDLE and zero. No event history.
 
-## Voice sessions (92 — provisional)
+## Voice sessions (92)
 
 | voice_sessions column | Type    | Constraint                                  |
 | --------------------- | ------- | ------------------------------------------- |
 | participant_id        | TEXT    | PK, FK participants.id                      |
 | sfu_session_id        | TEXT    | Nullable                                    |
-| audio_track_name      | TEXT    | Nullable                                    |
+| publication_id        | TEXT    | Nullable UUID; also the SFU track name      |
+| audio_mid             | TEXT    | Nullable; required for forced closure       |
+| pending_track_id      | TEXT    | Nullable UUID of an unresolved allocation   |
+| awaiting_answer       | INTEGER | Boolean                                     |
 | status                | TEXT    | CONNECTING, CONNECTED, RECONNECTING, FAILED |
 | mic_status            | TEXT    | UNAVAILABLE, MUTED, UNMUTED                 |
 | updated_at            | INTEGER |                                             |
 
-At most one record per participant. Persist SFU session and track identifiers for recovery and cleanup. Do not persist TURN credentials, SDP or ICE candidates. Speaking detection is entirely client-side via Web Audio API. Delete voice records on permanent departure. No history or recordings. Voice status independent of participant connection status. Revisit SFU-specific fields against Cloudflare's actual API during voice specification.
+At most one record per participant. `voice_subscriptions` stores the participant and publication key together with its receiving mid, which is scoped to the receiver's SFU session. These locators allow subscription deduplication and forced closure. Version 2 adds both tables transactionally to existing recognized databases. Version 3 adds the pending track locator. A lookup of a missing room stays read-only. Departing participants' voice rows and subscriptions are deleted. A durable SFU cleanup task retains the retired session ID, its known mids and the publication UUID of any unresolved allocation. When inspection discovers the allocated mids, the task stores them and clears the unresolved UUID before external closure. The snapshot maps to the public voice session and does not include provider session IDs, SDP, ICE candidates or TURN credentials. Speaking detection is entirely client-side.
 
 ## R2 object keys (93)
 
@@ -127,7 +130,7 @@ One progressively updated playlist finalized on completion. Captions optional. I
 | next_retry_at        | INTEGER |                        |
 | created_at           | INTEGER |                        |
 
-Persist tasks before external deletion. Delete successful tasks immediately; reschedule failures with exponential backoff. Process through Durable Object Alarms. Delete remaining SQLite data only after external cleanup succeeds on termination. No permanent cleanup history. SFU cleanup requirements provisional.
+Persist tasks before external deletion. Delete successful tasks immediately; reschedule failures with exponential backoff. Process through Durable Object Alarms. Delete remaining SQLite data only after external cleanup succeeds on termination. No permanent cleanup history. SFU tasks can run while the room remains active and share the room alarm with membership deadlines.
 
 ## Consistency and transactions (95)
 
@@ -142,4 +145,4 @@ Persist tasks before external deletion. Delete successful tasks immediately; res
 
 ## Deferred details
 
-Exact SQL migration implementation, numerical limits, retry timings, R2 verification protocol and media authorization contracts are not yet specified. Voice resource fields and cleanup must be validated against the provider API. This document records confirmed logical schemas, not executable DDL.
+Exact SQL migration implementation, numerical limits, retry timings, R2 verification protocol and media authorization contracts are not yet specified. This document records logical schemas, not executable DDL.

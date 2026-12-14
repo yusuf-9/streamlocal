@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { useDependencies } from "@/app/contexts/dependency.context";
@@ -7,7 +7,7 @@ import type { PublicSettings } from "@/shared/config/settings";
 import type { AdmissionResponse } from "@/shared/contracts/http";
 import { ERROR_MESSAGES } from "@/shared/contracts/http";
 import { roomPath } from "@/shared/contracts/paths";
-import type { ServerMessage } from "@/shared/contracts/realtime";
+import type { ServerMessage, VoiceRequest } from "@/shared/contracts/realtime";
 import { useRoomStoreApi } from "../contexts/store.context";
 import type { RoomState } from "../store/room.store";
 import {
@@ -22,6 +22,7 @@ interface Controller {
   pending: boolean;
   reason: "EXPIRED" | "TERMINATED" | null;
   request: (command: Command) => Promise<void>;
+  sendVoice: RoomConnection["sendVoice"];
   sendChat: (body: string, clientMessageId?: string) => void;
   copyInvitation: () => Promise<void>;
 }
@@ -138,7 +139,21 @@ export function useRoomConnection(
     }
   }
 
-  return { state, pending, reason, request, sendChat, copyInvitation };
+  const sendVoice = useCallback<Controller["sendVoice"]>(
+    (request: VoiceRequest) =>
+      active.current?.sendVoice(request) ??
+      Promise.resolve([null, "UNAVAILABLE"]),
+    [],
+  );
+  return {
+    state,
+    pending,
+    reason,
+    request,
+    sendChat,
+    sendVoice,
+    copyInvitation,
+  };
 }
 
 /**
@@ -147,6 +162,11 @@ export function useRoomConnection(
  */
 function deliverRoomFrame(state: RoomState, frame: ServerMessage): void {
   switch (frame.type) {
+    case "voice.track.published":
+    case "voice.track.removed":
+    case "voice.participant.updated":
+      state.applyVoice(frame.payload);
+      return;
     case "room.snapshot":
       state.applySnapshot(frame.payload);
       return;

@@ -1,6 +1,6 @@
 # Voice conferencing specification
 
-Status: Approved decisions 125–133; provider-specific contracts remain provisional.
+Status: Approved decisions 125–133 with documented Cloudflare API details for M5.
 
 ## Topology (125)
 
@@ -14,7 +14,7 @@ After room.snapshot, request temporary TURN credentials, create the PeerConnecti
 
 ## Subscriptions (127)
 
-Automatically subscribe to new publications and close unavailable subscriptions, releasing audio resources. Replace subscriptions when session or track identifiers change. Serialize subscription changes through the negotiation queue. Maintain participant-to-track mapping for playback and activity analysis. Remote audio autoplays where permitted. No manual subscription controls. Mute disables the local track without unpublishing; unmute requires no renegotiation.
+Automatically subscribe to new publications and close unavailable subscriptions, releasing audio resources. Replace subscriptions when session or track identifiers change. Serialize subscription changes through the negotiation queue. Maintain participant-to-track mapping for playback and activity analysis. Remote audio autoplays where permitted. A definitive rejection of an individual subscription uses the voice retry interval and attempt limit while established audio continues. The existing voice retry action retries failed subscriptions when automatic retries are exhausted. No per-subscription controls. Mute disables the local track without unpublishing; unmute requires no renegotiation.
 
 ## Recovery (128)
 
@@ -22,11 +22,11 @@ Attempt ICE restart if supported; if unsuccessful, recreate PeerConnection and S
 
 ## Cleanup (129)
 
-Temporary WebSocket loss does not immediately terminate voice. Explicit departure, grace expiry, session replacement and room termination trigger applicable server-side track closure. Persist failed cleanup and retry via DO alarms. Clients close PeerConnections, stop microphone tracks and release audio analysis resources on departure or termination. TURN credentials expire naturally. Exact provider cleanup operations remain provisional.
+Temporary WebSocket loss does not immediately terminate voice. Explicit departure, grace expiry, session replacement and room termination trigger applicable server-side track closure. Persist failed cleanup and retry via DO alarms. Clients close PeerConnections, stop microphone tracks and release audio analysis resources on departure or termination. TURN credentials expire naturally. Provider closure and retry semantics are given below.
 
 ## Speaking activity (130)
 
-Use Web Audio AnalyserNode on local and subscribed remote tracks. Calculate RMS amplitude every 100 ms by default, with configurable threshold and 300 ms hold after activity falls below threshold. Muted participants never appear speaking. Release analysis resources on track removal. No server processing, events or persistence.
+Use Web Audio AnalyserNode on local and subscribed remote tracks. Calculate RMS amplitude every 100 ms by default, with configurable threshold and 300 ms hold after activity falls below threshold. Muted participants never appear speaking. Release analysis resources on track removal. The Enable audio control can resume suspended speaking analysis even when remote playback is absent or has already started. No server processing, events or persistence.
 
 ## Capture (131)
 
@@ -61,6 +61,9 @@ Deployment-level configuration only. Verify TURN TTL against provider API; tune 
 
 Isolate voice errors from video/chat and unaffected subscriptions where possible. Bound automatic retries, offer manual retry, and log diagnostics without credentials.
 
-## Provider-specific follow-up
+## Cloudflare provider contract
 
-Decisions 92 and 105 remain provisional: persist session and publication identifiers and voice/mic status, but not SDP, ICE candidates or TURN credentials. Finalize exact track identifiers (including those required for closure), request/response schemas, SDP negotiation sequence, ICE restart support, TURN TTL and cleanup semantics against the actual Cloudflare API before implementation. The approved logical voice contracts are connect, publish, subscribe, renegotiate, TURN credential issuance, mute and status; publication/removal and participant updates are broadcast. Exact provider payloads have not been verified here.
+- `POST /apps/{appId}/sessions/new` creates a session without a body. The session ID stays in the room server. For publication, send an endpoint offer with `location: local`, the offered audio mid and a server-assigned publication UUID as the track name to `POST /sessions/{sessionId}/tracks/new`. Verify the individual track result and apply the returned answer. [Connection API](https://developers.cloudflare.com/realtime/sfu/api/), [OpenAPI schema](https://developers.cloudflare.com/realtime/static/realtime-api-2024-05-21.yaml)
+- For reception, resolve the publishing session and track name from current room membership. Send a remote track request without endpoint SDP to the receiving session's `tracks/new`. Map the receiving mid before applying the returned offer. Send the browser's answer to `PUT /sessions/{sessionId}/renegotiate` before starting a later mutation. Wait for the first media exchange to connect before adding subsequent tracks. [Connection patterns](https://developers.cloudflare.com/realtime/sfu/get-started/connection-patterns/)
+- Force close known mids on their owning session with `PUT /sessions/{sessionId}/tracks/close`. Verify each item and batch closure into requests of at most 64 mids. Journal the publication UUID before track creation and inspect the retired session for its allocated mid when the result is uncertain. Store a discovered mid durably before requesting closure so an interrupted close can retry by mid. Keep the unresolved cleanup task after an empty inspection because an in-flight mutation may still allocate the track. The provider's correlated `close_track_error` means that track is gone. Session inspection HTTP 410 means the session has ended. Closure tasks survive provider errors. Cloudflare documents no browser SFU ICE restart exchange, so M5 replaces the connection and restores publications when the established connection fails or SDP acceptance is unknown. A lost SDP response does not trigger replay on the same session. [Negotiation and recovery](https://developers.cloudflare.com/realtime/sfu/concepts/negotiation/), [Connection errors](https://developers.cloudflare.com/realtime/sfu/observability/error-codes/)
+- TURN uses `POST /v1/turn/keys/{keyId}/credentials/generate-ice-servers` with a TTL in seconds. The default remains 86,400 seconds. The current provider ceiling is 172,800 seconds. The SFU API documents 50 operations per session per second and 64 tracks per request. This application serializes negotiations and creates one track per request. [TURN credentials](https://developers.cloudflare.com/realtime/turn/generate-credentials/), [TURN limits](https://developers.cloudflare.com/realtime/turn/faq/), [SFU limits](https://developers.cloudflare.com/realtime/sfu/platform/limits/)

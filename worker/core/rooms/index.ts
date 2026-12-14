@@ -16,6 +16,12 @@ import { errorPayload, errorResponse } from "../server/errors";
 import { RoomRepository } from "./repository";
 import { RoomLifecycle } from "./lifecycle";
 import { RoomCleanup } from "./cleanup";
+import { RoomVoice, type VoiceProviders } from "./voice";
+import { VoiceRepository } from "./voice-repository";
+import Config from "../config";
+import { CloudflareRealtimeSfu } from "../../services/realtime-sfu";
+import { CloudflareTurnCredentials } from "../../services/turn";
+
 import { RoomChat, type ChatSendOutcome } from "./chat";
 import { RoomMembership } from "./membership";
 import { RoomSockets, principalSchema } from "./sockets";
@@ -46,6 +52,8 @@ export class Room extends DurableObject<WorkerBindings> {
   private readonly chat: RoomChat;
   private readonly sockets: RoomSockets;
   private readonly lifecycle: RoomLifecycle;
+  private readonly voiceRepository: VoiceRepository;
+  private readonly voice: RoomVoice;
   private readonly lifetimeMs: number;
 
   constructor(
@@ -55,6 +63,10 @@ export class Room extends DurableObject<WorkerBindings> {
     randomId: () => string = () => crypto.randomUUID(),
     deletePrefix: (prefix: string) => Promise<void> = (prefix) =>
       deleteR2Prefix(env.MEDIA, prefix),
+    providers: VoiceProviders = {
+      sfu: () => new CloudflareRealtimeSfu(new Config(env)),
+      turn: () => new CloudflareTurnCredentials(new Config(env)),
+    },
   ) {
     super(context, env);
     const settings = parseSettings(env);
@@ -62,10 +74,33 @@ export class Room extends DurableObject<WorkerBindings> {
     this.lifetimeMs = settings.roomTtlSeconds * 1000;
     this.repository = new RoomRepository(context.storage);
     this.authorization = new RoomAuthorization(graceMs);
+    this.voiceRepository = new VoiceRepository(context.storage);
+    const cleanup = new RoomCleanup(
+      context.storage,
+      clock,
+      randomId,
+      deletePrefix,
+      () => providers.sfu(),
+      (now) => {
+        for (const session of this.voiceRepository.snapshot())
+          this.voice.retire(session.participantId, now);
+      },
+      () => this.voice.hasPendingOperations(),
+    );
+    this.voice = new RoomVoice(
+      this.repository,
+      this.voiceRepository,
+      cleanup,
+      providers,
+      settings.turnTtlSeconds,
+      clock,
+      randomId,
+    );
     this.membership = new RoomMembership(
       this.repository,
       settings.maxParticipants,
       graceMs,
+      (id, now) => this.voice.retire(id, now),
     );
     this.chat = new RoomChat(this.repository, settings.chatMaxLength, randomId);
     this.sockets = new RoomSockets(context);
@@ -74,7 +109,7 @@ export class Room extends DurableObject<WorkerBindings> {
       this.repository,
       this.membership,
       this.sockets,
-      new RoomCleanup(context.storage, clock, randomId, deletePrefix),
+      cleanup,
     );
   }
 
@@ -190,7 +225,7 @@ export class Room extends DurableObject<WorkerBindings> {
         upload: null,
         playback: this.repository.playback(),
         participantPlaybacks: [],
-        voiceSessions: [],
+        voiceSessions: this.voiceRepository.snapshot(),
       },
     });
     this.sockets.broadcast(events, member.id);
@@ -288,6 +323,41 @@ export class Room extends DurableObject<WorkerBindings> {
               [{ type: "chat.message", payload: delivery.message }],
               identity.participantId,
             );
+          break;
+        }
+        case "voice.connect":
+        case "voice.publish":
+        case "voice.subscribe":
+        case "voice.renegotiate":
+        case "voice.turn.credentials":
+        case "voice.mute":
+        case "voice.status": {
+          const authorized = () => {
+            const current = this.lifecycle.activeRoom(this.clock());
+            return Boolean(
+              current &&
+              this.sockets.identity(socket)?.participantId ===
+                identity.participantId &&
+              socket.readyState === WebSocket.OPEN,
+            );
+          };
+          try {
+            const [reply, error] = await this.voice.handle(parsed.message, {
+              participantId: identity.participantId,
+              authorized,
+              broadcast: (event) =>
+                this.sockets.broadcast([event], identity.participantId),
+            });
+            if (!authorized()) break;
+            if (reply) this.sockets.send(socket, reply);
+            else this.replyError(socket, error, requestId);
+          } catch (error: unknown) {
+            // The provider or persistence operation failed. The browser can
+            // replace uncertain negotiation state without losing membership.
+            if (authorized()) this.replyError(socket, "UNAVAILABLE", requestId);
+            if (!(error instanceof Error))
+              console.error("Voice command failed with an unexpected value.");
+          }
           break;
         }
         default:

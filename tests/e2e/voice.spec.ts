@@ -1,0 +1,415 @@
+import { expect, test, type BrowserContext } from "@playwright/test";
+
+async function fixture(
+  context: BrowserContext,
+  origin: string,
+  microphoneAllowed: boolean,
+) {
+  await context.route("**/*", (route) =>
+    route
+      .request()
+      .url()
+      .startsWith(origin + "/")
+      ? route.continue()
+      : route.abort(),
+  );
+  await context.addInitScript((initialAllowed) => {
+    const offer =
+      "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=sendonly\r\n";
+    let allowed = initialAllowed;
+    let speaking = false;
+    window.addEventListener("fixture-speak", () => {
+      speaking = true;
+    });
+    window.addEventListener("fixture-allow-microphone", () => {
+      allowed = true;
+    });
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+      value: async () => {
+        if (!allowed)
+          throw new DOMException(
+            "Fixture microphone denied",
+            "NotAllowedError",
+          );
+        const audio = new AudioContext();
+        const stream = audio.createMediaStreamDestination().stream;
+        window.addEventListener(
+          "pagehide",
+          () => {
+            void audio.close();
+          },
+          { once: true },
+        );
+        return stream;
+      },
+    });
+
+    class FixturePeer extends EventTarget {
+      connectionState = "new";
+      iceGatheringState = "complete";
+      localDescription: RTCSessionDescriptionInit | null = null;
+
+      constructor() {
+        super();
+        window.addEventListener("fixture-connect-voice", () =>
+          this.connected(),
+        );
+        window.addEventListener("fixture-fail-voice", () => {
+          if (this.connectionState === "closed") return;
+          this.connectionState = "failed";
+          this.dispatchEvent(new Event("connectionstatechange"));
+        });
+      }
+
+      addTransceiver() {
+        return { mid: "0" };
+      }
+      async createOffer() {
+        return { type: "offer", sdp: offer };
+      }
+      async createAnswer() {
+        return { type: "answer", sdp: "fixture-answer" };
+      }
+      async setLocalDescription(value: RTCSessionDescriptionInit) {
+        this.localDescription = value;
+        if (value.type === "answer") this.connected();
+      }
+      async setRemoteDescription(value: RTCSessionDescriptionInit) {
+        if (value.type === "answer") this.connected();
+      }
+      close() {
+        this.connectionState = "closed";
+      }
+
+      private connected() {
+        if (this.connectionState === "connected") return;
+        this.connectionState = "connected";
+        queueMicrotask(() =>
+          this.dispatchEvent(new Event("connectionstatechange")),
+        );
+      }
+    }
+
+    class FixtureAudioContext extends AudioContext {
+      private analysisSuspended = false;
+
+      override get state(): AudioContextState {
+        return this.analysisSuspended ? "suspended" : super.state;
+      }
+
+      override createAnalyser(): AnalyserNode {
+        this.analysisSuspended = true;
+        const analyser = super.createAnalyser();
+        analyser.getFloatTimeDomainData = (samples) => {
+          samples.fill(speaking ? 0.1 : 0);
+        };
+        return analyser;
+      }
+
+      override async resume(): Promise<void> {
+        await super.resume();
+        this.analysisSuspended = false;
+        this.dispatchEvent(new Event("statechange"));
+      }
+    }
+
+    Object.assign(window, {
+      AudioContext: FixtureAudioContext,
+      RTCPeerConnection: FixturePeer,
+      turnstile: {
+        render: (
+          _container: HTMLElement,
+          options: { callback: (token: string) => void },
+        ) => {
+          queueMicrotask(() => options.callback("local-browser-challenge"));
+          return "fixture-widget";
+        },
+        remove: () => undefined,
+      },
+    });
+  }, microphoneAllowed);
+}
+
+test("a listener enables the microphone later and keeps mute after voice replacement", async ({
+  browser,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("Expected a loopback test origin.");
+  const hostContext = await browser.newContext({ baseURL });
+  const guestContext = await browser.newContext({ baseURL });
+  try {
+    await Promise.all([
+      fixture(hostContext, baseURL, true),
+      fixture(guestContext, baseURL, false),
+    ]);
+    const host = await hostContext.newPage();
+    const guest = await guestContext.newPage();
+
+    const sent: Array<{
+      type?: string;
+      payload?: { micStatus?: string; status?: string };
+    }> = [];
+    let releaseConnectingStatus: (() => void) | undefined;
+    let holdConnectingStatus = true;
+    let rejectReplacements = false;
+    let rejectFirstSubscription = true;
+    let disconnectOnFailureReport = true;
+    await guest.routeWebSocket("**/api/rooms/*/ws", (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => {
+        const frame = JSON.parse(
+          typeof message === "string" ? message : message.toString("utf8"),
+        );
+        sent.push(frame);
+        if (
+          frame.type === "voice.subscribe" &&
+          !frame.payload.remove &&
+          rejectFirstSubscription
+        ) {
+          rejectFirstSubscription = false;
+          socket.send(
+            JSON.stringify({
+              type: "error",
+              requestId: frame.requestId,
+              payload: {
+                code: "NOT_FOUND",
+                message: "The requested resource was not found.",
+              },
+            }),
+          );
+          return;
+        }
+        if (
+          frame.type === "voice.status" &&
+          frame.payload.status === "CONNECTING" &&
+          holdConnectingStatus
+        ) {
+          holdConnectingStatus = false;
+          releaseConnectingStatus = () => server.send(message);
+          return;
+        }
+        if (
+          frame.type === "voice.status" &&
+          frame.payload.status === "FAILED" &&
+          disconnectOnFailureReport
+        ) {
+          disconnectOnFailureReport = false;
+          void socket.close({ code: 1011 });
+          return;
+        }
+        if (rejectReplacements && frame.type === "voice.connect") {
+          socket.send(
+            JSON.stringify({
+              type: "error",
+              requestId: frame.requestId,
+              payload: {
+                code: "UNAVAILABLE",
+                message: "This service is temporarily unavailable.",
+              },
+            }),
+          );
+          return;
+        }
+        server.send(message);
+      });
+    });
+
+    await host.goto("/");
+    await host.getByRole("textbox", { name: "Display name" }).fill("Host");
+    await host.getByRole("button", { name: "Create room" }).click();
+    await expect(
+      host
+        .locator("header.room-header")
+        .getByRole("button", { name: "Mute microphone" }),
+    ).toBeVisible();
+    await expect(
+      host.getByRole("button", { name: "Enable audio" }),
+    ).toBeVisible();
+    await host.getByRole("button", { name: "Enable audio" }).click();
+    await expect(
+      host.getByRole("button", { name: "Enable audio" }),
+    ).toBeHidden();
+    const hostRow = host
+      .getByRole("listitem")
+      .filter({ has: host.getByText("Host", { exact: true }) });
+    await host.evaluate(() => window.dispatchEvent(new Event("fixture-speak")));
+    await expect(hostRow.getByText("Speaking", { exact: true })).toBeVisible();
+    await expect(
+      hostRow.getByText("Mic unmuted", { exact: true }),
+    ).toBeVisible();
+    await guest.goto(host.url());
+    await guest.getByRole("textbox", { name: "Display name" }).fill("Guest");
+    await guest.getByRole("button", { name: "Join room" }).click();
+    await expect(
+      guest.getByRole("button", { name: "Enable microphone" }),
+    ).toBeVisible();
+    await expect.poll(() => releaseConnectingStatus !== undefined).toBe(true);
+    await guest.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-connect-voice")),
+    );
+    releaseConnectingStatus?.();
+    await expect
+      .poll(() =>
+        sent.some(
+          ({ type, payload }) =>
+            type === "voice.status" && payload?.status === "CONNECTED",
+        ),
+      )
+      .toBe(true);
+    await expect
+      .poll(() => sent.some(({ type }) => type === "voice.renegotiate"))
+      .toBe(true);
+    const guestRow = host
+      .getByRole("listitem")
+      .filter({ has: host.getByText("Guest", { exact: true }) });
+    await expect(
+      guestRow.getByText("Mic unavailable", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      guestRow.getByText("Voice connected", { exact: true }),
+    ).toBeVisible();
+    expect(sent.some(({ type }) => type === "voice.publish")).toBe(false);
+    expect(sent.filter(({ type }) => type === "voice.subscribe")).toHaveLength(
+      2,
+    );
+    expect(sent.filter(({ type }) => type === "voice.connect")).toHaveLength(1);
+
+    await guest.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-allow-microphone")),
+    );
+    await guest.getByRole("button", { name: "Enable microphone" }).click();
+    await expect
+      .poll(() => sent.filter(({ type }) => type === "voice.publish").length)
+      .toBe(1);
+    expect(sent.filter(({ type }) => type === "voice.connect")).toHaveLength(1);
+    await expect(
+      guestRow.getByText("Mic unmuted", { exact: true }),
+    ).toBeVisible();
+    await guest
+      .locator("header.room-header")
+      .getByRole("button", { name: "Mute microphone" })
+      .click();
+    await expect(
+      guestRow.getByText("Voice connected", { exact: true }),
+    ).toBeVisible();
+    await expect(host.getByText("Mic muted", { exact: true })).toBeVisible();
+
+    const afterMute = sent.length;
+    await guest.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-fail-voice")),
+    );
+    await expect
+      .poll(() => sent.filter(({ type }) => type === "voice.connect").length)
+      .toBe(2);
+    await expect
+      .poll(() =>
+        sent
+          .slice(afterMute)
+          .some(
+            ({ type, payload }) =>
+              type === "voice.mute" && payload?.micStatus === "MUTED",
+          ),
+      )
+      .toBe(true);
+    await expect(
+      guest.getByRole("button", { name: "Unmute microphone" }),
+    ).toBeVisible();
+    await expect(host.getByText("Mic muted", { exact: true })).toBeVisible();
+    rejectReplacements = true;
+    await guest.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-fail-voice")),
+    );
+    await expect(
+      guest.getByRole("button", { name: "Retry voice" }),
+    ).toBeVisible({ timeout: 10_000 });
+    expect(sent.filter(({ type }) => type === "voice.connect")).toHaveLength(5);
+    await expect(
+      host.getByText("Voice unavailable", { exact: true }),
+    ).toBeVisible();
+    expect(
+      sent.filter(
+        ({ type, payload }) =>
+          type === "voice.status" && payload?.status === "FAILED",
+      ),
+    ).toHaveLength(2);
+    rejectReplacements = false;
+    await guest.getByRole("button", { name: "Retry voice" }).click();
+    await expect
+      .poll(() => sent.filter(({ type }) => type === "voice.connect").length)
+      .toBe(6);
+    await expect(host.getByText("Mic muted", { exact: true })).toBeVisible();
+  } finally {
+    await Promise.all([hostContext.close(), guestContext.close()]);
+  }
+});
+
+test("voice assignments recover a lost acknowledgement and socket without replacing the peer", async ({
+  browser,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("Expected a loopback test origin.");
+  const context = await browser.newContext({ baseURL });
+  try {
+    await fixture(context, baseURL, true);
+    const host = await context.newPage();
+    const acknowledged: string[] = [];
+    const muteRequests = new Map<string, string>();
+    let voiceConnections = 0;
+    let dropMuteAck = false;
+    let lostMuteAck = false;
+    let disconnectOnMute = false;
+    await host.routeWebSocket("**/api/rooms/*/ws", (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => {
+        const frame = JSON.parse(
+          typeof message === "string" ? message : message.toString("utf8"),
+        );
+        if (frame.type === "voice.connect") voiceConnections += 1;
+        if (frame.type === "voice.mute") {
+          muteRequests.set(frame.requestId, frame.payload.micStatus);
+          if (disconnectOnMute) {
+            disconnectOnMute = false;
+            void socket.close({ code: 1011 });
+            return;
+          }
+        }
+        server.send(message);
+      });
+      server.onMessage((message) => {
+        const frame = JSON.parse(
+          typeof message === "string" ? message : message.toString("utf8"),
+        );
+        if (frame.type === "voice.mute.updated") {
+          const sent = muteRequests.get(frame.requestId);
+          if (sent === "MUTED" && dropMuteAck) {
+            dropMuteAck = false;
+            lostMuteAck = true;
+            return;
+          }
+          if (sent && sent !== "UNAVAILABLE") acknowledged.push(sent);
+        }
+        socket.send(message);
+      });
+    });
+    await host.goto("/");
+    await host.getByRole("textbox", { name: "Display name" }).fill("Host");
+    await host.getByRole("button", { name: "Create room" }).click();
+    await expect.poll(() => acknowledged).toEqual(["UNMUTED"]);
+    dropMuteAck = true;
+    await host.getByRole("button", { name: "Mute microphone" }).click();
+    await expect.poll(() => lostMuteAck).toBe(true);
+    await host.getByRole("button", { name: "Unmute microphone" }).click();
+    await expect
+      .poll(() => acknowledged, { timeout: 22_000 })
+      .toEqual(["UNMUTED", "UNMUTED"]);
+    expect(voiceConnections).toBe(1);
+    disconnectOnMute = true;
+    await host.getByRole("button", { name: "Mute microphone" }).click();
+    await expect
+      .poll(() => acknowledged)
+      .toEqual(["UNMUTED", "UNMUTED", "MUTED"]);
+    expect(voiceConnections).toBe(1);
+  } finally {
+    await context.close();
+  }
+});

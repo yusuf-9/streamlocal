@@ -1,4 +1,8 @@
-import type { RoomSnapshot } from "@/shared/contracts/domain";
+import Button from "@/common/components/Button";
+import type { VoiceView } from "../services/voice-connection";
+import type { useVoiceConnection } from "../hooks/use-voice-connection";
+import type { RoomSnapshot, VoiceSession } from "@/shared/contracts/domain";
+import type { MicStatus, VoiceStatus } from "@/shared/contracts/voice";
 import ChatPanel from "./ChatPanel";
 
 interface Props {
@@ -6,6 +10,7 @@ interface Props {
   capacity: number;
   connected: boolean;
   chatMaxLength: number;
+  voice: ReturnType<typeof useVoiceConnection>;
   sendChat: (body: string, clientMessageId?: string) => void;
 }
 
@@ -27,8 +32,9 @@ export default function RoomOverview({
   connected,
   chatMaxLength,
   sendChat,
+  voice,
 }: Props) {
-  const { room, participants, selfParticipantId } = snapshot;
+  const { room, participants, selfParticipantId, voiceSessions } = snapshot;
   const host = participants.find(({ id }) => id === room.hostParticipantId);
   const guests = participants
     .filter(({ id }) => id !== room.hostParticipantId)
@@ -43,6 +49,24 @@ export default function RoomOverview({
         <h2 id="participants-heading">
           Participants ({participants.length}/{capacity})
         </h2>
+        <div className="room-actions" aria-label="Voice controls">
+          {(voice.view?.status === "FAILED" ||
+            voice.view?.subscriptionUnavailable) && (
+            <>
+              <span role="status">
+                {voice.view.status === "FAILED"
+                  ? "Voice unavailable"
+                  : "Some voice audio is unavailable"}
+              </span>
+              <Button disabled={!connected} onClick={voice.retry}>
+                Retry voice
+              </Button>
+            </>
+          )}
+          {voice.view?.audioBlocked && (
+            <Button onClick={voice.enableAudio}>Enable audio</Button>
+          )}
+        </div>
         <ul className="participant-list">
           {ordered.map((participant) => (
             <li
@@ -67,6 +91,13 @@ export default function RoomOverview({
                   ? "Connected"
                   : "Reconnecting"}
               </span>
+              <VoiceIndicator
+                session={voiceSessions.find(
+                  ({ participantId }) => participantId === participant.id,
+                )}
+                speaking={voice.view?.speaking.has(participant.id) ?? false}
+                local={participant.id === selfParticipantId ? voice.view : null}
+              />
             </li>
           ))}
         </ul>
@@ -92,5 +123,46 @@ export default function RoomOverview({
         sendChat={sendChat}
       />
     </div>
+  );
+}
+
+const microphoneStatusLabel: Record<MicStatus, string> = {
+  MUTED: "Mic muted",
+  UNMUTED: "Mic unmuted",
+  UNAVAILABLE: "Mic unavailable",
+};
+
+const voiceStatusLabel: Record<VoiceStatus, string> = {
+  FAILED: "Voice unavailable",
+  RECONNECTING: "Voice reconnecting",
+  CONNECTED: "Voice connected",
+  CONNECTING: "Voice connecting",
+};
+
+function VoiceIndicator({
+  session,
+  speaking,
+  local,
+}: {
+  session?: VoiceSession;
+  speaking: boolean;
+  local: VoiceView | null;
+}) {
+  const status = local?.status ?? session?.status;
+  const micStatus =
+    local?.capture === "available"
+      ? local.muted
+        ? "MUTED"
+        : "UNMUTED"
+      : local?.capture === "unavailable"
+        ? "UNAVAILABLE"
+        : session?.micStatus;
+
+  return (
+    <>
+      <span>{microphoneStatusLabel[micStatus ?? "UNAVAILABLE"]}</span>
+      {status && <span>{voiceStatusLabel[status]}</span>}
+      {speaking && <span>Speaking</span>}
+    </>
   );
 }

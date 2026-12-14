@@ -1,5 +1,6 @@
 import Config, { type TurnConfig } from "../core/config";
 import { z } from "zod";
+import { iceServerSchema } from "../../src/shared/contracts/voice";
 
 export interface TurnCredentialService {
   createCredentials(ttlSeconds: number): Promise<IceServer[]>;
@@ -15,8 +16,9 @@ export class TurnCredentialError extends Error {
   constructor(
     message: string,
     public readonly upstreamStatus?: number,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = "TurnCredentialError";
   }
 }
@@ -34,16 +36,18 @@ export class CloudflareTurnCredentials implements TurnCredentialService {
     if (
       !Number.isInteger(ttlSeconds) ||
       ttlSeconds < 1 ||
-      ttlSeconds > 86_400
+      ttlSeconds > 172_800
     ) {
       throw new Error("TURN credential lifetime is invalid.");
     }
     let response: Response;
     try {
       response = await this.fetcher(
-        `https://rtc.live.cloudflare.com/v1/turn/keys/${this.config.keyId}/credentials/generate-ice-servers`,
+        `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(this.config.keyId)}/credentials/generate-ice-servers`,
         {
           method: "POST",
+          signal: AbortSignal.timeout(5_000),
+          redirect: "manual",
           headers: {
             Authorization: `Bearer ${this.config.keySecret}`,
             "Content-Type": "application/json",
@@ -51,8 +55,12 @@ export class CloudflareTurnCredentials implements TurnCredentialService {
           body: JSON.stringify({ ttl: ttlSeconds }),
         },
       );
-    } catch {
-      throw new TurnCredentialError("Realtime TURN request failed.");
+    } catch (cause: unknown) {
+      throw new TurnCredentialError(
+        "Realtime TURN request failed.",
+        undefined,
+        { cause },
+      );
     }
     if (!response.ok) {
       throw new TurnCredentialError(
@@ -63,25 +71,16 @@ export class CloudflareTurnCredentials implements TurnCredentialService {
     let body: unknown;
     try {
       body = (await response.json()) as unknown;
-    } catch {
+    } catch (cause: unknown) {
       throw new TurnCredentialError(
         "Realtime TURN returned an invalid response.",
+        undefined,
+        { cause },
       );
     }
     const parsed = z
       .object({
-        iceServers: z
-          .array(
-            z.object({
-              urls: z.union([
-                z.string().min(1),
-                z.array(z.string().min(1)).min(1),
-              ]),
-              username: z.string().optional(),
-              credential: z.string().optional(),
-            }),
-          )
-          .min(1),
+        iceServers: z.array(iceServerSchema.strip()).min(1),
       })
       .safeParse(body);
     if (!parsed.success)

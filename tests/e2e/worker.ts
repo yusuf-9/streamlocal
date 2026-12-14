@@ -1,10 +1,16 @@
 import { SessionService } from "../../worker/core/auth";
-import { Room } from "../../worker/core/rooms";
+import { Room as ApplicationRoom } from "../../worker/core/rooms";
 import { roomTransport } from "../../worker/core/rooms/service";
 import { Server } from "../../worker/core/server";
 import type { WorkerBindings } from "../../worker/types";
 
-export { Room };
+import { voiceFixture } from "../voice-fixture";
+
+export class Room extends ApplicationRoom {
+  constructor(state: DurableObjectState, env: WorkerBindings) {
+    super(state, env, undefined, undefined, undefined, voiceFixture());
+  }
+}
 
 export default {
   fetch(request: Request, env: WorkerBindings): Promise<Response> {

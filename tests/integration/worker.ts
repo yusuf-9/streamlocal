@@ -3,16 +3,34 @@ import { SessionService } from "../../worker/core/auth";
 import { roomTransport } from "../../worker/core/rooms/service";
 import { Server } from "../../worker/core/server";
 import { deleteR2Prefix } from "../../worker/services/r2-storage";
+import { SfuRequestError } from "../../worker/services/realtime-sfu";
+import { voiceFixture } from "../voice-fixture";
 import type { WorkerBindings } from "../../worker/types";
 
 export const NOW = 4_102_444_800_000;
 export const FIXTURE_SECRET = "fixture-key-for-local-workerd-integration";
 
+type SubscriptionFailure = "rejected" | "uncertain" | null;
+
 export class TestRoom extends Room {
-  private readonly fixture: { now: number; failCleanup: boolean };
+  private readonly fixture: {
+    now: number;
+    failCleanup: boolean;
+    failVoiceCleanup: boolean;
+    subscriptionFailure: SubscriptionFailure;
+    discoveredVoiceMids: string[];
+    closedMids: string[];
+  };
 
   constructor(context: DurableObjectState, env: WorkerBindings) {
-    const fixture = { now: NOW, failCleanup: false };
+    const fixture: TestRoom["fixture"] = {
+      now: NOW,
+      failCleanup: false,
+      failVoiceCleanup: false,
+      subscriptionFailure: null,
+      discoveredVoiceMids: [],
+      closedMids: [],
+    };
     super(
       context,
       env,
@@ -23,12 +41,46 @@ export class TestRoom extends Room {
           return Promise.reject({ code: "FIXTURE_R2_DELETION_FAILURE" });
         return deleteR2Prefix(env.MEDIA, prefix);
       },
+      voiceFixture(
+        async (_session, mids) => {
+          fixture.closedMids = mids;
+          if (fixture.failVoiceCleanup)
+            throw { code: "FIXTURE_VOICE_CLOSURE_FAILURE" };
+        },
+        () => {
+          if (fixture.subscriptionFailure === "rejected")
+            throw new SfuRequestError(
+              "Fixture subscription rejected.",
+              undefined,
+              "subscription-rejected",
+            );
+          if (fixture.subscriptionFailure === "uncertain")
+            throw new SfuRequestError("Fixture subscription reply lost.");
+        },
+        async () => fixture.discoveredVoiceMids,
+      ),
     );
     this.fixture = fixture;
   }
 
   setTime(now: number): void {
     this.fixture.now = now;
+  }
+
+  denyVoiceCleanup(fail: boolean): void {
+    this.fixture.failVoiceCleanup = fail;
+  }
+
+  setVoiceSubscriptionFailure(failure: SubscriptionFailure): void {
+    this.fixture.subscriptionFailure = failure;
+  }
+
+  setDiscoveredVoiceMids(mids: string[]): void {
+    this.fixture.discoveredVoiceMids = mids;
+  }
+
+  closedVoiceMids(): string[] {
+    return this.fixture.closedMids;
   }
 
   denyCleanup(): void {

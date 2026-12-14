@@ -4,13 +4,28 @@ import type {
   ErrorCode,
   Result,
 } from "@/shared/contracts/http";
-import type { ClientMessage, ServerMessage } from "@/shared/contracts/realtime";
+import {
+  type ClientMessage,
+  type ServerMessage,
+  type VoiceReply,
+  type VoiceRequest,
+} from "@/shared/contracts/realtime";
 import { openRoomSocket, type SocketPort } from "./room-socket";
 
 type Cancel = () => void;
 type Command = "room.leave" | "room.terminate";
 type CommandResult = Result<true, ErrorCode>;
 type ChatResult = Result<ChatMessage, ErrorCode>;
+type VoiceResult = Result<VoiceReply, ErrorCode>;
+const voiceResponse: Record<VoiceRequest["type"], VoiceReply["type"]> = {
+  "voice.connect": "voice.connected",
+  "voice.publish": "voice.published",
+  "voice.subscribe": "voice.subscribed",
+  "voice.renegotiate": "voice.renegotiated",
+  "voice.turn.credentials": "voice.turn.credentials.issued",
+  "voice.mute": "voice.mute.updated",
+  "voice.status": "voice.status.updated",
+};
 export type ConnectionState =
   | "connecting"
   | "connected"
@@ -63,6 +78,13 @@ export class RoomConnection {
   private retry: Cancel | null = null;
   private pending = new Map<string, Pending>();
   private chats = new Map<string, PendingChat>();
+  private voices = new Map<
+    string,
+    {
+      expected: VoiceReply["type"];
+      finish: (result: VoiceResult) => void;
+    }
+  >();
   private deadline = 0;
   private running = false;
 
@@ -101,7 +123,8 @@ export class RoomConnection {
     const attempt = this.active;
     if (
       !attempt?.ready ||
-      this.pending.size + this.chats.size >= OUTSTANDING_LIMIT
+      this.pending.size + this.chats.size + this.voices.size >=
+        OUTSTANDING_LIMIT
     )
       return Promise.resolve([null, "UNAVAILABLE"]);
     const { randomId, later, requestTimeoutMs } = this.dependencies;
@@ -109,6 +132,7 @@ export class RoomConnection {
     if (
       this.pending.has(requestId) ||
       this.chats.has(requestId) ||
+      this.voices.has(requestId) ||
       attempt.leaveIds.has(requestId)
     )
       return Promise.resolve([null, "UNAVAILABLE"]);
@@ -154,7 +178,8 @@ export class RoomConnection {
     const attempt = this.active;
     if (
       !attempt?.ready ||
-      this.pending.size + this.chats.size >= OUTSTANDING_LIMIT
+      this.pending.size + this.chats.size + this.voices.size >=
+        OUTSTANDING_LIMIT
     )
       return Promise.resolve([null, "UNAVAILABLE"]);
     const { randomId, later, requestTimeoutMs } = this.dependencies;
@@ -162,6 +187,7 @@ export class RoomConnection {
     if (
       this.pending.has(requestId) ||
       this.chats.has(requestId) ||
+      this.voices.has(requestId) ||
       attempt.leaveIds.has(requestId)
     )
       return Promise.resolve([null, "UNAVAILABLE"]);
@@ -181,6 +207,53 @@ export class RoomConnection {
         resolve(result);
       };
       this.chats.set(requestId, { finish });
+      try {
+        attempt.socket.send(JSON.stringify(message));
+      } catch (error: unknown) {
+        finish([null, "UNAVAILABLE"]);
+        if (error instanceof DOMException && error.name === "InvalidStateError")
+          this.lost(attempt);
+        else this.finish("unavailable");
+      }
+    });
+  }
+
+  /**
+   * Sends a voice command over this exact ready socket. Voice timeouts and
+   * signaling failures settle locally without replaying ambiguous mutations.
+   */
+  sendVoice(request: VoiceRequest): Promise<VoiceResult> {
+    const attempt = this.active;
+    if (
+      !attempt?.ready ||
+      this.pending.size + this.chats.size + this.voices.size >=
+        OUTSTANDING_LIMIT
+    )
+      return Promise.resolve([null, "UNAVAILABLE"]);
+    const { randomId, later, requestTimeoutMs } = this.dependencies;
+    const requestId = randomId();
+    if (
+      this.pending.has(requestId) ||
+      this.chats.has(requestId) ||
+      this.voices.has(requestId) ||
+      attempt.leaveIds.has(requestId)
+    )
+      return Promise.resolve([null, "UNAVAILABLE"]);
+    const message: ClientMessage = { ...request, requestId };
+    return new Promise((resolve) => {
+      const cancel = later(
+        () => this.voices.get(requestId)?.finish([null, "UNAVAILABLE"]),
+        requestTimeoutMs,
+      );
+      const finish = (result: VoiceResult) => {
+        cancel();
+        this.voices.delete(requestId);
+        resolve(result);
+      };
+      this.voices.set(requestId, {
+        expected: voiceResponse[request.type],
+        finish,
+      });
       try {
         attempt.socket.send(JSON.stringify(message));
       } catch (error: unknown) {
@@ -318,6 +391,12 @@ export class RoomConnection {
         attempt.leaveIds.delete(id);
         this.pending.get(id)?.finish([null, frame.payload.code]);
         this.chats.get(id)?.finish([null, frame.payload.code]);
+        this.voices.get(id)?.finish([null, frame.payload.code]);
+        return;
+      default: {
+        const voice = this.voices.get(id);
+        if (voice?.expected === frame.type) voice.finish([frame, null]);
+      }
     }
   }
 
@@ -364,6 +443,8 @@ export class RoomConnection {
       pending.finish([null, "UNAVAILABLE"]);
     for (const chat of [...this.chats.values()])
       chat.finish([null, "UNAVAILABLE"]);
+    for (const voice of [...this.voices.values()])
+      voice.finish([null, "UNAVAILABLE"]);
   }
 
   private finish(state: "closed" | "left" | "unavailable"): void {

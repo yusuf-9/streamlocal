@@ -1,6 +1,6 @@
 # Communication contracts
 
-Status: confirmed decisions 96–107; voice contracts provisional.
+Status: confirmed decisions 96–107 with implementation details for M1, M2 and M5.
 
 ## HTTP (96–97, superseded in part by 141 and the combined admission amendment)
 
@@ -68,7 +68,7 @@ Server initiates first playback when reported upload progress meets playable thr
 
 Events: `video.created` (video metadata and upload state), `upload.updated` (state and progress), `upload.interrupted` (upload state), `upload.finished` (final upload and video state), `video.discarded` (video ID after cleanup succeeds). Start creates records; authorize returns renewable signed PUT and stable retrieval URLs. Progress triggers threshold evaluation; completion independently verified against R2. Discard acknowledgement indicates cleanup initiation, not completion. No media bytes over WS. Manifest and verification details deferred to video feature spec.
 
-## Voice (105, provisional)
+## Voice (105)
 
 | Request                | Ack                           | Purpose                    |
 | ---------------------- | ----------------------------- | -------------------------- |
@@ -80,7 +80,9 @@ Events: `video.created` (video metadata and upload state), `upload.updated` (sta
 | voice.mute             | voice.mute.updated            | Mic state                  |
 | voice.status           | voice.status.updated          | Voice connection state     |
 
-Events: `voice.track.published`, `voice.track.removed`, `voice.participant.updated` (mic and connection status). Auto initialize on room entry; receive without publishing; signaling via Room DO WS; media directly to Cloudflare infrastructure. Speaking detection client-only. Recover without rejoining. Exact operations and payloads subject to provider API review.
+All voice commands carry a request ID. `voice.connect` and `voice.turn.credentials` accept an empty object. Connect returns the public voice session; TURN returns `{iceServers}` to the requester only. Publish accepts `{mid, description}` with an offer for one sending audio track and returns `{description, session}` with an answer. Subscribe accepts `{participantId, publicationId, remove}`. A successful subscription returns `{mid, description}` with a receiving mid and SFU offer. Removal returns a null payload. A definitive provider rejection of a single subscription without an SDP offer receives `NOT_FOUND` and can be retried on the same connection. An uncertain provider outcome receives `UNAVAILABLE` and requires replacement. The browser answers the offer with `voice.renegotiate` (`{description}`, empty acknowledgement) before further track mutations. Mute and status take `{micStatus}` and `{status}` respectively and return the updated public session. Mute and ordinary status assignments may be retried with the latest desired state after a lost acknowledgement. The client keeps the existing peer connection for these assignment retries. The client retries an unacknowledged terminal voice status when a room socket is available so the room can retire a failed publication.
+
+Events: `voice.track.published`, `voice.track.removed`, and `voice.participant.updated` carry the public voice session `{participantId, publicationId, status, micStatus, updatedAt}`, with a null publication ID when no microphone is published. Snapshots carry the same projection. Provider session IDs and provider mids for other participants are not exposed. Speaking detection is client-only. Media flows directly to Cloudflare infrastructure. Voice frames allow up to 65,536 UTF-8 bytes for SDP; the chat and lifecycle limits are unchanged. See [VOICE.md](../specs/VOICE.md) for the provider exchange and failure semantics.
 
 ## Connection lifecycle (106)
 
@@ -92,6 +94,6 @@ Zod schemas in `src/shared/contracts/` for HTTP, WS and shared domain types; inf
 
 ## Deferred details
 
-Upload manifest, provider-specific voice contracts and future feature limits remain open. See [OPEN_QUESTIONS.md](../planning/OPEN_QUESTIONS.md). M1 uses strict schemas in `src/shared/contracts`. Leave and terminate requests and acknowledgements carry empty payload objects. Request IDs have 1–128 characters. M1 lifecycle requests are limited to 4096 UTF-8 bytes. The client uses the configured request timeout and rejects pending requests on disconnection.
+Upload manifest and future feature limits remain open. See [OPEN_QUESTIONS.md](../planning/OPEN_QUESTIONS.md). M1 uses strict schemas in `src/shared/contracts`. Leave and terminate requests and acknowledgements carry empty payload objects. Request IDs have 1–128 characters. M1 lifecycle requests are limited to 4096 UTF-8 bytes. The client uses the configured request timeout and rejects pending requests on disconnection.
 
 HTTP errors use INVALID_INPUT (400), UNAUTHORIZED (401), CHALLENGE_FAILED or FORBIDDEN (403), NOT_FOUND or ROOM_UNAVAILABLE (404), ROOM_FULL or NAME_TAKEN (409), and UNAVAILABLE (503). Malformed socket requests receive INVALID_INPUT with a valid request ID when available. Unauthorized termination receives FORBIDDEN.

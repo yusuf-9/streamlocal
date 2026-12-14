@@ -4,6 +4,7 @@ import {
   uuidSchema,
 } from "../../../src/shared/contracts/domain";
 import { roomPrefix } from "../../../src/shared/media/names";
+import type { RealtimeSfuService } from "../../services/realtime-sfu";
 
 const cleanupTaskSchema = z.object({
   id: uuidSchema,
@@ -12,6 +13,13 @@ const cleanupTaskSchema = z.object({
   attempts: z.number().int().nonnegative(),
   nextRetryAt: timestampSchema,
 });
+
+const voiceCleanupSchema = z.object({
+  sessionId: z.string().min(1),
+  mids: z.array(z.string().min(1)),
+  pendingTrackId: uuidSchema.optional(),
+});
+type VoiceCleanup = z.infer<typeof voiceCleanupSchema>;
 
 const INITIAL_RETRY_MS = 5_000;
 const MAXIMUM_RETRY_MS = 300_000;
@@ -35,6 +43,12 @@ export class RoomCleanup {
     private readonly clock: () => number,
     private readonly randomId: () => string,
     private readonly deletePrefix: (prefix: string) => Promise<void>,
+    private readonly sfu: () => Pick<
+      RealtimeSfuService,
+      "findTrackMids" | "closeTracks"
+    >,
+    private readonly retireVoice: (now: number) => void,
+    private readonly hasVoiceOperations: () => boolean,
   ) {}
 
   /**
@@ -47,6 +61,7 @@ export class RoomCleanup {
         "UPDATE rooms SET status = 'TERMINATING' WHERE id = ?",
         roomId,
       );
+      this.retireVoice(now);
       this.storage.sql.exec(
         `INSERT INTO cleanup_tasks (id, resource_type, resource_identifier, next_retry_at, created_at)
          VALUES (?, 'R2_PREFIX', ?, ?, ?)`,
@@ -59,10 +74,44 @@ export class RoomCleanup {
   }
 
   /**
+   * Journals the exact provider locators before requesting external closure.
+   * A single locator belongs to the retired session, never its replacement.
+   */
+  queueVoice(task: VoiceCleanup, now: number): void {
+    if (task.mids.length === 0 && !task.pendingTrackId) return;
+    this.storage.sql.exec(
+      `INSERT INTO cleanup_tasks (id, resource_type, resource_identifier, next_retry_at, created_at)
+       VALUES (?, 'SFU_SESSION', ?, ?, ?)`,
+      this.randomId(),
+      JSON.stringify(task),
+      now,
+      now,
+    );
+  }
+
+  nextDeadline(): number | null {
+    const deadline = this.storage.sql
+      .exec<{ deadline: number | null }>(
+        "SELECT MIN(next_retry_at) AS deadline FROM cleanup_tasks",
+      )
+      .one().deadline;
+    return deadline === null || !this.hasVoiceOperations()
+      ? deadline
+      : Math.max(deadline, this.clock() + 1_000);
+  }
+
+  /**
    * Processes due work outside SQLite transactions. Failed and unsupported
    * tasks remain durable. The single room alarm wakes at the next retry.
    */
-  async run(): Promise<void> {
+  async run(terminating: boolean): Promise<void> {
+    // A retiring session may still be receiving a provider response with
+    // newly allocated mids. Wait to close and purge until it has settled.
+    if (this.hasVoiceOperations()) {
+      if (terminating) await this.storage.setAlarm(this.clock() + 1_000);
+      return;
+    }
+
     const tasks = this.storage.sql
       .exec(
         `SELECT id, resource_type AS type, resource_identifier AS identifier, attempt_count AS attempts,
@@ -73,28 +122,57 @@ export class RoomCleanup {
 
     for (const task of tasks) {
       if (task.nextRetryAt > this.clock()) continue;
-      if (task.type !== "R2_PREFIX") {
-        this.defer(task);
-        continue;
-      }
+      let complete = false;
       try {
-        await this.deletePrefix(task.identifier);
+        if (task.type === "R2_PREFIX") {
+          await this.deletePrefix(task.identifier);
+          complete = true;
+        } else {
+          complete = await this.closeVoice(task.id, task.identifier);
+        }
       } catch {
-        // Deletion is idempotent. Every failed external operation keeps its
-        // task and retry deadline, including unexpected provider rejections.
-        this.defer(task);
-        continue;
+        // Preserve every failed external operation, including unexpected
+        // provider rejections, for idempotent retry.
+        complete = false;
       }
-      this.storage.sql.exec("DELETE FROM cleanup_tasks WHERE id = ?", task.id);
+      if (complete)
+        this.storage.sql.exec(
+          "DELETE FROM cleanup_tasks WHERE id = ?",
+          task.id,
+        );
+      else this.defer(task);
     }
 
-    const next = this.storage.sql
-      .exec<{ deadline: number | null }>(
-        "SELECT MIN(next_retry_at) AS deadline FROM cleanup_tasks",
-      )
-      .one().deadline;
+    if (!terminating) return;
+    const next = this.nextDeadline();
     if (next === null) await this.storage.deleteAll();
     else await this.storage.setAlarm(next);
+  }
+
+  private async closeVoice(id: string, identifier: string): Promise<boolean> {
+    const task = voiceCleanupSchema.parse(JSON.parse(identifier));
+    const sfu = this.sfu();
+    if (task.pendingTrackId) {
+      const discoveredMids = await sfu.findTrackMids(
+        task.sessionId,
+        task.pendingTrackId,
+      );
+      if (discoveredMids === null) return true;
+      if (discoveredMids.length > 0) {
+        // Persist the receiving mids before issuing the force-close. The SFU
+        // may remove them from inspection even when the close response is lost.
+        task.mids = [...new Set([...task.mids, ...discoveredMids])];
+        delete task.pendingTrackId;
+        this.storage.sql.exec(
+          "UPDATE cleanup_tasks SET resource_identifier = ? WHERE id = ?",
+          JSON.stringify(task),
+          id,
+        );
+      }
+    }
+    if (task.mids.length > 0) await sfu.closeTracks(task.sessionId, task.mids);
+    // An empty inspection can precede the allocation we are looking for.
+    return !task.pendingTrackId;
   }
 
   private defer(task: z.infer<typeof cleanupTaskSchema>): void {

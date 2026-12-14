@@ -13,6 +13,10 @@ export class RoomMembership {
     private readonly repository: RoomRepository,
     private readonly capacity: number,
     private readonly graceMs: number,
+    private readonly retireVoice: (
+      participantId: string,
+      now: number,
+    ) => ServerMessage[] = () => [],
   ) {}
 
   /**
@@ -127,9 +131,12 @@ export class RoomMembership {
     ids: readonly string[],
     now: number,
   ): ServerMessage[] {
-    const events: ServerMessage[] = ids.map((id) => {
+    const events: ServerMessage[] = ids.flatMap((id) => {
       this.repository.setPresence(id, "LEFT", now);
-      return { type: "participant.left", payload: { participantId: id } };
+      return [
+        ...this.retireVoice(id, now),
+        { type: "participant.left", payload: { participantId: id } },
+      ];
     });
     if (
       room.hostParticipantId !== null &&

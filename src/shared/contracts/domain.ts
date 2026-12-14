@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { micStatusSchema, voiceStatusSchema } from "./voice";
 import { isWellFormedText } from "../chat/body";
 
 export const uuidSchema = z.uuidv4();
@@ -105,6 +106,15 @@ export const uploadSchema = z.strictObject({
   completedAt: timestampSchema.nullable(),
 });
 
+export const voiceSessionSchema = z.strictObject({
+  participantId: uuidSchema,
+  status: voiceStatusSchema,
+  micStatus: micStatusSchema,
+  publicationId: uuidSchema.nullable(),
+  updatedAt: timestampSchema,
+});
+export type VoiceSession = z.infer<typeof voiceSessionSchema>;
+
 export const snapshotSchema = z.strictObject({
   room: roomSchema,
   selfParticipantId: uuidSchema,
@@ -121,14 +131,7 @@ export const snapshotSchema = z.strictObject({
       timestamp: timestampSchema,
     }),
   ),
-  voiceSessions: z.array(
-    z.strictObject({
-      participantId: uuidSchema,
-      status: z.enum(["CONNECTING", "CONNECTED", "RECONNECTING", "FAILED"]),
-      micStatus: z.enum(["UNAVAILABLE", "MUTED", "UNMUTED"]),
-      updatedAt: timestampSchema,
-    }),
-  ),
+  voiceSessions: z.array(voiceSessionSchema),
 });
 
 export type Room = z.infer<typeof roomSchema>;
