@@ -21,24 +21,24 @@ These guidelines govern implementation of the watch party application. Product b
 
 ## 2. Approved frontend stack
 
-| Purpose | Library |
-|---|---|
-| UI | React |
-| Build | Vite |
-| Routing | React Router (declarative mode) |
-| Shared state | Zustand |
-| Validation | Zod |
-| Styling | Tailwind CSS |
-| UI primitives | shadcn/ui |
-| Icons | Lucide React |
-| Toasts | Sonner |
-| HTTP | Native Fetch API through an injected typed adapter |
-| Class composition | clsx and tailwind-merge |
-| Playback | HLS.js |
-| Segmentation | FFmpeg WASM |
-| Component tests | React Testing Library |
-| Unit and integration tests | Vitest |
-| End-to-end tests | Playwright |
+| Purpose                    | Library                                            |
+| -------------------------- | -------------------------------------------------- |
+| UI                         | React                                              |
+| Build                      | Vite                                               |
+| Routing                    | React Router (declarative mode)                    |
+| Shared state               | Zustand                                            |
+| Validation                 | Zod                                                |
+| Styling                    | Tailwind CSS                                       |
+| UI primitives              | shadcn/ui                                          |
+| Icons                      | Lucide React                                       |
+| Toasts                     | Sonner                                             |
+| HTTP                       | Native Fetch API through an injected typed adapter |
+| Class composition          | clsx and tailwind-merge                            |
+| Playback                   | HLS.js                                             |
+| Segmentation               | FFmpeg WASM                                        |
+| Component tests            | React Testing Library                              |
+| Unit and integration tests | Vitest                                             |
+| End-to-end tests           | Playwright                                         |
 
 - Install dependencies when needed rather than upfront.
 - Use native HTML forms and React state with direct Zod validation. Handle validation, submission, pending and failure states explicitly. Do not introduce React Hook Form or its resolvers.
@@ -81,16 +81,16 @@ These guidelines govern implementation of the watch party application. Product b
 
 ## 5. Naming and function design
 
-| Entity | Convention |
-|---|---|
-| React components and component files | PascalCase, e.g. `VideoPlayer.tsx` |
-| Other source files | kebab-case, e.g. `room-service.ts` |
-| Functions and variables | camelCase |
-| Classes, interfaces and types | PascalCase |
-| Constants | UPPER_SNAKE_CASE |
-| Hooks | `use` prefix |
-| Booleans | Semantic names, e.g. `isConnected`, `hasVideo` |
-| Test files | `.test.ts` or `.test.tsx` |
+| Entity                               | Convention                                     |
+| ------------------------------------ | ---------------------------------------------- |
+| React components and component files | PascalCase, e.g. `VideoPlayer.tsx`             |
+| Other source files                   | kebab-case, e.g. `room-service.ts`             |
+| Functions and variables              | camelCase                                      |
+| Classes, interfaces and types        | PascalCase                                     |
+| Constants                            | UPPER_SNAKE_CASE                               |
+| Hooks                                | `use` prefix                                   |
+| Booleans                             | Semantic names, e.g. `isConnected`, `hasVideo` |
+| Test files                           | `.test.ts` or `.test.tsx`                      |
 
 - Give each function one clear responsibility; prefer pure functions and early returns.
 - Use typed parameter objects for several related parameters. Avoid boolean parameters that substantially change behavior.
@@ -116,16 +116,16 @@ These guidelines govern implementation of the watch party application. Product b
 
 ### Responsibility and dependency map
 
-| Unit | Owns | Must not own |
-|---|---|---|
-| App/feature composition | Providers, layout, dependency wiring | Business calculations or transport operations |
-| Component | JSX, props, local interaction | Service construction, HTTP or persistence |
-| Controller hook | UI orchestration, selectors, handlers, effects | Wire protocols or complex domain rules |
-| Store | Observable state, synchronous actions | I/O, subscriptions to external systems or async workflows |
-| Application service | Use cases, coordination, side effects | JSX or component state |
-| Domain model / pure function | Rules, transformations, invariants | React, transport, store mutation or external I/O |
-| Infrastructure adapter | Provider APIs, protocol details, resource handles | Presentation or application policy |
-| Shared/common module | Reusable feature-independent primitives and contracts | Feature internals |
+| Unit                         | Owns                                                  | Must not own                                              |
+| ---------------------------- | ----------------------------------------------------- | --------------------------------------------------------- |
+| App/feature composition      | Providers, layout, dependency wiring                  | Business calculations or transport operations             |
+| Component                    | JSX, props, local interaction                         | Service construction, HTTP or persistence                 |
+| Controller hook              | UI orchestration, selectors, handlers, effects        | Wire protocols or complex domain rules                    |
+| Store                        | Observable state, synchronous actions                 | I/O, subscriptions to external systems or async workflows |
+| Application service          | Use cases, coordination, side effects                 | JSX or component state                                    |
+| Domain model / pure function | Rules, transformations, invariants                    | React, transport, store mutation or external I/O          |
+| Infrastructure adapter       | Provider APIs, protocol details, resource handles     | Presentation or application policy                        |
+| Shared/common module         | Reusable feature-independent primitives and contracts | Feature internals                                         |
 
 The normal client dependency flow is component → hook → application service → domain rules and injected ports. Hooks also read stores. Concrete adapters implement ports and are wired by composition roots. Domain computations receive explicit inputs rather than accessing a hidden store. Server dependency flow is transport → application operation → repository/adapter ports. No lower layer imports its composition root.
 

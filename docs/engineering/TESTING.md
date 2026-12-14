@@ -5,11 +5,11 @@ Scope: Watch Party v1
 
 ## 1. Testing layers (144)
 
-| Layer | Tool | Scope |
-|---|---|---|
-| Unit | Vitest | Business logic, validation, state transitions and utilities |
-| Integration | Vitest with Cloudflare Workers testing integration | HTTP, Durable Objects, SQLite, WebSockets and local R2 |
-| End-to-end | Playwright | Browser workflows, multi-participant interactions, video and voice workflows |
+| Layer       | Tool                                               | Scope                                                                        |
+| ----------- | -------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Unit        | Vitest                                             | Business logic, validation, state transitions and utilities                  |
+| Integration | Vitest with Cloudflare Workers testing integration | HTTP, Durable Objects, SQLite, WebSockets and local R2                       |
+| End-to-end  | Playwright                                         | Browser workflows, multi-participant interactions, video and voice workflows |
 
 Unit tests are colocated with source files. Integration tests live in `tests/integration/`; E2E tests live in `tests/e2e/`. Use isolated browser contexts for separate participants. Automated tests must not depend on production infrastructure. Real SFU interoperability, browser compatibility and large-file processing require separate manual acceptance testing.
 
@@ -42,15 +42,15 @@ Test observable behaviour rather than internal implementation details. No numeri
 
 Use GitHub Actions. Run the following checks on pull requests targeting `main`:
 
-| Check | Tool |
-|---|---|
-| Formatting | Prettier |
-| Linting | ESLint |
-| Type checking | TypeScript |
-| Unit tests | Vitest |
-| Integration tests | Vitest |
-| E2E tests | Playwright |
-| Production build | Vite and Wrangler |
+| Check             | Tool              |
+| ----------------- | ----------------- |
+| Formatting        | Prettier          |
+| Linting           | ESLint            |
+| Type checking     | TypeScript        |
+| Unit tests        | Vitest            |
+| Integration tests | Vitest            |
+| E2E tests         | Playwright        |
+| Production build  | Vite and Wrangler |
 
 Run formatting checks through a pre-commit hook on all branches. Failed CI checks block merging. Deploy production only after successful CI on `main`. Require manual acceptance testing at milestone completion, not every pull request. Automated load and performance testing are out of scope for v1.
 

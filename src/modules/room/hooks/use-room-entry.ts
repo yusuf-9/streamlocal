@@ -65,12 +65,7 @@ export default function useRoomEntry(roomId: string) {
         config.turnstileSiteKey,
       );
 
-      const joined = await api.joinRoom(
-        roomId,
-        name,
-        false,
-        token,
-      );
+      const joined = await api.joinRoom(roomId, name, false, token);
       setSnapshot(joined.snapshot);
     } catch (error) {
       setNotice({ title: "Could not join", detail: errorMessage(error) });

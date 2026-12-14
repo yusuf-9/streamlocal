@@ -36,19 +36,19 @@ Feature modules: Room, Realtime, Chat, Participants, Video Upload, Video Playbac
 
 ## 6. State ownership (82)
 
-| State | Owner/storage |
-|---|---|
-| Room metadata, lifecycle, membership, host | DO SQLite |
-| Chat history | DO SQLite |
-| Video metadata and upload progress | DO SQLite |
-| Authoritative room playback | DO SQLite |
-| Voice session and published track metadata | DO SQLite |
-| Individual playback positions | Transient server state |
-| Speaking indicators | Transient client state |
-| WebSocket connections | DO WebSocket Hibernation API |
-| HLS playlists and media | R2 |
-| JWT and local session state | Client memory |
-| Theme preference | localStorage |
+| State                                      | Owner/storage                |
+| ------------------------------------------ | ---------------------------- |
+| Room metadata, lifecycle, membership, host | DO SQLite                    |
+| Chat history                               | DO SQLite                    |
+| Video metadata and upload progress         | DO SQLite                    |
+| Authoritative room playback                | DO SQLite                    |
+| Voice session and published track metadata | DO SQLite                    |
+| Individual playback positions              | Transient server state       |
+| Speaking indicators                        | Transient client state       |
+| WebSocket connections                      | DO WebSocket Hibernation API |
+| HLS playlists and media                    | R2                           |
+| JWT and local session state                | Client memory                |
+| Theme preference                           | localStorage                 |
 
 Correctness cannot depend on DO memory surviving hibernation or eviction. Transient positions can be reconstructed from subsequent updates. Zustand is a client representation, not the authority. Each client detects speaking from local and subscribed remote audio via Web Audio API; no server-side speaking events, processing or storage. Mic mute status is server-managed and broadcast. Persistent room data is removed upon termination. No Redis, KV, D1 or external database.
 
@@ -66,15 +66,15 @@ Each Room DO uses a single persistent alarm scheduled for the earliest room expi
 
 ## 9. Failure isolation (85)
 
-| Failure | Behaviour |
-|---|---|
-| WebSocket loss | Reconnect; existing video and voice continue where possible |
-| R2 unavailable | Video affected; chat and voice remain operational |
-| SFU/TURN unavailable | Voice affected; video and chat remain operational |
-| FFmpeg failure | Upload affected; other features remain operational |
-| DO hibernation | WebSockets remain established through Hibernation API |
-| DO restart | Recover authoritative state from SQLite |
-| Cleanup failure | Room remains inaccessible; retry through alarms |
+| Failure              | Behaviour                                                   |
+| -------------------- | ----------------------------------------------------------- |
+| WebSocket loss       | Reconnect; existing video and voice continue where possible |
+| R2 unavailable       | Video affected; chat and voice remain operational           |
+| SFU/TURN unavailable | Voice affected; video and chat remain operational           |
+| FFmpeg failure       | Upload affected; other features remain operational          |
+| DO hibernation       | WebSockets remain established through Hibernation API       |
+| DO restart           | Recover authoritative state from SQLite                     |
+| Cleanup failure      | Room remains inaccessible; retry through alarms             |
 
 Bound external request timeouts. Retry transient failures only when safe; non-idempotent operations require duplicate protection before automatic retry. No external fallback services or infrastructure redundancy in v1. Log server failures using Cloudflare native observability.
 

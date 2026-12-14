@@ -1,4 +1,3 @@
-
 # Server Architecture & Coding Patterns
 
 A reusable reference for building a TypeScript backend that combines an HTTP API, realtime
@@ -63,8 +62,8 @@ import-time side effects.
 
 ```ts
 // Composition root (pseudocode)
-const config = new Config();              // validates env, fails fast
-const db = new Database(config);          // exposes repositories
+const config = new Config(); // validates env, fails fast
+const db = new Database(config); // exposes repositories
 await db.connect();
 const auth = new Auth(config, db);
 const realtime = new RealtimeServer(app, auth, db, config);
@@ -241,20 +240,20 @@ server/
 
 ### 4.1 What belongs where
 
-| Location | Responsibility | Must not contain |
-| --- | --- | --- |
-| `index.ts` | Wire dependencies, connect, start, register shutdown | Business logic, routes |
-| `core/config` | Env validation and typed config | Feature logic, database access |
-| `core/database/schema` | Tables, enums, relations, indexes | Queries, HTTP concerns |
-| `core/database/repositories` | Query composition, persistence mapping | Response formatting, auth decisions |
-| `core/auth` | Token creation/verification, request credential extraction | Business authorization policy |
-| `core/http/routers` | Route wiring, validation, auth checks, response mapping | SQL, external protocol calls |
-| `core/realtime` | Upgrade auth, connection registry, message routing, fan-out | Query building, protocol details of external services |
-| `core/integrations/client` | One protocol conversation with an external service | HTTP responses, DB policy |
-| `core/integrations/coordinator` | Multi-step orchestration across client + repositories | Raw transport handling |
-| `core/messaging` | Publish/subscribe abstraction | Domain decisions |
-| `lib` | Pure, self-contained processing libraries | Application wiring |
-| `utilities` | Small generic helpers | Domain concepts |
+| Location                        | Responsibility                                              | Must not contain                                      |
+| ------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------- |
+| `index.ts`                      | Wire dependencies, connect, start, register shutdown        | Business logic, routes                                |
+| `core/config`                   | Env validation and typed config                             | Feature logic, database access                        |
+| `core/database/schema`          | Tables, enums, relations, indexes                           | Queries, HTTP concerns                                |
+| `core/database/repositories`    | Query composition, persistence mapping                      | Response formatting, auth decisions                   |
+| `core/auth`                     | Token creation/verification, request credential extraction  | Business authorization policy                         |
+| `core/http/routers`             | Route wiring, validation, auth checks, response mapping     | SQL, external protocol calls                          |
+| `core/realtime`                 | Upgrade auth, connection registry, message routing, fan-out | Query building, protocol details of external services |
+| `core/integrations/client`      | One protocol conversation with an external service          | HTTP responses, DB policy                             |
+| `core/integrations/coordinator` | Multi-step orchestration across client + repositories       | Raw transport handling                                |
+| `core/messaging`                | Publish/subscribe abstraction                               | Domain decisions                                      |
+| `lib`                           | Pure, self-contained processing libraries                   | Application wiring                                    |
+| `utilities`                     | Small generic helpers                                       | Domain concepts                                       |
 
 ### 4.2 Dependency direction
 
@@ -454,7 +453,7 @@ Pick one success shape and one error shape and use them everywhere.
 Success:
 
 ```json
-{ "message": "Human-readable outcome", "data": { } }
+{ "message": "Human-readable outcome", "data": {} }
 ```
 
 Validation error:
@@ -464,9 +463,7 @@ Validation error:
   "error": "Validation failed",
   "details": {
     "type": "validation",
-    "fields": [
-      { "field": "name", "message": "Required", "code": "too_small" }
-    ]
+    "fields": [{ "field": "name", "message": "Required", "code": "too_small" }]
   }
 }
 ```
@@ -486,7 +483,10 @@ Throw it from application code; let the global handler translate it.
 
 ```ts
 export default class AppError extends Error {
-  constructor(public readonly statusCode: number, message: string) {
+  constructor(
+    public readonly statusCode: number,
+    message: string,
+  ) {
     super(message);
     Object.setPrototypeOf(this, AppError.prototype);
   }
@@ -645,10 +645,10 @@ export default class Config {
 
 ```ts
 async function main() {
-  const config = new Config();          // validate env
-  ensureDirectories(config.paths);      // filesystem prerequisites
+  const config = new Config(); // validate env
+  ensureDirectories(config.paths); // filesystem prerequisites
   const db = new Database(config);
-  await db.connect();                   // fail fast
+  await db.connect(); // fail fast
   const auth = new Auth(config, db);
   const bus = new EventBus();
   await bus.connect();
@@ -665,8 +665,14 @@ async function main() {
 
   process.on("SIGTERM", shutdown);
   process.on("SIGINT", shutdown);
-  process.on("unhandledRejection", (reason) => { log(reason); shutdown(); });
-  process.on("uncaughtException", (error) => { log(error); shutdown(); });
+  process.on("unhandledRejection", (reason) => {
+    log(reason);
+    shutdown();
+  });
+  process.on("uncaughtException", (error) => {
+    log(error);
+    shutdown();
+  });
 }
 ```
 

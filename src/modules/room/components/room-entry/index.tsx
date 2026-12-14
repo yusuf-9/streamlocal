@@ -13,15 +13,8 @@ type Props = {
 export default function RoomEntry({ roomId }: Props) {
   const navigate = useNavigate();
   const config = usePublicConfig();
-  const {
-    status,
-    notice,
-    busy,
-    name,
-    setName,
-    join,
-    challengeContainer,
-  } = useRoomEntry(roomId);
+  const { status, notice, busy, name, setName, join, challengeContainer } =
+    useRoomEntry(roomId);
   const goHome = () => navigate(routes.home);
   useErrorToast(
     status?.kind === "active" && notice
