@@ -15,20 +15,15 @@ interface Options {
   retries: number;
   authorize: (manifest: Manifest) => Promise<Grants>;
   progress: (count: number, duration: number) => Promise<void>;
-  put?: (
-    url: string,
-    body: Blob,
-    etag: string,
-    signal: AbortSignal,
-  ) => Promise<void>;
+  put?: (url: string, body: Blob, signal: AbortSignal) => Promise<void>;
   wait?: (ms: number) => Promise<void>;
 }
 
-async function put(url: string, body: Blob, etag: string, signal: AbortSignal) {
+async function put(url: string, body: Blob, signal: AbortSignal) {
   const response = await fetch(url, {
     method: "PUT",
     body,
-    headers: { "If-Match": etag, "Cache-Control": "no-store" },
+    headers: { "Cache-Control": "no-store" },
     signal: AbortSignal.any([signal, AbortSignal.timeout(120000)]),
     credentials: "omit",
     redirect: "error",
@@ -148,11 +143,10 @@ export class UploadScheduler {
           grant = await fresh;
         }
         signal.throwIfAborted();
-        const url = grant.urls[name],
-          etag = grant.etags[name];
-        if (!url || !etag || grant.videoId !== this.manifest.videoId)
+        const url = grant.urls[name];
+        if (!url || grant.videoId !== this.manifest.videoId)
           throw new Error("Invalid grant");
-        await (this.options.put ?? put)(url, body, etag, signal);
+        await (this.options.put ?? put)(url, body, signal);
         if (playlistOnly) this.grants.delete(cacheKey);
         return;
       } catch (error: unknown) {

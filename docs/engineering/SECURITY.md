@@ -16,7 +16,7 @@ Use HLS.js exclusively; native HLS fallback is excluded. Attach the participant 
 
 ## 137 — Presigned URLs
 
-Deployment defaults: R2_UPLOAD_URL_TTL_SECONDS=300; R2_MEDIA_URL_TTL_SECONDS=90. Scope URLs to a specific object and HTTP operation (PUT or GET respectively). Cap validity at room expiration. Renew upload URLs through authenticated WebSocket requests; issue retrieval URLs on demand. Reject new URLs during discard or termination. Account for outstanding signed PUTs and in-flight writes during cleanup to avoid orphaned objects. Do not persist or log signed URLs. Existing signed URLs cannot be individually revoked.
+Deployment defaults: R2_UPLOAD_URL_TTL_SECONDS=300; R2_MEDIA_URL_TTL_SECONDS=90. Scope URLs to a specific object and HTTP operation (PUT or GET respectively). Cap validity at room expiration. Renew upload URLs through authenticated WebSocket requests; issue retrieval URLs on demand. Reject new URLs during discard or termination. Account for outstanding signed PUTs and in-flight writes with immediate deletion, a delayed sweep and the bucket lifecycle rule described in VIDEO and OQ-02. Do not persist or log signed URLs. Existing signed URLs cannot be individually revoked.
 
 ## 138 — Authorization
 
@@ -42,7 +42,7 @@ Structured operational logging is deferred to v2. Sensitive credentials, JWTs an
 
 ## 143 — Revocation
 
-Explicit departure immediately invalidates application authorization. Unexpected disconnect retains membership and authorization during the two-minute grace period. Grace expiry permanently invalidates membership. Termination immediately invalidates all participant authorization. Host reassignment immediately revokes previous host privileges. Existing signed R2 URLs remain usable until expiry or object deletion. No blacklist, separate revocation store, refresh or renewal. DO membership is authoritative.
+Explicit departure immediately invalidates application authorization. Unexpected disconnect retains membership and authorization during the two-minute grace period. Grace expiry permanently invalidates membership. Termination immediately invalidates all participant authorization. Host reassignment immediately revokes previous host privileges. Existing signed GETs can retrieve objects until URL expiry or object deletion. Existing signed PUTs can recreate deleted objects until URL expiry, and an in-flight write may commit after expiry. No blacklist, separate revocation store, refresh or renewal. DO membership is authoritative.
 
 ## Outstanding implementation details
 

@@ -41,3 +41,9 @@ The owner approved C-01 through C-06 and the foundation-only cutover on 2026-12-
 - M0 owns the contracts, storage, JWT, origin and authorization boundaries. Verify admission inputs, upgrades and media through local fixtures. M1 connects public admission to rooms and adds the first snapshot, reconnect, explicit departure, succession, expiry and cleanup. Feature routes for chat, voice, upload and playback return in their assigned milestones. The prototype stays available in Git history.
 - Keep the existing Room class and SQLite namespace. Detect legacy room tables and fail closed without altering the database. Never run a destructive conversion as part of M0. Before deploying over an existing environment, verify active rooms and outstanding media writes, then obtain approval for a drain or migration if needed.
 - Use Vitest 4 with the Cloudflare Workers Vitest integration, Playwright for browser tests and Node 24.24.0 for the reproducible local setup.
+
+## M3 browser PUT amendment
+
+The owner directed removal of `If-Match` from browser uploads on 2026-12-15. Per-object presigned PUTs are unconditional. Grants carry object URLs and expiration, and authorization does not create R2 placeholders. This supersedes the conditional-write mechanism in VIDEO and the earlier OQ-02 evidence.
+
+Discard and termination still revoke application access, delete the affected R2 prefix and schedule a durable sweep for five minutes after the latest grant expires. An already issued PUT can recreate an object after deletion, including user media that commits after the delayed sweep. A deployed bucket's `rooms/` lifecycle rule is the backstop for those objects. See OQ-02 for the remaining deployment verification.

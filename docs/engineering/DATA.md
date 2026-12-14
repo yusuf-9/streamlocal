@@ -119,7 +119,7 @@ rooms/{room_id}/videos/{video_id}/captions.vtt
 rooms/{room_id}/videos/{video_id}/playlist.m3u8
 ```
 
-One progressively updated playlist finalized on completion. Captions optional. Isolate each video prefix. Never upload original source files. Keys derive from IDs and canonical object names. An unwritten object can contain a random, nonmedia placeholder whose ETag fences a signed PUT. Delete the video prefix on discard and the room prefix on termination. See OQ-02 for the cleanup evidence and late placeholder limit.
+One progressively updated playlist finalized on completion. Captions optional. Isolate each video prefix. Never upload original source files. Keys derive from IDs and canonical object names. Objects are first created by a client PUT. Delete the video prefix on discard and the room prefix on termination. See OQ-02 for cleanup evidence and the risk of media arriving after the delayed sweep.
 
 ## Cleanup tasks (94)
 

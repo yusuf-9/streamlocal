@@ -28,9 +28,6 @@ it("publishes gaps only after they close and retains successful PUTs on recovery
       origin: "https://app.test",
       authorize: async (m) => ({
         videoId: m.videoId,
-        etags: Object.fromEntries(
-          [...names, "playlist.m3u8"].map((n) => [n, "tag"]),
-        ),
         urls: Object.fromEntries(
           [...names, "playlist.m3u8"].map((n) => [n, n]),
         ),
@@ -85,7 +82,6 @@ it("bounds retries, renews grants and retries lost progress without another succ
       progress,
       authorize: async (m) => ({
         videoId: m.videoId,
-        etags: Object.fromEntries(names.map((n) => [n, "tag"])),
         urls: Object.fromEntries(names.map((n) => [n, n])),
         expiresAt: ++calls === 1 ? 0 : Date.now() + 300000,
       }),
@@ -125,7 +121,6 @@ it("stops at a lost connection before starting the next transfer", async () => {
       retries: 3,
       authorize: async (m) => ({
         videoId: m.videoId,
-        etags: Object.fromEntries(names.map((n) => [n, "tag"])),
         urls: Object.fromEntries(names.map((n) => [n, n])),
         expiresAt: Date.now() + 300000,
       }),

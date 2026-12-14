@@ -14,7 +14,7 @@ Run FFmpeg WASM in a dedicated worker. Complete segmentation before enumerating 
 
 After segmentation, send video ID, initialization filename, ordered segment filenames and durations, optional subtitle filename and playlist filename through the existing upload.authorize contract. Server validates ownership and filenames, returns presigned PUT URLs; manifest is not persisted. Renew URLs for remaining objects as needed. Upload initialization first and optional captions before publishing the initial playlist. Schedule segments chronologically with four concurrent uploads by default. Publish only the contiguous uploaded prefix, even when later segments finish earlier. Serialize playlist writes. Report progress only after playlist publication succeeds. Do not repeat successful segment uploads. Segment count is known before uploading begins.
 
-Send the grant's exact `If-Match` header with the PUT. Renew the playlist grant after each successful overwrite. R2 evaluates the condition at commit, so an accepted request cannot recreate a deleted object after cleanup. Authorization can create unique, nonmedia placeholders to supply an ETag for new object keys. Persist a cleanup deadline before signing, delete immediately on discard or termination, then sweep again after the latest grant expiry plus five minutes. A late placeholder can outlive those passes without containing user media. See OQ-02 and the bucket lifecycle guidance in the infrastructure specification.
+Send unconditional PUTs to the granted URLs. Continue refreshing the playlist grant for each publication. Persist a cleanup deadline before signing, delete immediately on discard or termination, then sweep again after the latest grant expiry plus five minutes. An outstanding PUT can recreate a deleted object, and media that commits after the delayed sweep can remain until R2 lifecycle expiry. See OQ-02 and the bucket lifecycle guidance in the infrastructure specification.
 
 ## Playlist and delivery (111)
 
@@ -40,7 +40,7 @@ Trust authorized client's completion report; atomically mark upload COMPLETED an
 
 ## Discard and cancellation (119, 123)
 
-Host confirms cancellation/discard before completion. Terminate FFmpeg worker during segmentation or abort outstanding HTTP uploads and stop scheduling during upload. Server marks DISCARDING, rejects further authorization, resets playback for everyone, and deletes R2 video prefix. Account for outstanding signed PUT URL validity to prevent orphaned objects; exact mechanism deferred to security planning. Retry failed cleanup via alarms. Delete video/upload records after cleanup; only then allow new upload. Release browser resources. Chat, voice and membership unaffected. Completed video cannot be discarded. No manual pause/resume upload controls.
+Host confirms cancellation/discard before completion. Terminate FFmpeg worker during segmentation or abort outstanding HTTP uploads and stop scheduling during upload. Server marks DISCARDING, rejects further authorization, resets playback for everyone, and deletes R2 video prefix. Account for outstanding signed PUTs using the delayed sweep and bucket lifecycle rule described under upload authorization. Retry failed cleanup via alarms. Delete video/upload records after cleanup; only then allow new upload. Release browser resources. Chat, voice and membership unaffected. Completed video cannot be discarded. No manual pause/resume upload controls.
 
 ## Configuration (121)
 

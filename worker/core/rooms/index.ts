@@ -79,7 +79,6 @@ export class Room extends DurableObject<WorkerBindings> {
     this.voiceRepository = new VoiceRepository(context.storage);
     this.upload = new RoomUpload(
       context.storage,
-      env.MEDIA,
       this.repository,
       () => new Config(env),
       randomId,

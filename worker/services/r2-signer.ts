@@ -8,12 +8,14 @@ export interface SignerInput {
   method: "GET" | "PUT";
   key: string;
   contentType?: string;
-  ifMatch?: string;
   expiresSeconds: number;
   now: Date;
 }
 
-/** R2 S3 SigV4 URL. The query string is a bearer credential and must not be logged. */
+/**
+ * Signs an R2 S3 request for a single object and operation.
+ * The URL query string is a bearer credential and must stay out of logs.
+ */
 export async function signedR2Url(input: SignerInput): Promise<string> {
   const endpoint = new URL(
     `https://${input.accountId}.r2.cloudflarestorage.com`,
@@ -25,7 +27,6 @@ export async function signedR2Url(input: SignerInput): Promise<string> {
   const headers = [
     ...(contentType ? [["content-type", contentType]] : []),
     ["host", endpoint.host],
-    ...(input.ifMatch ? [["if-match", input.ifMatch]] : []),
   ];
   const signedHeaders = headers.map(([key]) => key).join(";");
   const path = `/${encodePath(input.bucketName)}/${input.key.split("/").map(encodePath).join("/")}`;

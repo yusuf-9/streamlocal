@@ -49,8 +49,11 @@ test("a silent source is stream-copied in the local WASM worker before any R2 PU
     "https://fixture.r2.cloudflarestorage.com/**",
     async (route) => {
       const req = route.request();
-      const name = new URL(req.url()).pathname.split("/").at(-1)!;
-      expect(req.headers()["if-match"]).toBeTruthy();
+      const url = new URL(req.url());
+      const name = url.pathname.split("/").at(-1)!;
+      expect(req.method()).toBe("PUT");
+      expect(req.headers()["if-match"]).toBeUndefined();
+      expect(url.searchParams.get("X-Amz-SignedHeaders")).toBe("host");
       puts.push(name);
       if (name === "playlist.m3u8") playlist = req.postData() ?? "";
       await route.fulfill({

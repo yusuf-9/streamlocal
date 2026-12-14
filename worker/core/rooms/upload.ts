@@ -31,7 +31,6 @@ type Outcome =
 export class RoomUpload {
   constructor(
     private readonly storage: DurableObjectStorage,
-    private readonly bucket: R2Bucket,
     private readonly repository: RoomRepository,
     private readonly config: () => Config,
     private readonly randomId: () => string,
@@ -263,7 +262,7 @@ export class RoomUpload {
     return {
       events,
       reply: () =>
-        signWindow(this.bucket, room.id, manifest, signer, ttl, now).then(
+        signWindow(room.id, manifest, signer, ttl, now).then(
           (payload): ServerMessage => ({
             type: "upload.authorized",
             requestId,
@@ -366,7 +365,6 @@ export class RoomUpload {
  * canonical manifest and server-generated room and video identifiers.
  */
 async function signWindow(
-  bucket: R2Bucket,
   roomId: string,
   m: Manifest,
   signer: ReturnType<Config["getR2SignerConfig"]>,
@@ -384,25 +382,11 @@ async function signWindow(
     names.push(m.init, ...(m.subtitle ? [m.subtitle] : []));
 
   const urls: Record<string, string> = {};
-  const etags: Record<string, string> = {};
   await Promise.all(
     names.map(async (name) => {
-      const key = objectKey(roomId, m.videoId, name);
-      // A never-reused random marker is created only while absent. Bind the
-      // grant to a committed ETag, so deletion fences even an in-flight PUT.
-      const existing =
-        (await bucket.head(key)) ??
-        (await bucket.put(key, crypto.randomUUID(), {
-          onlyIf: { etagDoesNotMatch: "*" },
-          httpMetadata: { cacheControl: "no-store" },
-        })) ??
-        (await bucket.head(key));
-      if (!existing) throw new Error("Upload marker unavailable");
-      etags[name] = existing.httpEtag;
       urls[name] = await signedR2Url({
         ...signer,
-        key,
-        ifMatch: existing.httpEtag,
+        key: objectKey(roomId, m.videoId, name),
         method: "PUT",
         expiresSeconds: ttl,
         now: new Date(now),
@@ -412,7 +396,6 @@ async function signWindow(
   return {
     videoId: m.videoId,
     urls,
-    etags,
     expiresAt: Math.floor(now / 1000) * 1000 + ttl * 1000,
   };
 }

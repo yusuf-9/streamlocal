@@ -70,7 +70,6 @@ const state = z.strictObject({
 });
 const grants = z.strictObject({
   videoId: uuidSchema,
-  etags: z.record(z.string(), z.string().min(1)),
   urls: z.record(
     z
       .string()

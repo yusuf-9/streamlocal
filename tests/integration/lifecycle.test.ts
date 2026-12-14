@@ -484,7 +484,7 @@ const uploadStart = () => ({
   subtitleTrack: null,
   startId: crypto.randomUUID(),
 });
-test("host publishes monotonic video once and fences outstanding writes during discard", async () => {
+test("host publishes monotonic video once and sweeps late writes after discard", async () => {
   const admission = await identity("Host");
   const host = await connect(admission);
   const viewer = await connect(await identity("Viewer", admission.roomId));
@@ -536,7 +536,8 @@ test("host publishes monotonic video once and fences outstanding writes during d
       client.frames.filter((f) => f.type === "playback.started"),
     ).toHaveLength(1);
   const key = "rooms/" + admission.roomId + "/videos/" + videoId + "/init.mp4";
-  expect(await env.MEDIA.head(key)).toBeTruthy();
+  expect(await env.MEDIA.head(key)).toBeNull();
+  await env.MEDIA.put(key, "uploaded");
   expect(await sendUpload(host, "upload.discard", { videoId })).toMatchObject({
     payload: { playback: { status: "IDLE" } },
   });
@@ -549,7 +550,8 @@ test("host publishes monotonic video once and fences outstanding writes during d
   expect(await sendUpload(host, "upload.start", start)).toMatchObject({
     type: "error",
   });
-  await env.MEDIA.put(key, "late");
+  await env.MEDIA.put(key, "late media");
+  expect(await (await env.MEDIA.get(key))?.text()).toBe("late media");
   await evictDurableObject(stub);
   await stub.setTime(NOW + 601000);
   await runDurableObjectAlarm(stub);
@@ -579,17 +581,19 @@ test("successor can retain or discard interrupted media but cannot resume", asyn
   if (signed?.type !== "upload.authorized") throw new Error("Missing grants");
   const key =
     "rooms/" + admission.roomId + "/videos/" + videoId + "/seg_000.m4s";
-  const tag = signed.payload.etags["seg_000.m4s"];
+  expect(Object.keys(signed.payload).sort()).toEqual([
+    "expiresAt",
+    "urls",
+    "videoId",
+  ]);
   expect(
     new URL(signed.payload.urls["seg_000.m4s"]).searchParams.get(
       "X-Amz-SignedHeaders",
     ),
-  ).toBe("host;if-match");
-  expect(
-    await env.MEDIA.put(key, "published", {
-      onlyIf: new Headers({ "If-Match": tag }),
-    }),
-  ).not.toBeNull();
+  ).toBe("host");
+  const prefix = key.slice(0, key.lastIndexOf("/") + 1);
+  expect((await env.MEDIA.list({ prefix })).objects).toEqual([]);
+  await env.MEDIA.put(key, "published");
   expect(
     await sendUpload(host, "upload.progress", {
       videoId,
@@ -622,11 +626,6 @@ test("successor can retain or discard interrupted media but cannot resume", asyn
   await stub.setTime(NOW + 5000);
   await runDurableObjectAlarm(stub);
   expect(await env.MEDIA.head(key)).toBeNull();
-  expect(
-    await env.MEDIA.put(key, "late", {
-      onlyIf: new Headers({ "If-Match": tag }),
-    }),
-  ).toBeNull();
 });
 
 test("completion is trusted, irreversible and idempotent for a short video", async () => {
