@@ -1,104 +1,101 @@
-import { SignJWT, errors as jwtErrors, jwtVerify, type JWTPayload } from "jose";
+import { SignJWT, jwtVerify } from "jose";
 import { z } from "zod";
+import { uuidSchema } from "../../../src/shared/contracts/domain";
+import { jwtSchema } from "../../../src/shared/contracts/http";
+import { ROOM_PROTOCOL } from "../../../src/shared/contracts/realtime";
+import type { Principal } from "../rooms/authorization";
 
-const roomTokenClaimsSchema = z.object({
-  type: z.literal("room-participant"),
-  roomId: z.string().min(1),
-  participantId: z.string().min(1),
-});
+export const issuer = "streamlocal";
+export const audience = "streamlocal-room";
+const algorithm = "HS256";
 
-const TOKEN_TYPE = "room-participant";
-const TOKEN_ALGORITHM = "HS256";
-
-export interface RoomTokenPayload extends JWTPayload {
-  type: typeof TOKEN_TYPE;
-  roomId: string;
-  participantId: string;
-}
-
-export interface RoomTokenSubject {
-  roomId: string;
-  participantId: string;
-}
+const claimsSchema = z
+  .object({
+    sub: uuidSchema,
+    roomId: uuidSchema,
+    iat: z.number().int().nonnegative(),
+    exp: z.number().int().positive(),
+    iss: z.literal(issuer),
+    aud: z.literal(audience),
+  })
+  .refine((claims) => claims.exp > claims.iat);
 
 /**
- * Issues and verifies room-scoped participant JWTs.
+ * Issues room-scoped admission tokens and verifies their cryptographic claims.
  *
- * Tokens are signed with HMAC-SHA256 so the Worker and Durable Object can
- * verify them with Web Crypto only (no Node crypto or session table lookup).
+ * A verified principal still requires current membership and role checks in
+ * the room Durable Object.
  */
-export default class SessionService {
+export class SessionService {
   private readonly key: Uint8Array;
 
-  constructor(secret: string) {
+  constructor(
+    secret: string,
+    private readonly clock: () => number,
+  ) {
     this.key = new TextEncoder().encode(secret);
-  }
-
-  public async createToken(
-    subject: RoomTokenSubject,
-    expiresAt: number,
-    now = Date.now(),
-  ): Promise<string> {
-    return new SignJWT({
-      type: TOKEN_TYPE,
-      roomId: subject.roomId,
-      participantId: subject.participantId,
-    })
-      .setProtectedHeader({ alg: TOKEN_ALGORITHM, typ: "JWT" })
-      .setSubject(subject.participantId)
-      .setIssuedAt(Math.floor(now / 1000))
-      .setExpirationTime(Math.floor(expiresAt / 1000))
-      .sign(this.key);
-  }
-
-  /** Verifies the signature, expiry, token type, and room binding. */
-  public async verifyToken(
-    token: string,
-    roomId: string,
-    now = Date.now(),
-  ): Promise<RoomTokenPayload> {
-    try {
-      const { payload } = await jwtVerify(token, this.key, {
-        algorithms: [TOKEN_ALGORITHM],
-        currentDate: new Date(now),
-      });
-      const claims = roomTokenClaimsSchema.safeParse(payload);
-      if (!claims.success || claims.data.roomId !== roomId) {
-        throw new Error("Invalid room token payload.");
-      }
-      return { ...payload, ...claims.data };
-    } catch (error) {
-      if (error instanceof jwtErrors.JWTExpired) {
-        throw new TokenError("SESSION_EXPIRED", "Your room session has ended.");
-      }
-      throw new TokenError("SESSION_INVALID", "Your room session has ended.");
+    if (secret.trim() !== secret || this.key.byteLength < 32) {
+      throw new Error("JWT_SECRET must contain at least 32 bytes.");
     }
   }
 
-  /** Reads a bearer token from the Authorization header. */
-  public readToken(request: Request): string | null {
-    const header = request.headers.get("Authorization");
-    if (!header) return null;
-    const match = header.match(/^Bearer\s+(.+)$/i);
-    return match?.[1]?.trim() || null;
+  issue(principal: Principal, expiresAt: number): Promise<string> {
+    const claims = claimsSchema.parse({
+      sub: principal.participantId,
+      roomId: principal.roomId,
+      iat: Math.floor(this.clock() / 1000),
+      exp: Math.floor(expiresAt / 1000),
+      iss: issuer,
+      aud: audience,
+    });
+    return new SignJWT(claims)
+      .setProtectedHeader({ alg: algorithm, typ: "JWT" })
+      .sign(this.key);
   }
 
-  /**
-   * Browsers cannot set headers on a WebSocket handshake, so the client
-   * passes the same bearer token in the `access_token` query parameter.
-   */
-  public readSocketToken(request: Request): string | null {
-    const token = new URL(request.url).searchParams.get("access_token");
-    return token?.trim() || this.readToken(request);
+  async verify(token: string, roomId: string): Promise<Principal | null> {
+    try {
+      const now = this.clock();
+      const { payload } = await jwtVerify(token, this.key, {
+        algorithms: [algorithm],
+        issuer,
+        audience,
+        currentDate: new Date(now),
+        requiredClaims: ["sub", "roomId", "iat", "exp", "iss", "aud"],
+      });
+      const claims = claimsSchema.safeParse(payload);
+      if (
+        !claims.success ||
+        claims.data.roomId !== roomId ||
+        claims.data.iat > Math.floor(now / 1000)
+      )
+        return null;
+      return { roomId, participantId: claims.data.sub };
+    } catch {
+      return null;
+    }
   }
 }
 
-export class TokenError extends Error {
-  constructor(
-    public readonly code: "SESSION_INVALID" | "SESSION_EXPIRED",
-    message: string,
-  ) {
-    super(message);
-    this.name = "TokenError";
-  }
+export function readBearer(request: Request): string | null {
+  const match = /^Bearer[ \t]+([^\s,]+)$/i.exec(
+    request.headers.get("Authorization") ?? "",
+  );
+  const token = jwtSchema.safeParse(match?.[1]);
+  return token.success ? token.data : null;
+}
+
+export function readSocketOffer(request: Request): string | null {
+  if (
+    request.headers.get("Upgrade")?.toLowerCase() !== "websocket" ||
+    request.headers.get("Origin") !== new URL(request.url).origin
+  )
+    return null;
+  const protocols = request.headers
+    .get("Sec-WebSocket-Protocol")
+    ?.split(",")
+    .map((value) => value.trim());
+  if (protocols?.length !== 2 || protocols[0] !== ROOM_PROTOCOL) return null;
+  const token = jwtSchema.safeParse(protocols[1]);
+  return token.success ? token.data : null;
 }

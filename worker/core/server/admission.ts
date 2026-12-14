@@ -1,0 +1,50 @@
+import {
+  ADMISSION_MAX_BYTES,
+  admissionRequestSchema,
+  type AdmissionRequest,
+  type Result,
+} from "../../../src/shared/contracts/http";
+
+type BodyStatus = 400 | 413;
+
+/**
+ * Reads the bounded admission body before parsing UTF-8 and JSON.
+ *
+ * Overflow cancels the reader immediately. Callers receive a safe status
+ * without the input or parser diagnostics.
+ */
+export async function readAdmission(
+  request: Request,
+): Promise<Result<AdmissionRequest, BodyStatus>> {
+  const reader = request.body?.getReader();
+  if (!reader) return [null, 400];
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  let size = 0;
+  const chunks: Uint8Array[] = [];
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > ADMISSION_MAX_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        return [null, 413];
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+    const parsed = admissionRequestSchema.safeParse(
+      JSON.parse(decoder.decode(bytes)),
+    );
+    return parsed.success ? [parsed.data, null] : [null, 400];
+  } catch {
+    return [null, 400];
+  } finally {
+    reader.releaseLock();
+  }
+}

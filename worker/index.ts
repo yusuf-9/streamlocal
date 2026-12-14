@@ -1,21 +1,36 @@
+import {
+  compiledPublicSettings,
+  developmentAssetFallback,
+} from "../src/shared/config/build-settings";
+import { SessionService } from "./core/auth";
 import Config from "./core/config";
-import SessionService from "./core/auth";
-import RoomService from "./core/rooms/service";
-import Server from "./core/server";
 import { Room } from "./core/rooms";
+import { roomTransport } from "./core/rooms/service";
+import { isFoundationEndpoint, publicResponse, Server } from "./core/server";
+import { errorResponse } from "./core/server/errors";
 import { R2PrivateStorage } from "./services/r2-storage";
-import type { Env } from "./types";
+import type { WorkerBindings } from "./types";
 
 export default {
-  fetch(request: Request, env: Env): Promise<Response> {
-    const config = new Config(env);
-    return new Server({
-      config,
-      sessions: new SessionService(config.jwt.secret),
-      rooms: new RoomService(env.ROOMS),
-      assets: env.ASSETS,
-      storage: new R2PrivateStorage(env.MEDIA, config),
-    }).fetch(request);
+  fetch(request: Request, env: WorkerBindings): Response | Promise<Response> {
+    if (!isFoundationEndpoint(new URL(request.url).pathname))
+      return publicResponse(request, env.ASSETS, developmentAssetFallback());
+    try {
+      const clock = Date.now;
+      const config = new Config(env, compiledPublicSettings());
+      const storage = new R2PrivateStorage(env.MEDIA, config, clock);
+      const sessions = new SessionService(config.jwt.secret, clock);
+      return new Server({
+        assets: env.ASSETS,
+        sessions,
+        rooms: roomTransport(env.ROOMS),
+        signMedia: (key, ttl) => storage.signGet(key, ttl),
+        mediaTtlSeconds: config.app.signedMediaUrlTtlSeconds,
+        clock,
+      }).fetch(request);
+    } catch {
+      return errorResponse("UNAVAILABLE");
+    }
   },
 };
 

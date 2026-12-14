@@ -7,13 +7,9 @@ import {
 
 const config = new Config({
   APP_ENV: "development",
-  MAX_PARTICIPANTS: "12",
-  MAX_UPLOAD_BYTES: "2147483648",
-  ROOM_TTL_SECONDS: "86400",
-  RECONNECT_GRACE_SECONDS: "120",
   JWT_SECRET: "test-jwt-secret-that-is-long-enough-for-validation",
   TURNSTILE_SECRET_KEY: "turnstile-secret",
-} as never);
+});
 
 describe("Cloudflare Turnstile verifier", () => {
   it("returns false when siteverify rejects the token", async () => {

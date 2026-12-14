@@ -29,3 +29,15 @@ This is a cross-specification amendment register, not a replacement for the deta
 - Room can remain empty after departures until expiry; vacant host succession remains unchanged by combined create-and-join.
 - The original specifications are preserved as authored. When implementation finalizes an affected contract, update its source document to remove obsolete wording and retain this record of precedence.
 - Technical uncertainties are recorded in [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md). No unverified provider/browser behaviour is treated as an approved fact.
+
+## M0 scope and checkout decisions
+
+The owner approved C-01 through C-06 and the foundation-only cutover on 2026-12-14.
+
+- Keep one package and Worker deployment with client code under `src/`, Worker code under `worker/`, and runtime-independent contracts under `src/shared/`. This amends the layout in ARCHITECTURE §2. Follow ADR 0002.
+- Adopt the reconstructed guide, tasks and matrix with the documented precedence. Both architecture playbooks are reference material and remain at their current paths.
+- Follow M0 → M1 → M2 → M5 → M3 → M4 → M6. Keep the existing milestone IDs.
+- Apply ADR 0001 to the public and room shell. Include the system-default theme with optional local override. Final public copy, room layouts and accessibility acceptance belong to M6.
+- M0 owns the contracts, storage, JWT, origin and authorization boundaries. Verify admission inputs, upgrades and media through local fixtures. M1 connects public admission to rooms and adds the first snapshot, reconnect, explicit departure, succession, expiry and cleanup. Feature routes for chat, voice, upload and playback return in their assigned milestones. The prototype stays available in Git history.
+- Keep the existing Room class and SQLite namespace. Detect legacy room tables and fail closed without altering the database. Never run a destructive conversion as part of M0. Before deploying over an existing environment, verify active rooms and outstanding media writes, then obtain approval for a drain or migration if needed.
+- Use Vitest 4 with the Cloudflare Workers Vitest integration, Playwright for browser tests and Node 24.24.0 for the reproducible local setup.

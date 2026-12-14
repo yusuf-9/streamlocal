@@ -1,79 +1,181 @@
-import type Config from "../config";
-import type SessionService from "../auth";
-import type RoomService from "../rooms/service";
-import type { TurnstileVerifier } from "../../services/turnstile";
-import CustomError from "../../utility-types/error";
+import { uuidSchema } from "../../../src/shared/contracts/domain";
+import {
+  CREATE_AND_JOIN_PATH,
+  ROOM_SHELL_ASSET,
+  JOIN_PATH_PATTERN,
+  MEDIA_PATH_PATTERN,
+  SOCKET_PATH_PATTERN,
+  ROOM_PATH_PATTERN,
+  publicPages,
+} from "../../../src/shared/contracts/paths";
+import { readBearer, readSocketOffer, type SessionService } from "../auth";
+import type { Principal } from "../rooms/authorization";
+import type { MediaGrant } from "../rooms";
 import { errorResponse } from "./errors";
-import HealthRouter from "./routers/health";
-import ConfigRouter from "./routers/config";
-import RoomRouter from "./routers/rooms";
-import VideoRouter from "./routers/videos";
-import MediaRouter from "./routers/media";
-import type { PrivateObjectStorage } from "../../services/r2-storage";
+import { readAdmission } from "./admission";
 
-export interface ServerDependencies {
-  config: Config;
-  sessions: SessionService;
-  rooms: RoomService;
+export interface RoomTransport {
+  upgrade(principal: Principal): Promise<Response>;
+  authorizeMedia(
+    principal: Principal,
+    videoId: string,
+    filename: string,
+  ): Promise<MediaGrant | null>;
+}
+
+interface Dependencies {
   assets: Pick<Fetcher, "fetch">;
-  storage: PrivateObjectStorage;
-  turnstile?: TurnstileVerifier;
+  sessions: SessionService;
+  rooms: RoomTransport;
+  signMedia: (key: string, ttl: number) => Promise<string>;
+  mediaTtlSeconds: number;
+  clock: () => number;
 }
 
-interface Router {
-  handle(
-    request: Request,
-    url: URL,
-  ): Response | null | Promise<Response | null>;
-}
+const legacyPaths = /^\/(?:rooms|media|playlists)(?:\/|$)/;
 
-/** Composition of the Worker HTTP surface. Routes delegate to domain routers. */
-export default class Server {
-  private readonly config: Config;
-  private readonly assets: Pick<Fetcher, "fetch">;
-  private readonly routers: Router[];
+/**
+ * Authenticates requests at the Worker boundary and delegates authorization to the room.
+ * Expected failures use canonical error codes. Unexpected exceptions are translated without raw diagnostics.
+ */
+export class Server {
+  constructor(private readonly dependencies: Dependencies) {}
 
-  constructor(dependencies: ServerDependencies) {
-    this.config = dependencies.config;
-    this.assets = dependencies.assets;
-    this.routers = [
-      new HealthRouter(this.config.app.environment),
-      new ConfigRouter(this.config),
-      new RoomRouter(
-        this.config,
-        dependencies.sessions,
-        dependencies.rooms,
-        dependencies.turnstile,
-      ),
-      new VideoRouter(dependencies.sessions, dependencies.rooms, this.config),
-      new MediaRouter(
-        this.config,
-        dependencies.sessions,
-        dependencies.rooms,
-        dependencies.storage,
-      ),
-    ];
-  }
-
-  public async fetch(request: Request): Promise<Response> {
+  async fetch(request: Request): Promise<Response> {
     try {
       return await this.route(request);
-    } catch (error) {
-      return errorResponse(error);
+    } catch {
+      return errorResponse("UNAVAILABLE");
     }
   }
 
   private async route(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    const path = url.pathname;
+    const socket = SOCKET_PATH_PATTERN.exec(path);
+    if (socket) return this.socket(request, socket[1]);
+    const media = MEDIA_PATH_PATTERN.exec(path);
+    if (media) return this.media(request, media[1], media[2], media[3]);
 
-    for (const router of this.routers) {
-      const response = await router.handle(request, url);
-      if (response) return response;
+    const join = JOIN_PATH_PATTERN.exec(path);
+    if (path === CREATE_AND_JOIN_PATH || join) {
+      if (request.method !== "POST") return errorResponse("INVALID_INPUT", 405);
+      if (join && !uuidSchema.safeParse(join[1]).success)
+        return errorResponse("INVALID_INPUT");
+      const [, status] = await readAdmission(request);
+      // M1 supplies the admission use case and Turnstile composition.
+      return status
+        ? errorResponse("INVALID_INPUT", status)
+        : errorResponse("UNAVAILABLE");
     }
 
-    if (url.pathname.startsWith("/api/")) {
-      throw new CustomError(404, "NOT_FOUND", "API route not found.");
-    }
-    return this.assets.fetch(request);
+    return publicResponse(request, this.dependencies.assets);
   }
+
+  private async socket(request: Request, roomId: string): Promise<Response> {
+    if (request.method !== "GET") return errorResponse("INVALID_INPUT", 405);
+    if (!uuidSchema.safeParse(roomId).success)
+      return errorResponse("INVALID_INPUT");
+    const token = readSocketOffer(request);
+    const principal =
+      token && (await this.dependencies.sessions.verify(token, roomId));
+    return principal
+      ? this.dependencies.rooms.upgrade(principal)
+      : errorResponse("UNAUTHORIZED");
+  }
+
+  private async media(
+    request: Request,
+    roomId: string,
+    videoId: string,
+    name: string,
+  ): Promise<Response> {
+    if (request.method !== "GET") return errorResponse("INVALID_INPUT", 405);
+    if (
+      !uuidSchema.safeParse(roomId).success ||
+      !uuidSchema.safeParse(videoId).success
+    )
+      return errorResponse("INVALID_INPUT");
+    const token = readBearer(request);
+    const principal =
+      token && (await this.dependencies.sessions.verify(token, roomId));
+    if (!principal) return errorResponse("UNAUTHORIZED");
+
+    const grant = await this.dependencies.rooms.authorizeMedia(
+      principal,
+      videoId,
+      name,
+    );
+    if (!grant) return errorResponse("FORBIDDEN");
+
+    const ttl = Math.min(
+      this.dependencies.mediaTtlSeconds,
+      Math.floor((grant.expiresAt - this.dependencies.clock()) / 1000),
+    );
+    if (ttl <= 0) return errorResponse("FORBIDDEN");
+    const destination = await this.dependencies.signMedia(grant.key, ttl);
+    const currentGrant = await this.dependencies.rooms.authorizeMedia(
+      principal,
+      videoId,
+      name,
+    );
+    if (!currentGrant || currentGrant.key !== grant.key)
+      return errorResponse("FORBIDDEN");
+    return new Response(null, {
+      status: 307,
+      headers: {
+        Location: destination,
+        "Cache-Control": "private, no-store",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
+  }
+}
+
+export function isFoundationEndpoint(path: string): boolean {
+  return (
+    path === CREATE_AND_JOIN_PATH ||
+    JOIN_PATH_PATTERN.test(path) ||
+    SOCKET_PATH_PATTERN.test(path) ||
+    MEDIA_PATH_PATTERN.test(path)
+  );
+}
+
+export async function publicResponse(
+  request: Request,
+  assets: Pick<Fetcher, "fetch">,
+  developmentFallback = false,
+): Promise<Response> {
+  const path = new URL(request.url).pathname;
+  if (path === "/api" || path.startsWith("/api/") || legacyPaths.test(path))
+    return errorResponse("NOT_FOUND");
+  if (path === "/room" || path === "/room/" || ROOM_PATH_PATTERN.test(path)) {
+    const target = new URL(ROOM_SHELL_ASSET, request.url);
+    let asset = await assets.fetch(
+      new Request(target, { method: request.method }),
+    );
+    if (asset.status === 404 && developmentFallback) {
+      // Vite dev uses the same browser entry before prerendering.
+      asset = await assets.fetch(
+        new Request(new URL("/index.html", target), { method: request.method }),
+      );
+    }
+    const response = new Response(asset.body, asset);
+    response.headers.set("X-Robots-Tag", "noindex");
+    response.headers.set("X-Frame-Options", "DENY");
+    return response;
+  }
+  const response = await assets.fetch(request);
+  if (
+    developmentFallback &&
+    response.status === 404 &&
+    Object.hasOwn(publicPages, path.replace(/\/$/, "") || "/")
+  ) {
+    return assets.fetch(
+      new Request(new URL("/index.html", request.url), {
+        method: request.method,
+      }),
+    );
+  }
+  return response;
 }

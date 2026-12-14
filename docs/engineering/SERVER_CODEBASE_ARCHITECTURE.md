@@ -1,5 +1,7 @@
 # Server Architecture & Coding Patterns
 
+> Reference playbook. Follow DECISIONS.md and the confirmed specifications for Streamlocal requirements.
+
 A reusable reference for building a TypeScript backend that combines an HTTP API, realtime
 connections, a relational database, and one or more external stateful services.
 

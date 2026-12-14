@@ -1,115 +1,161 @@
-import { ROOM_SCHEMA } from "./schema";
+import { z } from "zod";
+import {
+  participantStatusSchema,
+  roomSchema,
+  timestampSchema,
+  type Room,
+} from "../../../src/shared/contracts/domain";
+import { currentRoomSchemaVersion, roomMigrations } from "./schema";
 
-export interface RoomRecord {
-  recordId: string;
-  recordType: string;
-  payload: unknown;
-  createdAt: number;
+interface InitialRoom {
+  readonly roomId: string;
+  readonly participantId: string;
+  readonly displayName: string;
+  readonly createdAt: number;
+  readonly expiresAt: number;
 }
 
-export interface RoomMetadata {
-  roomId: string;
-  createdAt: number;
-  expiresAt: number;
-  status: "active" | "expired";
-}
+const membershipSchema = z.object({
+  id: roomSchema.shape.id,
+  status: participantStatusSchema,
+  disconnectedAt: timestampSchema.nullable(),
+});
+export type Membership = z.infer<typeof membershipSchema>;
 
-/** Persistence port for room state. The Durable Object SQL API is the adapter. */
-export interface RoomStore {
-  readRoomId(): string | null;
-  readRoom(): RoomMetadata | null;
-  initializeRoom(roomId: string, createdAt: number, expiresAt: number): void;
-  listRecords(recordType?: string): RoomRecord[];
-  writeRecord(record: RoomRecord): void;
-  deleteRecord(recordId: string): void;
-  updateRoomStatus(status: "active" | "expired"): void;
-}
+const mediaSchema = z.object({
+  hasSubtitles: z.union([z.literal(0), z.literal(1)]).transform(Boolean),
+  availability: z.enum([
+    "UNAVAILABLE",
+    "PARTIALLY_AVAILABLE",
+    "FULLY_AVAILABLE",
+  ]),
+  uploadedSegments: z.number().int().nonnegative(),
+  status: z.enum([
+    "PROCESSING",
+    "UPLOADING",
+    "INTERRUPTED",
+    "COMPLETED",
+    "DISCARDING",
+  ]),
+});
 
-export interface SqlStorageLike {
-  exec(
-    query: string,
-    ...bindings: SqlStorageValue[]
-  ): Iterable<Record<string, unknown>>;
-}
+/**
+ * Reads only the recognized application schema and maps rows to domain values.
+ *
+ * The constructor and lookup paths do not create a database schema. Initial
+ * DDL and room rows commit together only when initialization succeeds.
+ */
+export class RoomRepository {
+  constructor(private readonly storage: DurableObjectStorage) {}
 
-export default class RoomRepository implements RoomStore {
-  constructor(private readonly sql: SqlStorageLike) {
-    for (const statement of ROOM_SCHEMA) {
-      this.sql.exec(statement);
-    }
-  }
-
-  public readRoomId(): string | null {
-    return this.readRoom()?.roomId ?? null;
-  }
-
-  public readRoom(): RoomMetadata | null {
-    const row = [
-      ...this.sql.exec(
-        "SELECT room_id, created_at, expires_at, status FROM room_data LIMIT 1",
-      ),
-    ][0] as
-      | {
-          room_id: string;
-          created_at: number;
-          expires_at: number;
-          status: string;
-        }
-      | undefined;
-    if (!row || (row.status !== "active" && row.status !== "expired")) {
+  private schemaVersion(): number | null {
+    const catalog = this.storage.sql
+      .exec<{ name: string }>(
+        "SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('schema_migrations', 'room_data', 'room_records', 'rooms')",
+      )
+      .toArray()
+      .map(({ name }) => name);
+    if (catalog.includes("room_data") || catalog.includes("room_records"))
       return null;
-    }
-    return {
-      roomId: row.room_id,
-      createdAt: Number(row.created_at),
-      expiresAt: Number(row.expires_at),
-      status: row.status,
-    };
+    if (!catalog.includes("schema_migrations"))
+      return catalog.includes("rooms") ? null : 0;
+    const rows = this.storage.sql
+      .exec<{ version: number }>(
+        "SELECT version FROM schema_migrations ORDER BY version",
+      )
+      .toArray();
+    if (
+      rows.length === 0 ||
+      rows.some(({ version }, index) => version !== index + 1)
+    )
+      return null;
+    return rows.length;
   }
 
-  public initializeRoom(
+  findRoom(): Room | null {
+    if (this.schemaVersion() !== currentRoomSchemaVersion) return null;
+    const row = this.storage.sql
+      .exec(
+        `SELECT id, status, created_at AS createdAt, expires_at AS expiresAt,
+        host_participant_id AS hostParticipantId FROM rooms LIMIT 1`,
+      )
+      .toArray()[0];
+    return row ? roomSchema.parse(row) : null;
+  }
+
+  /**
+   * Creates a room in a pristine object. A legacy, unsupported or already
+   * initialized object returns false and retains its existing data.
+   */
+  initialize(input: InitialRoom): boolean {
+    return this.storage.transactionSync(() => {
+      const version = this.schemaVersion();
+      if (version === null || version !== 0) return false;
+      const sql = this.storage.sql;
+      sql.exec(
+        "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY NOT NULL)",
+      );
+      for (const migration of roomMigrations) {
+        for (const statement of migration.statements) sql.exec(statement);
+        sql.exec(
+          "INSERT INTO schema_migrations (version) VALUES (?)",
+          migration.version,
+        );
+      }
+      sql.exec(
+        "INSERT INTO rooms (id, status, created_at, expires_at) VALUES (?, 'ACTIVE', ?, ?)",
+        input.roomId,
+        input.createdAt,
+        input.expiresAt,
+      );
+      sql.exec(
+        `INSERT INTO participants (id, room_id, display_name, status, joined_at, disconnected_at)
+        VALUES (?, ?, ?, 'DISCONNECTED', ?, ?)`,
+        input.participantId,
+        input.roomId,
+        input.displayName,
+        input.createdAt,
+        input.createdAt,
+      );
+      sql.exec(
+        "UPDATE rooms SET host_participant_id = ? WHERE id = ?",
+        input.participantId,
+        input.roomId,
+      );
+      sql.exec(
+        "INSERT INTO room_playback (room_id, status, updated_at) VALUES (?, 'IDLE', ?)",
+        input.roomId,
+        input.createdAt,
+      );
+      return true;
+    });
+  }
+
+  findMembership(roomId: string, participantId: string): Membership | null {
+    if (this.schemaVersion() !== currentRoomSchemaVersion) return null;
+    const row = this.storage.sql
+      .exec(
+        "SELECT id, status, disconnected_at AS disconnectedAt FROM participants WHERE room_id = ? AND id = ?",
+        roomId,
+        participantId,
+      )
+      .toArray()[0];
+    return row ? membershipSchema.parse(row) : null;
+  }
+
+  findMedia(
     roomId: string,
-    createdAt: number,
-    expiresAt: number,
-  ): void {
-    this.sql.exec(
-      "INSERT OR IGNORE INTO room_data (room_id, created_at, expires_at, status) VALUES (?, ?, ?, 'active')",
-      roomId,
-      createdAt,
-      expiresAt,
-    );
-  }
-
-  public listRecords(recordType?: string): RoomRecord[] {
-    const rows = recordType
-      ? this.sql.exec(
-          "SELECT * FROM room_records WHERE record_type = ? ORDER BY created_at",
-          recordType,
-        )
-      : this.sql.exec("SELECT * FROM room_records ORDER BY created_at");
-    return [...rows].map((row) => ({
-      recordId: String(row.record_id),
-      recordType: String(row.record_type),
-      payload: JSON.parse(String(row.payload)) as unknown,
-      createdAt: Number(row.created_at),
-    }));
-  }
-
-  public writeRecord(record: RoomRecord): void {
-    this.sql.exec(
-      "INSERT OR REPLACE INTO room_records (record_id, record_type, payload, created_at) VALUES (?, ?, ?, ?)",
-      record.recordId,
-      record.recordType,
-      JSON.stringify(record.payload),
-      record.createdAt,
-    );
-  }
-
-  public deleteRecord(recordId: string): void {
-    this.sql.exec("DELETE FROM room_records WHERE record_id = ?", recordId);
-  }
-
-  public updateRoomStatus(status: "active" | "expired"): void {
-    this.sql.exec("UPDATE room_data SET status = ?", status);
+    videoId: string,
+  ): z.infer<typeof mediaSchema> | null {
+    if (this.schemaVersion() !== currentRoomSchemaVersion) return null;
+    const row = this.storage.sql
+      .exec(
+        `SELECT v.has_subtitles AS hasSubtitles, v.availability, u.uploaded_segments AS uploadedSegments, u.status
+      FROM videos v JOIN uploads u ON u.video_id = v.id WHERE v.room_id = ? AND v.id = ?`,
+        roomId,
+        videoId,
+      )
+      .toArray()[0];
+    return row ? mediaSchema.parse(row) : null;
   }
 }

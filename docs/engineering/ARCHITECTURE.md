@@ -12,7 +12,7 @@ Status: Confirmed — decisions 77–85
 
 ## 2. Repository (78)
 
-Single repository, package and Worker deployment. Organize source into `src/client`, `src/server`, and `src/shared`; build/prerender scripts into `scripts`; integration and end-to-end tests into `tests`; specifications into `specs`; static assets into `public`. Root configuration includes package.json, vite.config.ts, wrangler.jsonc and tsconfig.json. Unit tests are colocated. Shared types and validation schemas are runtime-independent. Client code cannot import server code; credentials and bindings remain server-only. Frontend and API share an origin.
+Single repository, package and Worker deployment. Preserve the existing feature and module organization under `src/app/`, `src/common/`, `src/modules/` and `worker/`. Keep runtime-independent contracts and utilities in `src/shared/` as established in [ADR 0002](../adr/0002-m0-foundation-layout.md). Place build/prerender scripts into `scripts`; integration and end-to-end tests into `tests`; specifications into `specs`; static assets into `public`. Root configuration includes package.json, vite.config.ts, wrangler.jsonc and tsconfig.json. Unit tests are colocated. Shared types and validation schemas are runtime-independent. Client code cannot import server code; credentials and bindings remain server-only. Frontend and API share an origin.
 
 ## 3. Server responsibilities (79)
 

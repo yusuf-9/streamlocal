@@ -38,10 +38,73 @@ export default tseslint.config(
       ],
     },
     settings: {
+      "import/resolver": {
+        node: { extensions: [".ts", ".tsx", ".js", ".jsx", ".json"] },
+      },
       "boundaries/elements": [
         { type: "shared", pattern: "src/shared/**" },
         { type: "client", pattern: "src/**" },
         { type: "worker", pattern: "worker/**" },
+      ],
+    },
+  },
+  {
+    files: ["src/**/*.ts", "src/**/*.tsx"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["cloudflare:*", "node:*"],
+              message: "Browser modules use browser or shared APIs.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/shared/**/*.ts", "worker/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "^@/(?!shared/)",
+              message:
+                "Shared and Worker modules cannot import client aliases.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/shared/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "cloudflare:*",
+                "node:*",
+                "react",
+                "react-dom/*",
+                "zustand/*",
+                "zustand",
+              ],
+              message: "Shared modules are runtime-independent.",
+            },
+            {
+              regex: "^@/(?!shared/)",
+              message: "Shared modules cannot import client aliases.",
+            },
+          ],
+        },
       ],
     },
   },

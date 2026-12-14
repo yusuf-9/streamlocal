@@ -1,18 +1,77 @@
-/**
- * SQLite schema for the room Durable Object. Kept as explicit statements so
- * the repository can create its tables on first touch without a migration tool.
- */
-export const ROOM_SCHEMA = [
-  `CREATE TABLE IF NOT EXISTS room_data (
-    room_id TEXT PRIMARY KEY,
-    created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('active', 'expired'))
-  )`,
-  `CREATE TABLE IF NOT EXISTS room_records (
-    record_id TEXT PRIMARY KEY,
-    record_type TEXT NOT NULL,
-    payload TEXT NOT NULL,
-    created_at INTEGER NOT NULL
-  )`,
+export const roomMigrations = [
+  {
+    version: 1,
+    statements: [
+      `CREATE TABLE rooms (
+        id TEXT PRIMARY KEY NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('ACTIVE','TERMINATING')),
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL CHECK (expires_at > created_at),
+        host_participant_id TEXT REFERENCES participants(id)
+      )`,
+      `CREATE TABLE participants (
+        id TEXT PRIMARY KEY NOT NULL,
+        room_id TEXT NOT NULL REFERENCES rooms(id),
+        display_name TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('CONNECTED','DISCONNECTED','LEFT')),
+        joined_at INTEGER NOT NULL,
+        disconnected_at INTEGER,
+        left_at INTEGER
+      )`,
+      "CREATE INDEX participants_status_deadline ON participants(status, disconnected_at)",
+      `CREATE TABLE chat_messages (
+        id TEXT PRIMARY KEY NOT NULL,
+        participant_id TEXT NOT NULL REFERENCES participants(id),
+        client_message_id TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        UNIQUE (participant_id, client_message_id)
+      )`,
+      "CREATE INDEX chat_messages_chronological ON chat_messages(created_at, id)",
+      `CREATE TABLE videos (
+        id TEXT PRIMARY KEY NOT NULL,
+        room_id TEXT NOT NULL UNIQUE REFERENCES rooms(id),
+        filename TEXT NOT NULL,
+        file_size_bytes INTEGER NOT NULL CHECK (file_size_bytes > 0),
+        duration_seconds REAL NOT NULL CHECK (duration_seconds > 0),
+        width INTEGER NOT NULL CHECK (width > 0),
+        height INTEGER NOT NULL CHECK (height > 0),
+        frame_rate REAL NOT NULL CHECK (frame_rate > 0),
+        video_codec TEXT NOT NULL,
+        audio_codec TEXT,
+        has_subtitles INTEGER NOT NULL CHECK (has_subtitles IN (0,1)),
+        availability TEXT NOT NULL CHECK (availability IN ('UNAVAILABLE','PARTIALLY_AVAILABLE','FULLY_AVAILABLE')),
+        available_duration_seconds REAL NOT NULL DEFAULT 0 CHECK (available_duration_seconds >= 0),
+        created_at INTEGER NOT NULL
+      )`,
+      `CREATE TABLE uploads (
+        id TEXT PRIMARY KEY NOT NULL,
+        video_id TEXT NOT NULL UNIQUE REFERENCES videos(id),
+        participant_id TEXT NOT NULL REFERENCES participants(id),
+        status TEXT NOT NULL CHECK (status IN ('PROCESSING','UPLOADING','INTERRUPTED','COMPLETED','DISCARDING')),
+        total_segments INTEGER CHECK (total_segments >= 0),
+        uploaded_segments INTEGER NOT NULL DEFAULT 0 CHECK (uploaded_segments >= 0),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        completed_at INTEGER
+      )`,
+      `CREATE TABLE room_playback (
+        room_id TEXT PRIMARY KEY NOT NULL REFERENCES rooms(id),
+        status TEXT NOT NULL CHECK (status IN ('IDLE','PLAYING','PAUSED','ENDED')),
+        position_seconds REAL NOT NULL DEFAULT 0 CHECK (position_seconds >= 0),
+        updated_at INTEGER NOT NULL
+      )`,
+      `CREATE TABLE cleanup_tasks (
+        id TEXT PRIMARY KEY NOT NULL,
+        resource_type TEXT NOT NULL CHECK (resource_type IN ('R2_PREFIX','SFU_SESSION')),
+        resource_identifier TEXT NOT NULL,
+        attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+        next_retry_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      )`,
+    ],
+  },
 ] as const;
+
+export const currentRoomSchemaVersion =
+  roomMigrations[roomMigrations.length - 1].version;

@@ -1,22 +1,14 @@
 import { createContext, useContext } from "react";
-import type { RoomState, RoomStore } from "../store/room.store";
+import { useStore } from "zustand";
+import type { StoreApi } from "zustand/vanilla";
+import type { RoomState } from "../store/room.store";
 
-const RoomStoreContext = createContext<RoomStore | null>(null);
+const RoomStoreContext = createContext<StoreApi<RoomState> | null>(null);
 
 export function useRoomStore<T>(selector: (state: RoomState) => T): T {
   const store = useContext(RoomStoreContext);
-  if (!store) {
-    throw new Error("useRoomStore must be used within RoomStoreProvider");
-  }
-  return store(selector);
-}
-
-export function useRoomStoreApi(): RoomStore {
-  const store = useContext(RoomStoreContext);
-  if (!store) {
-    throw new Error("useRoomStoreApi must be used within RoomStoreProvider");
-  }
-  return store;
+  if (!store) throw new Error("Missing room store.");
+  return useStore(store, selector);
 }
 
 export default RoomStoreContext;

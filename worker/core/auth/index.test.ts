@@ -1,77 +1,49 @@
-import { describe, expect, it } from "vitest";
-import SessionService, { TokenError } from "./index";
+import { SignJWT } from "jose";
+import { expect, test } from "vitest";
+import { SessionService, issuer, audience } from "./index";
 
-const secret = "test-secret-that-is-long-enough-for-hs256";
-const roomId = "11111111-1111-4111-8111-111111111111";
-const participantId = "22222222-2222-4222-8222-222222222222";
-const issuedAt = 1_000_000;
-const expiresAt = issuedAt + 60_000;
+const secret = "local-fixture-secret-with-more-than-32-bytes";
+const roomId = "9d6f7281-8ad3-4ecd-a2b5-8a01a73eab41";
+const participantId = "183cac1d-78fe-4d42-9871-0ddb2332812c";
+const principal = { roomId, participantId };
+const time = 50_500;
 
-describe("SessionService", () => {
-  it("signs and verifies a room-bound participant token", async () => {
-    const sessions = new SessionService(secret);
-    const token = await sessions.createToken(
-      { roomId, participantId },
-      expiresAt,
-      issuedAt,
-    );
-
-    await expect(
-      sessions.verifyToken(token, roomId, issuedAt + 1),
-    ).resolves.toMatchObject({
+test("signs with required claims, expiry floors to seconds, and verifies scope", async () => {
+  let now = time;
+  const sessions = new SessionService(secret, () => now);
+  const token = await sessions.issue(principal, 62_999);
+  expect(await sessions.verify(token, roomId)).toEqual(principal);
+  expect(await sessions.verify(token, participantId)).toBeNull();
+  expect(
+    await new SessionService(secret + "-other", () => now).verify(
+      token,
       roomId,
-      participantId,
-      type: "room-participant",
-    });
+    ),
+  ).toBeNull();
+  now = 62_000;
+  expect(await sessions.verify(token, roomId)).toBeNull();
+});
 
-    const encodedPayload = token
-      .split(".")[1]
-      .replaceAll("-", "+")
-      .replaceAll("_", "/");
-    const payload = JSON.parse(atob(encodedPayload)) as {
-      exp: number;
-      roomId: string;
-    };
-    expect(payload.roomId).toBe(roomId);
-    expect(payload.exp).toBe(Math.floor(expiresAt / 1000));
-  });
-
-  it("rejects tokens for another room, tampered tokens, and expired tokens", async () => {
-    const sessions = new SessionService(secret);
-    const token = await sessions.createToken(
-      { roomId, participantId },
-      expiresAt,
-      issuedAt,
-    );
-
-    await expect(
-      sessions.verifyToken(
-        token,
-        "33333333-3333-4333-8333-333333333333",
-        issuedAt,
-      ),
-    ).rejects.toBeInstanceOf(TokenError);
-
-    await expect(
-      sessions.verifyToken(`${token.slice(0, -1)}x`, roomId, issuedAt),
-    ).rejects.toBeInstanceOf(TokenError);
-
-    await expect(
-      sessions.verifyToken(token, roomId, expiresAt + 1),
-    ).rejects.toMatchObject({ code: "SESSION_EXPIRED" });
-  });
-
-  it("reads bearer tokens and websocket access tokens", () => {
-    const sessions = new SessionService(secret);
-    const request = new Request("http://localhost/api/rooms/room-1", {
-      headers: { Authorization: "Bearer token-value" },
-    });
-    expect(sessions.readToken(request)).toBe("token-value");
-    expect(sessions.readToken(new Request("http://localhost"))).toBeNull();
-
-    const socketRequest = new Request(
-      "http://localhost/api/rooms/room-1/socket?access_token=socket-token",
-    );
-    expect(sessions.readSocketToken(socketRequest)).toBe("socket-token");
-  });
+test("rejects missing claims, different issuer and different algorithm", async () => {
+  const sessions = new SessionService(secret, () => time);
+  const key = new TextEncoder().encode(secret);
+  for (const [algorithm, iss, iat] of [
+    ["HS256", issuer, undefined],
+    ["HS256", "other", 50],
+    ["HS384", issuer, 50],
+    ["HS256", issuer, 51],
+  ] as const) {
+    const token = await new SignJWT({
+      sub: participantId,
+      roomId,
+      iss,
+      aud: audience,
+      iat,
+      exp: 100,
+    })
+      .setProtectedHeader({ alg: algorithm })
+      .sign(key);
+    expect(await sessions.verify(token, roomId)).toBeNull();
+  }
+  expect(() => new SessionService("short", () => time)).toThrow();
 });

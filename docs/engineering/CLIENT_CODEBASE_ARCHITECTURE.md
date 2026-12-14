@@ -1,5 +1,7 @@
 # Client Architecture Playbook
 
+> Reference playbook. Follow DECISIONS.md and the confirmed specifications for Streamlocal requirements.
+
 > A reusable guide to the folder structure, layering, and coding patterns used in a
 > feature-first React/TypeScript client. The names here are deliberately generic so the
 > playbook can be copied into a different product without carrying any domain baggage.

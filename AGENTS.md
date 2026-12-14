@@ -1,6 +1,6 @@
 # Agent guide — Watch Party / streamlocal
 
-Status: reconstructed from the confirmed specification set on 2026-12-14. Review and owner approval required before it is treated as binding.
+Status: approved by the owner on 2026-12-14.
 
 This file defines how implementation agents work in this repository. It does not add product requirements. Product and technical behaviour come from the documents listed below.
 
@@ -39,6 +39,11 @@ Use this order when documents disagree:
 
 No change to confirmed behaviour may be made by an agent. Record a proposed amendment in `docs/planning/OPEN_QUESTIONS.md` and wait for owner approval.
 
+## Code quality
+
+- Preserve the existing folder structure, feature organization and module boundaries during rewrites and refactors. Follow the conventions of neighbouring files.
+- Apply [Coding Guidelines §5](docs/engineering/CODING_GUIDELINES.md#5-naming-and-function-design) to new and rewritten code. Use clear names, focused functions, straightforward control flow and multi-line TSDoc for public APIs and non-obvious logic.
+
 ## Workflow
 
 - Work on one milestone slice at a time, in a dedicated branch or worktree.
@@ -54,6 +59,7 @@ No change to confirmed behaviour may be made by an agent. Record a proposed amen
 
 A slice is complete only when all of these are true:
 
+- Review the diff for readability, consistency with the surrounding code and accurate multi-line documentation.
 - Every affected `CONFORMANCE.md` row is `Conforms` or has an owner-approved limitation.
 - Unit, integration and (where applicable) end-to-end tests cover success, failure and edge cases.
 - `npm run typecheck`, `npm run lint`, `npm run test`, `npm run build` and `npm run format:check` pass.

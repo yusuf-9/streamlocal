@@ -103,6 +103,28 @@ These guidelines govern implementation of the watch party application. Product b
 - Use `handle<Event>` for UI handlers and `on<Event>` for callback props. Name store factories `create<Feature>Store`.
 - Keep import grouping consistent; use existing project aliases for cross-module imports and relative imports for nearby private implementation files.
 
+### Readability and multi-line documentation
+
+- Write code that reads naturally from top to bottom. Name operations in the language of the domain, handle exceptional cases early and keep the main path easy to follow.
+- Prefer a direct expression over a clever shortcut. Extract a helper when its name clarifies a rule or lets the reader understand the calling code without following implementation details.
+- Document public APIs and non-obvious internal logic with multi-line TSDoc blocks directly above the declaration. Start with its purpose, then explain any assumptions, invariants, side effects, failure modes or cleanup obligations a caller needs to know.
+- Use parameter and return tags only when they add meaning beyond the TypeScript signature. Skip boilerplate for self-explanatory local code. Update documentation alongside behavior changes.
+
+For example, explain the rule that makes a participant eligible for host succession.
+
+```ts
+/**
+ * Selects the longest-standing connected participant as the next host.
+ *
+ * A disconnected participant keeps their reserved slot during grace but
+ * cannot inherit the role. Equal admission times are resolved by participant
+ * ID. Returns null when the room has no connected successor.
+ */
+export declare function selectNextHost(
+  participants: readonly Participant[],
+): Participant | null;
+```
+
 ## 6. Module boundaries
 
 - Shared contracts and domain types import neither client nor server implementations. Client and server never import each other.
@@ -112,7 +134,7 @@ These guidelines govern implementation of the watch party application. Product b
 - Features do not import other features' internals. Coordinate through shared services, stores or composition roots.
 - Expose explicit module public interfaces and prohibit circular dependencies.
 - Enforce import boundaries through ESLint wherever practical.
-- Apply these rules to the existing directory structure; do not add layers merely to satisfy a pattern.
+- Preserve the existing folder structure and code organization when rewriting features. Keep related components, hooks, services, stores and tests in their established locations. Follow neighbouring modules when adding files. Avoid moving code or adding layers solely to fit a pattern.
 
 ### Responsibility and dependency map
 

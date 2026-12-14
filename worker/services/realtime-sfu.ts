@@ -1,5 +1,4 @@
 import Config, { type RealtimeSfuConfig } from "../core/config";
-import CustomError from "../utility-types/error";
 import { z } from "zod";
 
 export class SfuRequestError extends Error {
@@ -11,26 +10,6 @@ export class SfuRequestError extends Error {
     super(message);
     this.name = "SfuRequestError";
   }
-}
-
-/** Maps an SFU adapter failure to a coded error before it crosses Durable Object RPC. */
-export function sfuFailure(error: unknown): CustomError {
-  if (error instanceof SfuRequestError && error.reason === "invalid-batch") {
-    return new CustomError(
-      400,
-      "INVALID_REQUEST",
-      "Audio track batch is invalid.",
-    );
-  }
-  const status =
-    error instanceof SfuRequestError ? error.upstreamStatus : undefined;
-  return new CustomError(
-    502,
-    "SFU_UNAVAILABLE",
-    status
-      ? `Realtime SFU request failed (HTTP ${status}).`
-      : "Realtime voice is temporarily unavailable.",
-  );
 }
 
 export interface SfuDescription {

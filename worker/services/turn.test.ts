@@ -4,14 +4,10 @@ import { CloudflareTurnCredentials } from "./turn";
 
 const config = new Config({
   APP_ENV: "development",
-  MAX_PARTICIPANTS: "12",
-  MAX_UPLOAD_BYTES: "2147483648",
-  ROOM_TTL_SECONDS: "86400",
-  RECONNECT_GRACE_SECONDS: "120",
   JWT_SECRET: "test-jwt-secret-that-is-long-enough-for-validation",
   REALTIME_TURN_KEY_ID: "turn-id",
   REALTIME_TURN_KEY_SECRET: "turn-secret",
-} as never);
+});
 
 describe("Cloudflare TURN adapter", () => {
   it("returns generated ICE servers without exposing key credentials", async () => {

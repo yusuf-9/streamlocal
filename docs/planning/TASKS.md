@@ -1,10 +1,14 @@
 # Implementation tasks
 
-Status: reconstructed from the confirmed specification set on 2026-12-14. Review and owner approval required.
+Status: approved by the owner on 2026-12-14. See DECISIONS.md for the M0 acceptance boundary.
 
 This plan replaces the missing task breakdown referenced by `REVIEW.md` and `DECISIONS.md`. It is derived from the existing specifications; it does not add product scope. `CONFORMANCE.md` is the live definition of done.
 
-## Current baseline
+See the [reengineering plan](REENGINEERING.md) for the project history, verified baseline and rationale behind the milestone order.
+
+## Prototype baseline at `f12e2b1`
+
+The observations in this section are historical.
 
 - The repository is a working prototype, not an implementation of the current specification set.
 - The accepted M0 shell described by `docs/adr/0001-m0-shell.md` is not present in this working tree: Tailwind, shadcn/ui, Lucide, React Testing Library, prerendered public pages and Playwright are absent.
@@ -53,6 +57,8 @@ Goal: make the substrate trustworthy before changing behaviour.
 | M0.10 | Add route shell for `/`, `/room/:roomId`, `/about`, `/privacy`, `/terms`; prerender public pages                  | Build output contains static public HTML; room route is client-rendered and excluded from indexing             |
 | M0.11 | Replace axios with the injected fetch adapter; adopt the approved UI stack and theme only where required by scope | Dependency audit; component test smoke test; no unapproved libraries                                           |
 | M0.12 | Inventory and delete legacy REST/WS paths that M0 replaces                                                        | No duplicate route or message registration                                                                     |
+
+M0.1–M0.12 use the acceptance scope approved on 2026-12-14. The foundation exposes admission contracts and checks the bounded input. Actual creation, admission, room snapshots, lifecycle transitions and cleanup are M1 work. Browser fixtures establish fresh in-memory identity after reload. Provider media interoperability remains subject to the M3/M4 checks. See [CONFORMANCE.md](CONFORMANCE.md) for the evidence and [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) for remaining dependencies.
 
 ---
 
