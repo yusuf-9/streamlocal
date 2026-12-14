@@ -1,6 +1,6 @@
 # Video feature specification
 
-Status: approved decisions 108–124; codec compatibility and media authentication remain provisional.
+Status: approved decisions 108–124. See M3 acceptance for measured codec support and M4 for playback validation.
 
 ## Compatibility and selection
 
@@ -14,9 +14,11 @@ Run FFmpeg WASM in a dedicated worker. Complete segmentation before enumerating 
 
 After segmentation, send video ID, initialization filename, ordered segment filenames and durations, optional subtitle filename and playlist filename through the existing upload.authorize contract. Server validates ownership and filenames, returns presigned PUT URLs; manifest is not persisted. Renew URLs for remaining objects as needed. Upload initialization first and optional captions before publishing the initial playlist. Schedule segments chronologically with four concurrent uploads by default. Publish only the contiguous uploaded prefix, even when later segments finish earlier. Serialize playlist writes. Report progress only after playlist publication succeeds. Do not repeat successful segment uploads. Segment count is known before uploading begins.
 
+Send the grant's exact `If-Match` header with the PUT. Renew the playlist grant after each successful overwrite. R2 evaluates the condition at commit, so an accepted request cannot recreate a deleted object after cleanup. Authorization can create unique, nonmedia placeholders to supply an ETag for new object keys. Persist a cleanup deadline before signing, delete immediately on discard or termination, then sweep again after the latest grant expiry plus five minutes. A late placeholder can outlive those passes without containing user media. See OQ-02 and the bucket lifecycle guidance in the infrastructure specification.
+
 ## Playlist and delivery (111)
 
-Use a single playlist.m3u8 under rooms/{room_id}/videos/{video_id}/. Client generates and updates playlist; server does not modify it. During upload use EVENT without ENDLIST, retaining all published segments. Finalize as VOD with ENDLIST, keeping URL unchanged. Use absolute application-origin media URLs. Worker authorizes retrieval through Room DO and issues short-lived signed R2 GET redirects (307); R2 serves bytes directly. Disable caching of live playlist and redirect responses. Private R2 bucket; no proxying media bytes. Native HLS and subtitle authentication remain to be resolved in security planning.
+Use a single playlist.m3u8 under rooms/{room_id}/videos/{video_id}/. Client generates and updates playlist; server does not modify it. During upload use EVENT without ENDLIST, retaining all published segments. Finalize as VOD with ENDLIST, keeping URL unchanged. Use absolute application-origin media URLs. Worker authorizes retrieval through Room DO and issues short-lived signed R2 GET redirects (307); R2 serves bytes directly. Disable caching of live playlist and redirect responses. Private R2 bucket; no proxying media bytes. Apply Bearer authentication to playlist, media and subtitle requests per [SECURITY.md](../engineering/SECURITY.md).
 
 ## Initial playback (112)
 

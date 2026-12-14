@@ -1,3 +1,8 @@
+import {
+  uploadResponses,
+  type UploadReply,
+  type UploadRequest,
+} from "@/shared/contracts/upload";
 import type { ChatMessage } from "@/shared/contracts/domain";
 import type {
   AdmissionResponse,
@@ -16,6 +21,7 @@ type Cancel = () => void;
 type Command = "room.leave" | "room.terminate";
 type CommandResult = Result<true, ErrorCode>;
 type ChatResult = Result<ChatMessage, ErrorCode>;
+type UploadResult = Result<UploadReply, ErrorCode>;
 type VoiceResult = Result<VoiceReply, ErrorCode>;
 const voiceResponse: Record<VoiceRequest["type"], VoiceReply["type"]> = {
   "voice.connect": "voice.connected",
@@ -78,6 +84,10 @@ export class RoomConnection {
   private retry: Cancel | null = null;
   private pending = new Map<string, Pending>();
   private chats = new Map<string, PendingChat>();
+  private uploads = new Map<
+    string,
+    { expected: UploadReply["type"]; finish: (result: UploadResult) => void }
+  >();
   private voices = new Map<
     string,
     {
@@ -123,7 +133,10 @@ export class RoomConnection {
     const attempt = this.active;
     if (
       !attempt?.ready ||
-      this.pending.size + this.chats.size + this.voices.size >=
+      this.pending.size +
+        this.chats.size +
+        this.voices.size +
+        this.uploads.size >=
         OUTSTANDING_LIMIT
     )
       return Promise.resolve([null, "UNAVAILABLE"]);
@@ -133,6 +146,7 @@ export class RoomConnection {
       this.pending.has(requestId) ||
       this.chats.has(requestId) ||
       this.voices.has(requestId) ||
+      this.uploads.has(requestId) ||
       attempt.leaveIds.has(requestId)
     )
       return Promise.resolve([null, "UNAVAILABLE"]);
@@ -178,7 +192,10 @@ export class RoomConnection {
     const attempt = this.active;
     if (
       !attempt?.ready ||
-      this.pending.size + this.chats.size + this.voices.size >=
+      this.pending.size +
+        this.chats.size +
+        this.voices.size +
+        this.uploads.size >=
         OUTSTANDING_LIMIT
     )
       return Promise.resolve([null, "UNAVAILABLE"]);
@@ -188,6 +205,7 @@ export class RoomConnection {
       this.pending.has(requestId) ||
       this.chats.has(requestId) ||
       this.voices.has(requestId) ||
+      this.uploads.has(requestId) ||
       attempt.leaveIds.has(requestId)
     )
       return Promise.resolve([null, "UNAVAILABLE"]);
@@ -226,7 +244,10 @@ export class RoomConnection {
     const attempt = this.active;
     if (
       !attempt?.ready ||
-      this.pending.size + this.chats.size + this.voices.size >=
+      this.pending.size +
+        this.chats.size +
+        this.voices.size +
+        this.uploads.size >=
         OUTSTANDING_LIMIT
     )
       return Promise.resolve([null, "UNAVAILABLE"]);
@@ -236,6 +257,7 @@ export class RoomConnection {
       this.pending.has(requestId) ||
       this.chats.has(requestId) ||
       this.voices.has(requestId) ||
+      this.uploads.has(requestId) ||
       attempt.leaveIds.has(requestId)
     )
       return Promise.resolve([null, "UNAVAILABLE"]);
@@ -261,6 +283,56 @@ export class RoomConnection {
         if (error instanceof DOMException && error.name === "InvalidStateError")
           this.lost(attempt);
         else this.finish("unavailable");
+      }
+    });
+  }
+
+  /**
+   * Correlates a single upload request. Lost acknowledgements are reconciled
+   * by the owner against the next authoritative video snapshot.
+   */
+  sendUpload(request: UploadRequest): Promise<UploadResult> {
+    const attempt = this.active;
+    if (
+      !attempt?.ready ||
+      this.pending.size +
+        this.chats.size +
+        this.voices.size +
+        this.uploads.size >=
+        OUTSTANDING_LIMIT
+    )
+      return Promise.resolve([null, "UNAVAILABLE"]);
+    const { randomId, later, requestTimeoutMs } = this.dependencies;
+    const requestId = randomId();
+    if (
+      this.pending.has(requestId) ||
+      this.chats.has(requestId) ||
+      this.voices.has(requestId) ||
+      this.uploads.has(requestId) ||
+      attempt.leaveIds.has(requestId)
+    )
+      return Promise.resolve([null, "UNAVAILABLE"]);
+    const message: ClientMessage = { ...request, requestId };
+    return new Promise((resolve) => {
+      const cancel = later(
+        () => this.uploads.get(requestId)?.finish([null, "UNAVAILABLE"]),
+        requestTimeoutMs,
+      );
+      const finish = (result: UploadResult) => {
+        cancel();
+        this.uploads.delete(requestId);
+        resolve(result);
+      };
+      this.uploads.set(requestId, {
+        expected: uploadResponses[request.type],
+        finish,
+      });
+      try {
+        attempt.socket.send(JSON.stringify(message));
+      } catch (error: unknown) {
+        finish([null, "UNAVAILABLE"]);
+        if (error instanceof DOMException && error.name === "InvalidStateError")
+          this.lost(attempt);
       }
     });
   }
@@ -391,9 +463,21 @@ export class RoomConnection {
         attempt.leaveIds.delete(id);
         this.pending.get(id)?.finish([null, frame.payload.code]);
         this.chats.get(id)?.finish([null, frame.payload.code]);
+        this.uploads.get(id)?.finish([null, frame.payload.code]);
         this.voices.get(id)?.finish([null, frame.payload.code]);
         return;
       default: {
+        if (
+          frame.type === "upload.started" ||
+          frame.type === "upload.authorized" ||
+          frame.type === "upload.completed" ||
+          frame.type === "upload.progress.accepted" ||
+          frame.type === "upload.discard.accepted"
+        ) {
+          const upload = this.uploads.get(id);
+          if (upload?.expected === frame.type) upload.finish([frame, null]);
+          return;
+        }
         const voice = this.voices.get(id);
         if (voice?.expected === frame.type) voice.finish([frame, null]);
       }
@@ -443,6 +527,8 @@ export class RoomConnection {
       pending.finish([null, "UNAVAILABLE"]);
     for (const chat of [...this.chats.values()])
       chat.finish([null, "UNAVAILABLE"]);
+    for (const upload of [...this.uploads.values()])
+      upload.finish([null, "UNAVAILABLE"]);
     for (const voice of [...this.voices.values()])
       voice.finish([null, "UNAVAILABLE"]);
   }

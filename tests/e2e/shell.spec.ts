@@ -103,9 +103,11 @@ test("persists only theme and keeps distinct browser contexts independent", asyn
 });
 
 test("browser strips the Authorization header after a cross-origin media redirect", async ({
-  page,
+  browser,
   baseURL,
 }) => {
+  // A loopback listener stands in for the storage origin allowed by CSP.
+  const page = await browser.newPage({ bypassCSP: true });
   await page.goto("/");
   const workerUrl = `${baseURL}/api/rooms/fixture/videos/video/media/captions.vtt`;
   let receivedHeaders:
@@ -137,6 +139,7 @@ test("browser strips the Authorization header after a cross-origin media redirec
     expect(receivedHeaders).toBeDefined();
     expect(receivedHeaders?.authorization).toBeUndefined();
   } finally {
+    await page.close();
     storage.closeAllConnections();
     await new Promise<void>((resolve, reject) =>
       storage.close((error) => (error ? reject(error) : resolve())),

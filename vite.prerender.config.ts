@@ -9,6 +9,7 @@ export default defineConfig(({ mode }) => ({
   envPrefix: [],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   build: {
+    copyPublicDir: false,
     ssr: "scripts/prerender.tsx",
     outDir: mode === "e2e" ? "dist/e2e/prerender" : "dist/prerender",
     emptyOutDir: true,

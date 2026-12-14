@@ -456,3 +456,224 @@ test("host grace expiry chooses a connected successor by admission time and ID",
     second.socket.close();
   }
 });
+
+const sendUpload = async (
+  client: Awaited<ReturnType<typeof connect>>,
+  type: string,
+  payload: unknown,
+) => {
+  const requestId = crypto.randomUUID();
+  client.socket.send(JSON.stringify({ requestId, type, payload }));
+  const reply = () =>
+    client.frames.find((f) => "requestId" in f && f.requestId === requestId);
+  await expect.poll(reply).toBeDefined();
+  return reply();
+};
+const uploadStart = () => ({
+  filename: "sample.mp4",
+  fileSizeBytes: 2000000000,
+  durationSeconds: 72,
+  width: 640,
+  height: 480,
+  frameRate: 30,
+  videoCodec: "h264",
+  audioCodec: null,
+  hasSubtitles: false,
+  videoTrack: 0,
+  audioTrack: null,
+  subtitleTrack: null,
+  startId: crypto.randomUUID(),
+});
+test("host publishes monotonic video once and fences outstanding writes during discard", async () => {
+  const admission = await identity("Host");
+  const host = await connect(admission);
+  const viewer = await connect(await identity("Viewer", admission.roomId));
+  const start = uploadStart();
+  expect(await sendUpload(viewer, "upload.start", start)).toMatchObject({
+    type: "error",
+    payload: { code: "FORBIDDEN" },
+  });
+  expect(
+    await sendUpload(host, "upload.start", {
+      ...start,
+      fileSizeBytes: 2000000001,
+    }),
+  ).toMatchObject({ type: "error" });
+  const created = await sendUpload(host, "upload.start", start);
+  if (created?.type !== "upload.started") throw new Error("missing upload");
+  const videoId = created.payload.video.id;
+  expect(await sendUpload(host, "upload.start", start)).toMatchObject({
+    payload: { video: { id: videoId } },
+  });
+  const manifest = {
+    videoId,
+    init: "init.mp4",
+    playlist: "playlist.m3u8",
+    subtitle: null,
+    offset: 0,
+    segments: Array.from({ length: 12 }, (_, i) => ({
+      name: "seg_" + String(i).padStart(3, "0") + ".m4s",
+      durationSeconds: 6,
+    })),
+  };
+  expect(await sendUpload(host, "upload.authorize", manifest)).toMatchObject({
+    type: "upload.authorized",
+  });
+  for (const count of [9, 10, 10]) {
+    expect(
+      await sendUpload(host, "upload.progress", {
+        videoId,
+        uploadedSegments: count,
+        availableDurationSeconds: count * 6,
+        interrupted: false,
+      }),
+    ).toMatchObject({
+      payload: { playback: { status: count === 9 ? "IDLE" : "PLAYING" } },
+    });
+  }
+  for (const client of [host, viewer])
+    expect(
+      client.frames.filter((f) => f.type === "playback.started"),
+    ).toHaveLength(1);
+  const key = "rooms/" + admission.roomId + "/videos/" + videoId + "/init.mp4";
+  expect(await env.MEDIA.head(key)).toBeTruthy();
+  expect(await sendUpload(host, "upload.discard", { videoId })).toMatchObject({
+    payload: { playback: { status: "IDLE" } },
+  });
+  expect(await sendUpload(host, "upload.authorize", manifest)).toMatchObject({
+    type: "error",
+  });
+  const stub = env.ROOMS.getByName(admission.roomId);
+  await runDurableObjectAlarm(stub);
+  expect(await env.MEDIA.get(key)).toBeNull();
+  expect(await sendUpload(host, "upload.start", start)).toMatchObject({
+    type: "error",
+  });
+  await env.MEDIA.put(key, "late");
+  await evictDurableObject(stub);
+  await stub.setTime(NOW + 601000);
+  await runDurableObjectAlarm(stub);
+  expect(await env.MEDIA.get(key)).toBeNull();
+});
+
+test("successor can retain or discard interrupted media but cannot resume", async () => {
+  const admission = await identity("Host");
+  const host = await connect(admission);
+  const viewerAdmission = await identity("Viewer", admission.roomId);
+  const viewer = await connect(viewerAdmission);
+  const started = await sendUpload(host, "upload.start", uploadStart());
+  if (started?.type !== "upload.started") throw new Error("Missing start");
+  const videoId = started.payload.video.id;
+  const manifest = {
+    videoId,
+    init: "init.mp4",
+    playlist: "playlist.m3u8",
+    subtitle: null,
+    offset: 0,
+    segments: [
+      { name: "seg_000.m4s", durationSeconds: 60 },
+      { name: "seg_001.m4s", durationSeconds: 12 },
+    ],
+  };
+  const signed = await sendUpload(host, "upload.authorize", manifest);
+  if (signed?.type !== "upload.authorized") throw new Error("Missing grants");
+  const key =
+    "rooms/" + admission.roomId + "/videos/" + videoId + "/seg_000.m4s";
+  const tag = signed.payload.etags["seg_000.m4s"];
+  expect(
+    new URL(signed.payload.urls["seg_000.m4s"]).searchParams.get(
+      "X-Amz-SignedHeaders",
+    ),
+  ).toBe("host;if-match");
+  expect(
+    await env.MEDIA.put(key, "published", {
+      onlyIf: new Headers({ "If-Match": tag }),
+    }),
+  ).not.toBeNull();
+  expect(
+    await sendUpload(host, "upload.progress", {
+      videoId,
+      uploadedSegments: 1,
+      availableDurationSeconds: 60,
+      interrupted: false,
+    }),
+  ).toMatchObject({
+    payload: { video: { availability: "PARTIALLY_AVAILABLE" } },
+  });
+  await sendUpload(host, "room.leave", {});
+  await expect.poll(() => viewer.frames.at(-1)?.type).toBe("host.changed");
+  const successor = await connect(viewerAdmission);
+  expect(successor.snapshot.upload).toMatchObject({
+    status: "INTERRUPTED",
+    uploadedSegments: 1,
+  });
+  expect(successor.snapshot.video?.availableDurationSeconds).toBe(60);
+  expect(
+    await sendUpload(successor, "upload.authorize", manifest),
+  ).toMatchObject({ type: "error" });
+  expect(
+    await sendUpload(successor, "upload.discard", { videoId }),
+  ).toMatchObject({ type: "upload.discard.accepted" });
+  const stub = env.ROOMS.getByName(admission.roomId);
+  await stub.denyCleanup();
+  await runDurableObjectAlarm(stub);
+  expect(await env.MEDIA.head(key)).toBeTruthy();
+  await evictDurableObject(stub);
+  await stub.setTime(NOW + 5000);
+  await runDurableObjectAlarm(stub);
+  expect(await env.MEDIA.head(key)).toBeNull();
+  expect(
+    await env.MEDIA.put(key, "late", {
+      onlyIf: new Headers({ "If-Match": tag }),
+    }),
+  ).toBeNull();
+});
+
+test("completion is trusted, irreversible and idempotent for a short video", async () => {
+  const admission = await identity("Host");
+  const host = await connect(admission);
+  const started = await sendUpload(host, "upload.start", {
+    ...uploadStart(),
+    durationSeconds: 2,
+  });
+  if (started?.type !== "upload.started") throw new Error("Missing start");
+  const videoId = started.payload.video.id;
+  await sendUpload(host, "upload.authorize", {
+    videoId,
+    init: "init.mp4",
+    playlist: "playlist.m3u8",
+    subtitle: null,
+    offset: 0,
+    segments: [{ name: "seg_000.m4s", durationSeconds: 2 }],
+  });
+  expect(
+    await sendUpload(host, "upload.progress", {
+      videoId,
+      uploadedSegments: 1,
+      availableDurationSeconds: 2,
+      interrupted: false,
+    }),
+  ).toMatchObject({ payload: { playback: { status: "IDLE" } } });
+  await env.MEDIA.delete(
+    "rooms/" + admission.roomId + "/videos/" + videoId + "/playlist.m3u8",
+  );
+  for (let attempt = 0; attempt < 2; attempt++)
+    expect(
+      await sendUpload(host, "upload.complete", { videoId }),
+    ).toMatchObject({
+      payload: {
+        upload: { status: "COMPLETED" },
+        video: { availability: "FULLY_AVAILABLE" },
+        playback: { status: "PLAYING" },
+      },
+    });
+  expect(host.frames.filter((f) => f.type === "playback.started")).toHaveLength(
+    1,
+  );
+  expect(await sendUpload(host, "upload.discard", { videoId })).toMatchObject({
+    type: "error",
+  });
+  expect(await sendUpload(host, "upload.start", uploadStart())).toMatchObject({
+    type: "error",
+  });
+});

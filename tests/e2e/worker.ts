@@ -8,7 +8,21 @@ import { voiceFixture } from "../voice-fixture";
 
 export class Room extends ApplicationRoom {
   constructor(state: DurableObjectState, env: WorkerBindings) {
-    super(state, env, undefined, undefined, undefined, voiceFixture());
+    super(
+      state,
+      {
+        ...env,
+        JWT_SECRET: "browser-fixture-only-local-signing-key",
+        R2_BUCKET_NAME: "fixture",
+        R2_ACCESS_KEY_ID: "fixture",
+        R2_ACCOUNT_ID: "fixture",
+        R2_SECRET_ACCESS_KEY: "fixture",
+      },
+      undefined,
+      undefined,
+      undefined,
+      voiceFixture(),
+    );
   }
 }
 

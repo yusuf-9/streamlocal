@@ -70,6 +70,16 @@ export function classifyStreams(
     const subtitle = stream.type.toLowerCase() === "subtitle";
     const imageSubtitle = subtitle && IMAGE_SUBTITLE.test(stream.info);
     if (stream.type === "Video") {
+      if (
+        !/^(h264|hevc|vp9|av1)\b/i.test(stream.info) ||
+        stream.info.includes("attached pic")
+      )
+        return {
+          ...stream,
+          kind: "video",
+          selectable: false,
+          unavailableReason: "Unsupported video track.",
+        };
       return {
         ...stream,
         kind: "video",
@@ -78,6 +88,13 @@ export function classifyStreams(
       };
     }
     if (stream.type === "Audio") {
+      if (!/^(aac|opus)\b/i.test(stream.info))
+        return {
+          ...stream,
+          kind: "audio",
+          selectable: false,
+          unavailableReason: "Unsupported audio track.",
+        };
       return {
         ...stream,
         kind: "audio",
@@ -93,6 +110,16 @@ export function classifyStreams(
         unavailableReason: "Image subtitles are unavailable.",
       };
     }
+    if (
+      subtitle &&
+      !/^(subrip|srt|ass|ssa|webvtt|mov_text|text)\b/i.test(stream.info)
+    )
+      return {
+        ...stream,
+        kind: "subtitle",
+        selectable: false,
+        unavailableReason: "Unsupported subtitle format.",
+      };
     if (subtitle) {
       return {
         ...stream,
@@ -116,7 +143,10 @@ export function mediaSelectionError(
   if (!streams.some((stream) => stream.kind === "video" && stream.selectable)) {
     return "This file does not have a video track this room can play. Choose another file.";
   }
-  if (!streams.some((stream) => stream.kind === "audio" && stream.selectable)) {
+  if (
+    streams.some((stream) => stream.kind === "audio") &&
+    !streams.some((stream) => stream.kind === "audio" && stream.selectable)
+  ) {
     return "This file does not have an audio track this room can play. Choose another file.";
   }
   return null;
@@ -144,21 +174,21 @@ export async function fileFingerprint(
 export function segmentArguments(
   fileName: string,
   videoStream: number,
-  audioStream: number,
+  audioStream: number | null,
+  segmentSeconds = 6,
 ): string[] {
   return [
     "-i",
     `/input/${fileName}`,
     "-map",
     `0:${videoStream}`,
-    "-map",
-    `0:${audioStream}`,
+    ...(audioStream === null ? [] : ["-map", `0:${audioStream}`]),
     "-c",
     "copy",
     "-f",
     "hls",
     "-hls_time",
-    "4",
+    String(segmentSeconds),
     "-hls_playlist_type",
     "vod",
     "-hls_segment_type",
@@ -186,4 +216,84 @@ export function captionArguments(
     "webvtt",
     "captions.vtt",
   ];
+}
+
+export interface TrackSelection {
+  video: number;
+  audio: number | null;
+  subtitle: number | null;
+}
+
+/**
+ * Reads metadata from the selected streams only. Unsupported alternate
+ * streams must never exclude a valid combination.
+ */
+export function uploadMetadata(
+  file: File,
+  lines: string[],
+  selection: TrackSelection,
+) {
+  if (!lines.some((l) => /^Input #0, (mov,mp4|matroska,webm)/.test(l)))
+    throw new Error("Choose an MP4, MOV, MKV or WebM file.");
+  const streams = classifyStreams(parseProbeLog(lines));
+  const error = mediaSelectionError(streams);
+  if (error) throw new Error(error);
+  const track = (kind: string, id: number | null) =>
+    streams.find((s) => s.selectable && s.kind === kind && s.index === id);
+  const video = track("video", selection.video);
+  const audio = track("audio", selection.audio);
+  if (
+    !video ||
+    (!audio && streams.some((s) => s.kind === "audio")) ||
+    (selection.subtitle !== null && !track("subtitle", selection.subtitle))
+  )
+    throw new Error("Select supported tracks.");
+  const size = /\b([1-9]\d*)x(\d+)\b/.exec(video.info);
+  const fps = /(\d+(?:\.\d+)?) (?:fps|tbr)/.exec(video.info);
+  const duration = /Duration: (\d+):(\d+):([\d.]+)/.exec(lines.join("\n"));
+  if (!size || !fps || !duration)
+    throw new Error("The video size, speed or duration could not be read.");
+  const videoCodec = video.info.split(/[ ,]/)[0] as
+    "h264" | "hevc" | "vp9" | "av1";
+  const audioCodec = audio
+    ? (audio.info.split(/[ ,]/)[0] as "aac" | "opus")
+    : null;
+  const codecs = {
+    h264: "avc1.42E01E",
+    hevc: "hvc1.1.6.L93.B0",
+    vp9: "vp09.00.10.08",
+    av1: "av01.0.04M.08",
+    aac: "mp4a.40.2",
+    opus: "opus",
+  };
+  if (
+    !globalThis.MediaSource?.isTypeSupported(
+      'video/mp4; codecs="' + codecs[videoCodec] + '"',
+    ) ||
+    (audioCodec &&
+      !MediaSource.isTypeSupported(
+        'audio/mp4; codecs="' + codecs[audioCodec] + '"',
+      ))
+  )
+    throw new Error(
+      "This browser cannot play the selected codecs. Select other tracks or a different file.",
+    );
+  return {
+    startId: crypto.randomUUID(),
+    filename: file.name,
+    fileSizeBytes: file.size,
+    width: Number(size[1]),
+    height: Number(size[2]),
+    frameRate: Number(fps[1]),
+    durationSeconds:
+      Number(duration[1]) * 3600 +
+      Number(duration[2]) * 60 +
+      Number(duration[3]),
+    videoCodec,
+    audioCodec,
+    hasSubtitles: selection.subtitle !== null,
+    videoTrack: selection.video,
+    audioTrack: selection.audio,
+    subtitleTrack: selection.subtitle,
+  };
 }

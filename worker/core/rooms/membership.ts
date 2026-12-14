@@ -17,6 +17,10 @@ export class RoomMembership {
       participantId: string,
       now: number,
     ) => ServerMessage[] = () => [],
+    private readonly interruptUpload: (
+      id: string,
+      now: number,
+    ) => ServerMessage[] = () => [],
   ) {}
 
   /**
@@ -86,6 +90,7 @@ export class RoomMembership {
           !connected.has(participant.id)
         ) {
           this.repository.setPresence(participant.id, "DISCONNECTED", now);
+          events.push(...this.interruptUpload(participant.id, now));
           events.push({
             type: "participant.disconnected",
             payload: { participantId: participant.id, disconnectedAt: now },

@@ -1,10 +1,10 @@
+/// <reference types="vite/client" />
 import type { FFmpeg as FFmpegClass } from "@ffmpeg/ffmpeg";
 import { parseFfmpegSegments } from "@/shared/media/playlist";
 import { captionArguments, segmentArguments } from "./media-selection";
 
-const FFMPEG_LIB =
-  "https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd";
-const FFMPEG_CORE = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm";
+import core from "@ffmpeg/core?url";
+import wasm from "@ffmpeg/core/wasm?url";
 
 export interface SegmentedOutput {
   playlist: string;
@@ -12,9 +12,17 @@ export interface SegmentedOutput {
 }
 
 /**
- * Starter FFmpeg loader. The wasm core is fetched only after a file is accepted.
+ * Local FFmpeg loader. The wasm core is fetched only after a file is accepted.
  */
 export default class FfmpegProcessor {
+  private closed = false;
+  private readonly abort = new AbortController();
+  terminate() {
+    this.closed = true;
+    this.abort.abort();
+    this.session?.terminate();
+    this.session = null;
+  }
   private session: FFmpegClass | null = null;
 
   public async load(): Promise<void> {
@@ -23,25 +31,31 @@ export default class FfmpegProcessor {
       throw new Error("This browser lacks WebAssembly or Web Workers.");
     }
     const { FFmpeg } = await import("@ffmpeg/ffmpeg");
-    const { toBlobURL } = await import("@ffmpeg/util");
-    const ffmpeg = new FFmpeg();
-    await ffmpeg.load({
-      classWorkerURL: await toBlobURL(
-        `${FFMPEG_LIB}/814.ffmpeg.js`,
-        "text/javascript",
-      ),
-      coreURL: await toBlobURL(
-        `${FFMPEG_CORE}/ffmpeg-core.js`,
-        "text/javascript",
-      ),
-      wasmURL: await toBlobURL(
-        `${FFMPEG_CORE}/ffmpeg-core.wasm`,
-        "application/wasm",
-      ),
-    });
-    this.session = ffmpeg;
+    if (this.closed) throw new Error("Cancelled");
+    const ffmpeg = (this.session = new FFmpeg());
+    const response = await fetch(wasm, { signal: this.abort.signal });
+    if (!response.ok || !response.body) throw new Error("Cannot load FFmpeg");
+    const bytes = wasm.endsWith(".gz")
+      ? response.body.pipeThrough(new DecompressionStream("gzip"))
+      : response.body;
+    const binary = await new Response(bytes).blob();
+    if (this.closed) throw new Error("Cancelled");
+    const wasmURL = URL.createObjectURL(binary);
+    try {
+      await ffmpeg.load({
+        coreURL: new URL(core, location.href).href,
+        wasmURL,
+      });
+    } finally {
+      URL.revokeObjectURL(wasmURL);
+    }
   }
 
+  /**
+   * Collects the track information and releases the dedicated probe worker.
+   * Termination discards its virtual filesystem without awaiting cleanup
+   * commands that could replace the original probe failure.
+   */
   public async probe(file: File): Promise<string[]> {
     const ffmpeg = this.required();
     const lines: string[] = [];
@@ -56,16 +70,17 @@ export default class FfmpegProcessor {
       );
       await ffmpeg.exec(["-i", `/probe/${file.name}`]);
     } finally {
-      await ffmpeg.unmount("/probe").catch(() => undefined);
-      await ffmpeg.deleteDir("/probe").catch(() => undefined);
+      ffmpeg.off("log", onLog);
+      this.terminate();
     }
     return lines;
   }
 
   public async segment(
     file: File,
-    selection: { video: number; audio: number; subtitle: number | null },
+    selection: { video: number; audio: number | null; subtitle: number | null },
     onProgress: (ratio: number) => void,
+    segmentSeconds = 6,
   ): Promise<SegmentedOutput> {
     const ffmpeg = this.required();
     ffmpeg.on("progress", ({ progress }) => {
@@ -79,7 +94,12 @@ export default class FfmpegProcessor {
         "/input",
       );
       const code = await ffmpeg.exec(
-        segmentArguments(file.name, selection.video, selection.audio),
+        segmentArguments(
+          file.name,
+          selection.video,
+          selection.audio,
+          segmentSeconds,
+        ),
       );
       if (code !== 0) {
         throw new Error(
@@ -89,11 +109,13 @@ export default class FfmpegProcessor {
       const playlist = String(await ffmpeg.readFile("out.m3u8", "utf8"));
       const entries = parseFfmpegSegments(playlist);
       const files: SegmentedOutput["files"] = [];
-      for (const name of ["init.mp4", ...entries.map((entry) => entry.name)]) {
+      for (const { name, durationSeconds } of [
+        { name: "init.mp4", durationSeconds: 0 },
+        ...entries,
+      ]) {
         files.push({
           name,
-          duration:
-            entries.find((entry) => entry.name === name)?.durationSeconds ?? 0,
+          duration: durationSeconds,
           body: await blobFrom(ffmpeg, name, "video/mp4"),
         });
       }
@@ -114,8 +136,7 @@ export default class FfmpegProcessor {
       }
       return { playlist, files };
     } finally {
-      await ffmpeg.unmount("/input").catch(() => undefined);
-      await ffmpeg.deleteDir("/input").catch(() => undefined);
+      this.terminate();
     }
   }
 

@@ -6,6 +6,7 @@ import type { MicStatus, VoiceStatus } from "@/shared/contracts/voice";
 import ChatPanel from "./ChatPanel";
 
 interface Props {
+  video: React.ReactNode;
   snapshot: RoomSnapshot;
   capacity: number;
   connected: boolean;
@@ -28,6 +29,7 @@ function timestamp(value: number) {
  */
 export default function RoomOverview({
   snapshot,
+  video,
   capacity,
   connected,
   chatMaxLength,
@@ -43,7 +45,7 @@ export default function RoomOverview({
   return (
     <div className="room-main">
       <section className="room-panel room-waiting" aria-label="Video">
-        <p>Waiting for video</p>
+        {video}
       </section>
       <section className="room-panel" aria-labelledby="participants-heading">
         <h2 id="participants-heading">

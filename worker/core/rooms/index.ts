@@ -1,3 +1,4 @@
+import { RoomUpload } from "./upload";
 import { DurableObject } from "cloudflare:workers";
 import {
   admissionMetadataSchema,
@@ -49,6 +50,7 @@ export class Room extends DurableObject<WorkerBindings> {
   private readonly repository: RoomRepository;
   private readonly authorization: RoomAuthorization;
   private readonly membership: RoomMembership;
+  private readonly upload: RoomUpload;
   private readonly chat: RoomChat;
   private readonly sockets: RoomSockets;
   private readonly lifecycle: RoomLifecycle;
@@ -75,6 +77,13 @@ export class Room extends DurableObject<WorkerBindings> {
     this.repository = new RoomRepository(context.storage);
     this.authorization = new RoomAuthorization(graceMs);
     this.voiceRepository = new VoiceRepository(context.storage);
+    this.upload = new RoomUpload(
+      context.storage,
+      env.MEDIA,
+      this.repository,
+      () => new Config(env),
+      randomId,
+    );
     const cleanup = new RoomCleanup(
       context.storage,
       clock,
@@ -86,6 +95,10 @@ export class Room extends DurableObject<WorkerBindings> {
           this.voice.retire(session.participantId, now);
       },
       () => this.voice.hasPendingOperations(),
+      (videoId) =>
+        this.sockets.broadcast([
+          { type: "video.discarded", payload: { videoId } },
+        ]),
     );
     this.voice = new RoomVoice(
       this.repository,
@@ -100,7 +113,11 @@ export class Room extends DurableObject<WorkerBindings> {
       this.repository,
       settings.maxParticipants,
       graceMs,
-      (id, now) => this.voice.retire(id, now),
+      (id, now) => [
+        ...this.upload.interrupt(id, now),
+        ...this.voice.retire(id, now),
+      ],
+      (id, now) => this.upload.interrupt(id, now),
     );
     this.chat = new RoomChat(this.repository, settings.chatMaxLength, randomId);
     this.sockets = new RoomSockets(context);
@@ -221,9 +238,11 @@ export class Room extends DurableObject<WorkerBindings> {
         selfParticipantId: member.id,
         participants: this.repository.participants(),
         messages: this.repository.chatMessages(),
-        video: null,
-        upload: null,
-        playback: this.repository.playback(),
+        ...(this.upload.snapshot() ?? {
+          video: null,
+          upload: null,
+          playback: this.repository.playback(),
+        }),
         participantPlaybacks: [],
         voiceSessions: this.voiceRepository.snapshot(),
       },
@@ -293,6 +312,49 @@ export class Room extends DurableObject<WorkerBindings> {
           }
           await this.lifecycle.terminate(room, now, { socket, requestId });
           return;
+        }
+        case "upload.start":
+        case "upload.progress":
+        case "upload.authorize":
+        case "upload.discard":
+        case "upload.complete": {
+          try {
+            const outcome = this.upload.handle(
+              room,
+              identity.participantId,
+              parsed.message,
+              now,
+            );
+            if (typeof outcome === "string") {
+              this.replyError(socket, outcome, requestId);
+              break;
+            }
+            this.sockets.broadcast(outcome.events);
+            if (typeof outcome.reply === "function") {
+              const reply = await outcome.reply();
+              const active = this.lifecycle.activeRoom(this.clock());
+              const upload = active && this.upload.snapshot()?.upload;
+              if (
+                !active ||
+                active.hostParticipantId !== identity.participantId ||
+                this.sockets.identity(socket)?.participantId !==
+                  identity.participantId ||
+                reply.type !== "upload.authorized" ||
+                upload?.videoId !== reply.payload.videoId ||
+                upload.status !== "UPLOADING" ||
+                reply.payload.expiresAt <= this.clock()
+              ) {
+                this.replyError(socket, "FORBIDDEN", requestId);
+                break;
+              }
+              this.sockets.send(socket, reply);
+            } else this.sockets.send(socket, outcome.reply);
+          } catch (error: unknown) {
+            this.replyError(socket, "UNAVAILABLE", requestId);
+            if (!(error instanceof Error))
+              console.error("Unexpected upload failure.");
+          }
+          break;
         }
         case "chat.send": {
           let outcome: ChatSendOutcome;

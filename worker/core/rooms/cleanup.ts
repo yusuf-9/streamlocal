@@ -49,6 +49,7 @@ export class RoomCleanup {
     >,
     private readonly retireVoice: (now: number) => void,
     private readonly hasVoiceOperations: () => boolean,
+    private readonly discarded: (id: string) => void = () => undefined,
   ) {}
 
   /**
@@ -126,6 +127,32 @@ export class RoomCleanup {
       try {
         if (task.type === "R2_PREFIX") {
           await this.deletePrefix(task.identifier);
+          const sql = this.storage.sql;
+          const upload = sql
+            .exec<{ id: string; sweep: number | null; status: string }>(
+              "SELECT video_id AS id,sweep_at AS sweep,status FROM uploads",
+            )
+            .toArray()[0];
+          if (upload?.sweep && upload.sweep > this.clock()) {
+            sql.exec(
+              "UPDATE cleanup_tasks SET next_retry_at=? WHERE id=?",
+              upload.sweep,
+              task.id,
+            );
+            continue;
+          }
+          if (
+            upload?.status === "DISCARDING" &&
+            task.identifier.endsWith("/videos/" + upload.id + "/")
+          ) {
+            this.storage.transactionSync(() => {
+              sql.exec("DELETE FROM uploads");
+              sql.exec("DELETE FROM videos");
+              sql.exec("DELETE FROM cleanup_tasks WHERE id=?", task.id);
+            });
+            if (!terminating) this.discarded(upload.id);
+            continue;
+          }
           complete = true;
         } else {
           complete = await this.closeVoice(task.id, task.identifier);

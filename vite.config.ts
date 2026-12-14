@@ -1,3 +1,5 @@
+import { gzipSync } from "node:zlib";
+import { readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
@@ -23,11 +25,37 @@ function excludePreviewSecrets(): Plugin {
 
 export default defineConfig(({ command, isPreview, mode }) => {
   const browserTest = mode === "e2e";
-  // const configPath = browserTest ? "tests/e2e/wrangler.jsonc" : undefined;
   return {
     plugins: [
       react(),
+      {
+        name: "local-ffmpeg",
+        load(id) {
+          if (!id.endsWith("ffmpeg-core.wasm?url") || command !== "build")
+            return;
+          const source = gzipSync(readFileSync(id.split("?")[0]));
+          const asset = this.emitFile({
+            type: "asset",
+            name: "ffmpeg.wasm.gz",
+            source,
+          });
+          return "export default import.meta.ROLLUP_FILE_URL_" + asset;
+        },
+        enforce: "pre",
+      },
       tailwindcss(),
+      {
+        name: "public-headers",
+        apply: "build",
+        generateBundle() {
+          if (this.environment.name !== "client") return;
+          this.emitFile({
+            type: "asset",
+            fileName: "_headers",
+            source: readFileSync(new URL("./public/_headers", import.meta.url)),
+          });
+        },
+      },
       ...(browserTest
         ? []
         : [cloudflare({ remoteBindings: false }), excludePreviewSecrets()]),
@@ -37,12 +65,18 @@ export default defineConfig(({ command, isPreview, mode }) => {
       __STREAMLOCAL_DEV__: JSON.stringify(command === "serve" && !isPreview),
     },
     envPrefix: [],
+    optimizeDeps: {
+      // Keep FFmpeg's relative module worker beside its unbundled entry point.
+      exclude: ["@ffmpeg/ffmpeg"],
+    },
     resolve: {
       alias: {
         "@": fileURLToPath(new URL("./src", import.meta.url)),
       },
     },
     build: {
+      // Local media selected for manual acceptance is never a deployable asset.
+      copyPublicDir: false,
       outDir: browserTest ? "dist/e2e/client" : "dist/client",
       emptyOutDir: true,
     },

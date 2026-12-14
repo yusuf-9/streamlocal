@@ -130,6 +130,8 @@ M5 implementation and supporting evidence are recorded in [CONFORMANCE.md](CONFO
 | M3.10 | Align file-size validation and remove HEAD-based completion verification                                    | Boundary tests at 2,000,000,000 bytes; completion trusts client report                |
 | M3.11 | Delete legacy REST video routes and the JSON upload record                                                  | Route and schema inventory                                                            |
 
+M3 local acceptance and the outstanding provider checks are recorded in [CONFORMANCE.md](CONFORMANCE.md#m3-local-acceptance--2026-12-15) and [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md#m3-upload-validation--2026-12-15).
+
 ---
 
 ## M4 — Video playback

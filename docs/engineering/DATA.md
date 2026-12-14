@@ -76,8 +76,10 @@ At most one video per room. Metadata immutable after upload initiation except av
 | created_at        | INTEGER |                                                           |
 | updated_at        | INTEGER |                                                           |
 | completed_at      | INTEGER | Nullable                                                  |
+| start_id          | TEXT    | Nullable for existing rows                                |
+| sweep_at          | INTEGER | Nullable durable R2 cleanup deadline                      |
 
-Exactly one upload per video. Ownership immutable. Persist aggregate segment counters, not bytes or individual segment statuses. Individual statuses remain in client memory. Progress is uploaded_segments / total_segments × 100, indeterminate until total known. Generate presigned URLs on demand. Verify uploaded objects against R2 before completion. Delete upload and video together after successful discard cleanup.
+Exactly one upload per video. Ownership immutable. Persist aggregate segment counters and the idempotency ID for upload start. Individual object statuses remain in client memory. Progress is uploaded_segments / total_segments × 100, indeterminate until total known. Generate presigned URLs on demand. Trust authorized completion per decision 115. The sweep deadline survives eviction and covers outstanding upload grants. Delete upload and video together after successful discard cleanup.
 
 ## Room playback (91)
 
@@ -117,7 +119,7 @@ rooms/{room_id}/videos/{video_id}/captions.vtt
 rooms/{room_id}/videos/{video_id}/playlist.m3u8
 ```
 
-One progressively updated playlist finalized on completion. Captions optional. Isolate each video prefix. Never upload original source files. Keys derived from IDs, not filenames. Delete video prefix on discard and room prefix on termination. R2 stores media and playlists only.
+One progressively updated playlist finalized on completion. Captions optional. Isolate each video prefix. Never upload original source files. Keys derive from IDs and canonical object names. An unwritten object can contain a random, nonmedia placeholder whose ETag fences a signed PUT. Delete the video prefix on discard and the room prefix on termination. See OQ-02 for the cleanup evidence and late placeholder limit.
 
 ## Cleanup tasks (94)
 

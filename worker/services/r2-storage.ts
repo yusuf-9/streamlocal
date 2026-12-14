@@ -13,22 +13,6 @@ export class R2PrivateStorage {
     private readonly clock: () => number = () => Date.now(),
   ) {}
 
-  public async signPut(
-    key: string,
-    contentType: string,
-    expiresSeconds: number,
-  ): Promise<string> {
-    const signer = this.config.getR2SignerConfig();
-    return signedR2Url({
-      ...signer,
-      method: "PUT",
-      key,
-      contentType,
-      expiresSeconds,
-      now: new Date(this.clock()),
-    });
-  }
-
   public async signGet(key: string, expiresSeconds: number): Promise<string> {
     const signer = this.config.getR2SignerConfig();
     return signedR2Url({

@@ -51,7 +51,7 @@ test("creation commits current migrations, room, initial host and playback atomi
     });
     const sql = context.storage.sql;
     expect(sql.exec("SELECT version FROM schema_migrations").toArray()).toEqual(
-      [{ version: 1 }, { version: 2 }, { version: 3 }],
+      [{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }],
     );
     expect(sql.exec("SELECT status FROM participants").one().status).toBe(
       "DISCONNECTED",
@@ -101,6 +101,8 @@ test("migrates a previously initialized room without losing admission or playbac
       const { sql } = context.storage;
       sql.exec("DROP TABLE voice_subscriptions");
       sql.exec("DROP TABLE voice_sessions");
+      sql.exec("ALTER TABLE uploads DROP COLUMN start_id");
+      sql.exec("ALTER TABLE uploads DROP COLUMN sweep_at");
       sql.exec("DELETE FROM schema_migrations WHERE version >= 2");
     });
   });
@@ -114,7 +116,7 @@ test("migrates a previously initialized room without losing admission or playbac
       context.storage.sql
         .exec("SELECT version FROM schema_migrations ORDER BY version")
         .toArray(),
-    ).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }]);
+    ).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }]);
     expect(
       context.storage.sql.exec("SELECT * FROM voice_sessions").toArray(),
     ).toEqual([]);
@@ -131,7 +133,9 @@ test("adds unresolved track locators without replacing existing voice sessions",
     context.storage.transactionSync(() => {
       const { sql } = context.storage;
       sql.exec("ALTER TABLE voice_sessions DROP COLUMN pending_track_id");
-      sql.exec("DELETE FROM schema_migrations WHERE version = 3");
+      sql.exec("ALTER TABLE uploads DROP COLUMN start_id");
+      sql.exec("ALTER TABLE uploads DROP COLUMN sweep_at");
+      sql.exec("DELETE FROM schema_migrations WHERE version >= 3");
       sql.exec(
         `INSERT INTO voice_sessions (participant_id, status, mic_status, updated_at)
          VALUES (?, 'CONNECTED', 'UNMUTED', ?)`,

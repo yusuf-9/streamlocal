@@ -96,6 +96,13 @@ export const roomMigrations = [
     version: 3,
     statements: ["ALTER TABLE voice_sessions ADD COLUMN pending_track_id TEXT"],
   },
+  {
+    version: 4,
+    statements: [
+      "ALTER TABLE uploads ADD COLUMN start_id TEXT",
+      "ALTER TABLE uploads ADD COLUMN sweep_at INTEGER",
+    ],
+  },
 ] as const;
 
 export const currentRoomSchemaVersion =

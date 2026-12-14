@@ -8,6 +8,7 @@ export interface SignerInput {
   method: "GET" | "PUT";
   key: string;
   contentType?: string;
+  ifMatch?: string;
   expiresSeconds: number;
   now: Date;
 }
@@ -21,13 +22,19 @@ export async function signedR2Url(input: SignerInput): Promise<string> {
   const date = timestamp.slice(0, 8);
   const scope = `${date}/auto/s3/aws4_request`;
   const contentType = input.contentType ?? "";
+  const headers = [
+    ...(contentType ? [["content-type", contentType]] : []),
+    ["host", endpoint.host],
+    ...(input.ifMatch ? [["if-match", input.ifMatch]] : []),
+  ];
+  const signedHeaders = headers.map(([key]) => key).join(";");
   const path = `/${encodePath(input.bucketName)}/${input.key.split("/").map(encodePath).join("/")}`;
   const query: Record<string, string> = {
     "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
     "X-Amz-Credential": `${input.accessKeyId}/${scope}`,
     "X-Amz-Date": timestamp,
     "X-Amz-Expires": String(input.expiresSeconds),
-    "X-Amz-SignedHeaders": contentType ? "content-type;host" : "host",
+    "X-Amz-SignedHeaders": signedHeaders,
   };
   const canonicalQuery = Object.entries(query)
     .map(([name, value]) => [encodePath(name), encodePath(value)] as const)
@@ -38,10 +45,8 @@ export async function signedR2Url(input: SignerInput): Promise<string> {
     input.method,
     path,
     canonicalQuery,
-    contentType
-      ? `content-type:${contentType}\nhost:${endpoint.host}\n`
-      : `host:${endpoint.host}\n`,
-    contentType ? "content-type;host" : "host",
+    headers.map(([key, value]) => key + ":" + value + "\n").join(""),
+    signedHeaders,
     "UNSIGNED-PAYLOAD",
   ].join("\n");
   const stringToSign = [

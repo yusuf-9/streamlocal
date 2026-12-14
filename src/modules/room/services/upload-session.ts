@@ -1,0 +1,166 @@
+import type { RoomSnapshot } from "@/shared/contracts/domain";
+import type { PublicSettings } from "@/shared/config/settings";
+import type { UploadStart } from "@/shared/contracts/upload";
+import type { RoomConnection } from "./room-connection";
+import FfmpegProcessor from "./ffmpeg-processor";
+import { UploadScheduler } from "./upload-scheduler";
+
+interface Options {
+  file: File;
+  start: UploadStart;
+  settings: PublicSettings;
+  snapshot: () => RoomSnapshot | null;
+  send: RoomConnection["sendUpload"];
+  status: (message: string) => void;
+  failed: () => void;
+}
+
+/**
+ * Lives only in the original room tab. A reconnect cannot transfer local
+ * blobs to a successor. The old attempt drains before a new one begins.
+ */
+export class UploadSession {
+  private processor: FfmpegProcessor | null = null;
+  private scheduler: UploadScheduler | null = null;
+  private active: AbortController | null = null;
+  private closed = false;
+  private online = true;
+  private retryPending = false;
+  private videoId: string | null = null;
+  constructor(private readonly options: Options) {}
+
+  dispose() {
+    this.closed = true;
+    this.active?.abort();
+    this.processor?.terminate();
+    this.scheduler = null;
+  }
+
+  connection(connected: boolean) {
+    if (this.closed || connected === this.online) return;
+    this.online = connected;
+    if (!connected) {
+      this.active?.abort();
+      return;
+    }
+    if (this.active) this.retryPending = true;
+    else this.resume();
+  }
+
+  resume() {
+    if (!this.online || this.active || this.closed) return;
+    const controller = (this.active = new AbortController());
+    void this.run(controller.signal)
+      .catch(async () => {
+        if (controller.signal.aborted) return;
+        const { snapshot, failed, send } = this.options;
+        const current = snapshot();
+        if (
+          current?.video &&
+          current.upload &&
+          current.video.id === this.videoId &&
+          current.upload.status !== "COMPLETED"
+        ) {
+          await send({
+            type: "upload.progress",
+            payload: {
+              videoId: current.video.id,
+              uploadedSegments: current.upload.uploadedSegments,
+              availableDurationSeconds: current.video.availableDurationSeconds,
+              interrupted: true,
+            },
+          });
+        }
+        if (!controller.signal.aborted) failed();
+      })
+      .finally(() => {
+        this.active = null;
+        if (this.retryPending) {
+          this.retryPending = false;
+          this.resume();
+        }
+      });
+  }
+
+  private async run(signal: AbortSignal) {
+    const { snapshot, file, start, settings, send, status } = this.options;
+    const current = snapshot();
+    if (
+      !current ||
+      current.room.hostParticipantId !== current.selfParticipantId
+    )
+      return;
+    if (
+      this.videoId &&
+      (current.upload?.participantId !== current.selfParticipantId ||
+        current.video?.id !== this.videoId ||
+        ["DISCARDING", "COMPLETED"].includes(current.upload.status))
+    )
+      return;
+    if (!this.videoId) {
+      const [reply] = await send({ type: "upload.start", payload: start });
+      if (reply?.type !== "upload.started") throw new Error("Start failed");
+      this.videoId = reply.payload.video.id;
+    }
+    signal.throwIfAborted();
+    const videoId = this.videoId;
+    if (!this.scheduler) {
+      status("Preparing video…");
+      const processor = (this.processor = new FfmpegProcessor());
+      try {
+        await processor.load();
+        const output = await processor.segment(
+          file,
+          {
+            video: start.videoTrack,
+            audio: start.audioTrack,
+            subtitle: start.subtitleTrack,
+          },
+          (p) => status("Preparing video " + Math.floor(p * 100) + "%"),
+          settings.segmentDurationSeconds,
+        );
+        if (this.closed) return;
+        this.scheduler = new UploadScheduler(output, {
+          origin: location.origin,
+          roomId: current.room.id,
+          videoId,
+          concurrency: settings.uploadConcurrency,
+          retries: settings.uploadMaxRetries,
+          authorize: async (payload) => {
+            const [reply] = await send({ type: "upload.authorize", payload });
+            if (reply?.type !== "upload.authorized")
+              throw new Error("Authorization failed");
+            return reply.payload;
+          },
+          progress: async (uploadedSegments, availableDurationSeconds) => {
+            const [reply] = await send({
+              type: "upload.progress",
+              payload: {
+                videoId,
+                uploadedSegments,
+                availableDurationSeconds,
+                interrupted: false,
+              },
+            });
+            if (reply?.type !== "upload.progress.accepted")
+              throw new Error("Progress not confirmed");
+          },
+        });
+      } finally {
+        processor.terminate();
+        this.processor = null;
+      }
+    }
+    signal.throwIfAborted();
+    status("");
+    await this.scheduler.run(signal);
+    signal.throwIfAborted();
+    const [reply] = await send({
+      type: "upload.complete",
+      payload: { videoId },
+    });
+    if (reply?.type !== "upload.completed")
+      throw new Error("Completion not confirmed");
+    this.dispose();
+  }
+}

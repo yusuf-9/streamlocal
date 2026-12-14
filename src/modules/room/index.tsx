@@ -1,3 +1,4 @@
+import VideoUpload from "./components/VideoUpload";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { Link2, LogOut } from "lucide-react";
@@ -177,6 +178,13 @@ function ConnectedRoom({
       )}
       {snapshot && (
         <RoomOverview
+          video={
+            <VideoUpload
+              connected={connected}
+              settings={settings}
+              send={controller.sendUpload}
+            />
+          }
           snapshot={snapshot}
           capacity={settings.maxParticipants}
           connected={connected}

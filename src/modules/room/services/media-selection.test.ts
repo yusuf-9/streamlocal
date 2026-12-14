@@ -58,7 +58,8 @@ describe("probe classification", () => {
     ).toHaveLength(1);
     expect(
       streams.filter((stream) => stream.kind === "audio" && stream.selectable),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
+    expect(streams[2].selectable).toBe(false);
     expect(
       streams.filter(
         (stream) => stream.kind === "subtitle" && stream.selectable,
@@ -111,4 +112,13 @@ describe("file fingerprint", () => {
       await fileFingerprint(file),
     );
   });
+});
+it("accepts silent video and enforces decimal limits", () => {
+  expect(
+    mediaSelectionError(
+      classifyStreams(parseProbeLog(["Stream #0:0: Video: h264, yuv420p"])),
+    ),
+  ).toBeNull();
+  expect(acceptFileSize(2000000000, 2000000000).ok).toBe(true);
+  expect(acceptFileSize(2000000001, 2000000000).ok).toBe(false);
 });

@@ -22,6 +22,7 @@ interface Controller {
   pending: boolean;
   reason: "EXPIRED" | "TERMINATED" | null;
   request: (command: Command) => Promise<void>;
+  sendUpload: RoomConnection["sendUpload"];
   sendVoice: RoomConnection["sendVoice"];
   sendChat: (body: string, clientMessageId?: string) => void;
   copyInvitation: () => Promise<void>;
@@ -139,6 +140,12 @@ export function useRoomConnection(
     }
   }
 
+  const sendUpload = useCallback<Controller["sendUpload"]>(
+    (request) =>
+      active.current?.sendUpload(request) ??
+      Promise.resolve([null, "UNAVAILABLE"]),
+    [],
+  );
   const sendVoice = useCallback<Controller["sendVoice"]>(
     (request: VoiceRequest) =>
       active.current?.sendVoice(request) ??
@@ -151,6 +158,7 @@ export function useRoomConnection(
     reason,
     request,
     sendChat,
+    sendUpload,
     sendVoice,
     copyInvitation,
   };
@@ -166,6 +174,18 @@ function deliverRoomFrame(state: RoomState, frame: ServerMessage): void {
     case "voice.track.removed":
     case "voice.participant.updated":
       state.applyVoice(frame.payload);
+      return;
+    case "video.created":
+    case "playback.started":
+    case "upload.finished":
+    case "upload.interrupted":
+    case "upload.updated":
+      if (state.snapshot)
+        state.applySnapshot({ ...state.snapshot, ...frame.payload });
+      return;
+    case "video.discarded":
+      if (state.snapshot?.video?.id === frame.payload.videoId)
+        state.applySnapshot({ ...state.snapshot, video: null, upload: null });
       return;
     case "room.snapshot":
       state.applySnapshot(frame.payload);

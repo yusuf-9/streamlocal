@@ -1,3 +1,4 @@
+import { uploadCommands, uploadFrames } from "./upload";
 import { z } from "zod";
 import {
   chatMessageSchema,
@@ -28,6 +29,7 @@ export const ROOM_PROTOCOL = "room-v1";
 export const LIFECYCLE_FRAME_MAX_BYTES = 4096;
 export const CHAT_FRAME_MAX_BYTES = 16_384;
 export const VOICE_FRAME_MAX_BYTES = 65_536;
+export const MANIFEST_FRAME_MAX_BYTES = 524288;
 
 const requestId = z.string().min(1).max(128);
 const emptyPayload = z.strictObject({});
@@ -94,6 +96,7 @@ function voiceReply<T extends keyof typeof voiceReplies>(type: T) {
 }
 
 export const clientMessageSchema = z.discriminatedUnion("type", [
+  ...uploadCommands,
   z.strictObject({
     type: z.literal("room.leave"),
     requestId,
@@ -118,6 +121,7 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   }),
 ]);
 export const serverMessageSchema = z.discriminatedUnion("type", [
+  ...uploadFrames,
   z.strictObject({
     type: z.literal("error"),
     requestId: requestId.optional(),
@@ -205,6 +209,7 @@ type FrameResult =
   { ok: true; message: ClientMessage } | { ok: false; requestId?: string };
 
 function requestFrameLimit(type: ClientMessage["type"]): number {
+  if (type === "upload.authorize") return MANIFEST_FRAME_MAX_BYTES;
   if (type.startsWith("voice.")) return VOICE_FRAME_MAX_BYTES;
   return type === "chat.send"
     ? CHAT_FRAME_MAX_BYTES
@@ -225,10 +230,10 @@ function frameError(input: unknown): FrameResult {
  * the connection.
  */
 export function parseClientFrame(frame: string | ArrayBuffer): FrameResult {
-  if (typeof frame !== "string" || frame.length > VOICE_FRAME_MAX_BYTES)
+  if (typeof frame !== "string" || frame.length > MANIFEST_FRAME_MAX_BYTES)
     return { ok: false };
   const bytes = new TextEncoder().encode(frame).byteLength;
-  if (bytes > VOICE_FRAME_MAX_BYTES) return { ok: false };
+  if (bytes > MANIFEST_FRAME_MAX_BYTES) return { ok: false };
   let input: unknown;
   try {
     input = JSON.parse(frame);

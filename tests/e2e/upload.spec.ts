@@ -1,0 +1,244 @@
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+
+async function mockChallenge(
+  context: BrowserContext,
+  origin: string,
+): Promise<void> {
+  await context.route("**/*", (route) =>
+    route
+      .request()
+      .url()
+      .startsWith(origin + "/")
+      ? route.continue()
+      : route.abort(),
+  );
+  await context.addInitScript(() => {
+    Object.assign(window, {
+      turnstile: {
+        render: (
+          _container: HTMLElement,
+          options: { callback: (token: string) => void },
+        ) => {
+          queueMicrotask(() => options.callback("local-browser-challenge"));
+          return "fixture-widget";
+        },
+        remove: () => undefined,
+      },
+    });
+  });
+}
+
+async function admit(
+  page: Page,
+  name: string,
+  action: "Create room" | "Join room",
+): Promise<void> {
+  await page.getByRole("textbox", { name: "Display name" }).fill(name);
+  await page.getByRole("button", { name: action }).click();
+}
+test("a silent source is stream-copied in the local WASM worker before any R2 PUT", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("No origin");
+  await mockChallenge(context, baseURL);
+  const puts: string[] = [];
+  let playlist = "";
+  await page.route(
+    "https://fixture.r2.cloudflarestorage.com/**",
+    async (route) => {
+      const req = route.request();
+      const name = new URL(req.url()).pathname.split("/").at(-1)!;
+      expect(req.headers()["if-match"]).toBeTruthy();
+      puts.push(name);
+      if (name === "playlist.m3u8") playlist = req.postData() ?? "";
+      await route.fulfill({
+        status: 200,
+        headers: { "Access-Control-Allow-Origin": "*" },
+      });
+    },
+  );
+  await page.goto("/");
+  await admit(page, "Ada", "Create room");
+  await page
+    .getByLabel("Choose video")
+    .setInputFiles("tests/e2e/fixtures/silent.mp4");
+  await expect(page.getByRole("button", { name: "Start upload" })).toBeEnabled({
+    timeout: 15000,
+  });
+  expect(puts).toEqual([]);
+  await page.getByRole("button", { name: "Start upload" }).click();
+  await expect(page.getByText("Completed", { exact: true })).toBeVisible({
+    timeout: 15000,
+  });
+  expect(puts).toEqual(["init.mp4", "seg_000.m4s", "playlist.m3u8"]);
+  expect(playlist).toContain("#EXT-X-ENDLIST");
+  expect(playlist).toContain(baseURL + "/api/rooms/");
+  expect(playlist).not.toContain("?");
+});
+
+for (const fixture of [
+  "tracks.mkv",
+  "vp9.webm",
+  "sound.mov",
+  "av1.mp4",
+  "hevc.mp4",
+]) {
+  test(
+    "checks browser playback and WASM compatibility for " + fixture,
+    async ({ context, page, baseURL }) => {
+      if (!baseURL) throw new Error("No origin");
+      await mockChallenge(context, baseURL);
+      const objects = new Map<string, Buffer>();
+      await page.route(
+        "https://fixture.r2.cloudflarestorage.com/**",
+        async (route) => {
+          const name = new URL(route.request().url()).pathname
+            .split("/")
+            .at(-1)!;
+          objects.set(name, route.request().postDataBuffer()!);
+          await route.fulfill({
+            status: 200,
+            headers: { "Access-Control-Allow-Origin": "*" },
+          });
+        },
+      );
+      await page.goto("/");
+      await admit(page, "Ada", "Create room");
+      await page
+        .getByLabel("Choose video")
+        .setInputFiles("tests/e2e/fixtures/" + fixture);
+      if (fixture === "tracks.mkv") {
+        await expect(page.getByLabel("audio track")).toHaveValue("2");
+        await page.getByLabel("subtitle track").selectOption("3");
+      }
+      await page
+        .getByRole("button", { name: "Start upload" })
+        .click({ timeout: 4000 });
+      if (
+        fixture === "hevc.mp4" &&
+        !(await page.evaluate(() =>
+          MediaSource.isTypeSupported('video/mp4; codecs="hvc1.1.6.L93.B0"'),
+        ))
+      ) {
+        await expect(
+          page.getByText(/cannot play the selected codecs/),
+        ).toBeVisible();
+        expect(objects.size).toBe(0);
+        return;
+      }
+      await expect(page.getByText("Completed", { exact: true })).toBeVisible({
+        timeout: 7000,
+      });
+      if (fixture === "tracks.mkv")
+        expect(objects.get("captions.vtt")?.toString()).toContain("Hello");
+      const bytes = Buffer.concat([
+        objects.get("init.mp4")!,
+        objects.get("seg_000.m4s")!,
+      ]);
+      const decoded = await page.evaluate(
+        (data) =>
+          new Promise<boolean>((resolve) => {
+            const player = document.createElement("video");
+            player.onloadeddata = () =>
+              resolve(player.videoWidth === 160 && player.videoHeight === 90);
+            player.onerror = () => resolve(false);
+            player.src = URL.createObjectURL(
+              new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], {
+                type: "video/mp4",
+              }),
+            );
+          }),
+        bytes.toString("base64"),
+      );
+      expect(decoded).toBe(true);
+    },
+  );
+}
+
+test("host may back out of discard before aborting a pending upload", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("No origin");
+  await mockChallenge(context, baseURL);
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    "https://fixture.r2.cloudflarestorage.com/**",
+    async (route) => {
+      await pending;
+      await route.abort();
+    },
+  );
+  try {
+    await page.goto("/");
+    await admit(page, "Ada", "Create room");
+    await page
+      .getByLabel("Choose video")
+      .setInputFiles("tests/e2e/fixtures/silent.mp4");
+    await page.getByRole("button", { name: "Start upload" }).click();
+    await expect(page.getByText("Uploading", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Discard upload" }).click();
+    await page.getByRole("button", { name: "Keep video" }).click();
+    await expect(page.getByText("Uploading", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Discard upload" }).click();
+    await page.getByRole("button", { name: "Confirm discard" }).click();
+    await expect(page.getByText("Discarding", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Choose video")).toHaveCount(0);
+  } finally {
+    release();
+  }
+});
+
+test("reconciles a lost progress acknowledgement without sending successful objects again", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("No origin");
+  await mockChallenge(context, baseURL);
+  let disconnected = false;
+  let sockets = 0;
+  await page.routeWebSocket("**/api/rooms/*/ws", (socket) => {
+    sockets++;
+    const server = socket.connectToServer();
+    server.onMessage((frame) => {
+      const { type } = JSON.parse(String(frame)) as { type: string };
+      if (type === "upload.progress.accepted" && !disconnected) {
+        disconnected = true;
+        void server.close();
+        void socket.close();
+        return;
+      }
+      socket.send(frame);
+    });
+  });
+  const puts: string[] = [];
+  await page.route(
+    "https://fixture.r2.cloudflarestorage.com/**",
+    async (route) => {
+      puts.push(new URL(route.request().url()).pathname.split("/").at(-1)!);
+      await route.fulfill({
+        status: 200,
+        headers: { "Access-Control-Allow-Origin": "*" },
+      });
+    },
+  );
+  await page.goto("/");
+  await admit(page, "Ada", "Create room");
+  await page
+    .getByLabel("Choose video")
+    .setInputFiles("tests/e2e/fixtures/silent.mp4");
+  await page.getByRole("button", { name: "Start upload" }).click();
+  await expect(page.getByText("Completed", { exact: true })).toBeVisible({
+    timeout: 12000,
+  });
+  expect(disconnected).toBe(true);
+  expect(sockets).toBeGreaterThanOrEqual(2);
+  expect(puts).toEqual(["init.mp4", "seg_000.m4s", "playlist.m3u8"]);
+});

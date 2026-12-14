@@ -33,7 +33,14 @@ export class TestRoom extends Room {
     };
     super(
       context,
-      env,
+      {
+        ...env,
+        JWT_SECRET: FIXTURE_SECRET,
+        R2_BUCKET_NAME: "fixture",
+        R2_ACCESS_KEY_ID: "fixture",
+        R2_ACCOUNT_ID: "fixture",
+        R2_SECRET_ACCESS_KEY: "fixture",
+      },
       () => fixture.now,
       () => crypto.randomUUID(),
       (prefix) => {

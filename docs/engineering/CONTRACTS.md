@@ -1,6 +1,6 @@
 # Communication contracts
 
-Status: confirmed decisions 96–107 with implementation details for M1, M2 and M5.
+Status: confirmed decisions 96–107 with implementation details for M1, M2, M3 and M5.
 
 ## HTTP (96–97, superseded in part by 141 and the combined admission amendment)
 
@@ -66,7 +66,9 @@ Server initiates first playback when reported upload progress meets playable thr
 | upload.complete  | upload.completed         | Video ID                                   |
 | upload.discard   | upload.discard.accepted  | Video ID                                   |
 
-Events: `video.created` (video metadata and upload state), `upload.updated` (state and progress), `upload.interrupted` (upload state), `upload.finished` (final upload and video state), `video.discarded` (video ID after cleanup succeeds). Start creates records; authorize returns renewable signed PUT and stable retrieval URLs. Progress triggers threshold evaluation; completion independently verified against R2. Discard acknowledgement indicates cleanup initiation, not completion. No media bytes over WS. Manifest and verification details deferred to video feature spec.
+Events: `video.created`, `upload.updated`, `upload.interrupted`, `upload.finished`, and `playback.started` carry the current video, upload and room playback snapshot. `video.discarded` carries the video ID after cleanup. Start carries a client `startId` reused to recover a lost acknowledgement. Authorize takes the video ID, canonical init, ordered segments and durations, optional captions, playlist, and a window offset. The optional `playlistOnly` flag refreshes only the playlist grant. Replies include the video ID, expiration, object keyed URLs, and the exact `If-Match` ETag for each PUT. The manifest is bounded to 8,192 segments and 524,288 UTF-8 bytes. Media paths are derived from the room and video IDs.
+
+Progress reports the published contiguous count and duration. The client may repeat an equal report after a lost acknowledgement. Completion trusts the authorized client's report and does not inspect R2, per decision 115. Discard acknowledgement indicates cleanup initiation. No media bytes travel over WebSocket.
 
 ## Voice (105)
 
@@ -94,6 +96,6 @@ Zod schemas in `src/shared/contracts/` for HTTP, WS and shared domain types; inf
 
 ## Deferred details
 
-Upload manifest and future feature limits remain open. See [OPEN_QUESTIONS.md](../planning/OPEN_QUESTIONS.md). M1 uses strict schemas in `src/shared/contracts`. Leave and terminate requests and acknowledgements carry empty payload objects. Request IDs have 1–128 characters. M1 lifecycle requests are limited to 4096 UTF-8 bytes. The client uses the configured request timeout and rejects pending requests on disconnection.
+Provider and release verification remains tracked in [OPEN_QUESTIONS.md](../planning/OPEN_QUESTIONS.md). The application uses strict schemas in `src/shared/contracts`. Leave and terminate requests and acknowledgements carry empty payload objects. Request IDs have 1–128 characters. M1 lifecycle requests are limited to 4096 UTF-8 bytes. The client uses the configured request timeout and rejects pending requests on disconnection.
 
 HTTP errors use INVALID_INPUT (400), UNAUTHORIZED (401), CHALLENGE_FAILED or FORBIDDEN (403), NOT_FOUND or ROOM_UNAVAILABLE (404), ROOM_FULL or NAME_TAKEN (409), and UNAVAILABLE (503). Malformed socket requests receive INVALID_INPUT with a valid request ID when available. Unauthorized termination receives FORBIDDEN.
