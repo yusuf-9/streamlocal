@@ -1,0 +1,166 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { RoomConnection } from "./room-connection";
+import type { ServerMessage } from "@/shared/contracts/realtime";
+
+const roomId = "9d6f7281-8ad3-4ecd-a2b5-8a01a73eab41";
+const participantId = "183cac1d-78fe-4d42-9871-0ddb2332812c";
+
+class FixtureSocket extends EventTarget {
+  readonly send = vi.fn<(frame: string) => void>();
+  readonly close = vi.fn();
+  deliver(message: ServerMessage): void {
+    this.dispatchEvent(
+      new MessageEvent("message", { data: JSON.stringify(message) }),
+    );
+  }
+}
+
+function fixture() {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  const sockets: FixtureSocket[] = [];
+  const update = vi.fn();
+  const deliver = vi.fn();
+  const connection = new RoomConnection({
+    origin: "https://room.invalid",
+    admission: {
+      roomId,
+      participantId,
+      token: "test.token.value",
+      createdAt: 0,
+      expiresAt: 90_000,
+      isHost: true,
+    },
+    graceMs: 3_000,
+    requestTimeoutMs: 25,
+    clock: Date.now,
+    randomId: () => "request",
+    later: (callback, delay) => {
+      const timer = setTimeout(callback, delay);
+      return () => clearTimeout(timer);
+    },
+    createSocket: () => {
+      const socket = new FixtureSocket();
+      sockets.push(socket);
+      return socket;
+    },
+    update,
+    deliver,
+  });
+  connection.start();
+  return { connection, sockets, update, deliver };
+}
+
+const snapshot: ServerMessage = {
+  type: "room.snapshot",
+  payload: {
+    room: {
+      id: roomId,
+      status: "ACTIVE",
+      createdAt: 0,
+      expiresAt: 90_000,
+      hostParticipantId: participantId,
+    },
+    selfParticipantId: participantId,
+    participants: [],
+    messages: [],
+    video: null,
+    upload: null,
+    playback: { status: "IDLE", positionSeconds: 0, updatedAt: 0 },
+    participantPlaybacks: [],
+    voiceSessions: [],
+  },
+};
+
+afterEach(() => vi.useRealTimers());
+
+test("bounds stalled attempts, ignores stale frames and accepts a replacement snapshot", async () => {
+  const { connection, sockets, update, deliver } = fixture();
+  expect(await connection.request("room.leave")).toEqual([null, "UNAVAILABLE"]);
+  vi.advanceTimersByTime(1_000);
+  expect(sockets[0].close).toHaveBeenCalledOnce();
+  expect(sockets).toHaveLength(2);
+  sockets[0].deliver(snapshot);
+  expect(deliver).not.toHaveBeenCalled();
+  sockets[1].deliver(snapshot);
+  expect(update).toHaveBeenLastCalledWith("connected");
+  expect(deliver).toHaveBeenCalledWith(snapshot);
+  connection.dispose();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("recognizes a matching leave acknowledgement after request timeout", async () => {
+  const { connection, sockets, update } = fixture();
+  sockets[0].deliver(snapshot);
+  const pending = connection.request("room.leave");
+  vi.advanceTimersByTime(25);
+  expect(await pending).toEqual([null, "UNAVAILABLE"]);
+  sockets[0].deliver({
+    type: "room.left",
+    requestId: "different",
+    payload: {},
+  });
+  expect(update).toHaveBeenLastCalledWith("connected");
+  sockets[0].deliver({ type: "room.left", requestId: "request", payload: {} });
+  expect(update).toHaveBeenLastCalledWith("left");
+});
+
+test("rejects pending commands on loss and never replays them", async () => {
+  const { connection, sockets, update } = fixture();
+  sockets[0].deliver(snapshot);
+  const pending = connection.request("room.leave");
+  sockets[0].dispatchEvent(new Event("close"));
+  expect(await pending).toEqual([null, "UNAVAILABLE"]);
+  expect(update).toHaveBeenLastCalledWith("reconnecting");
+  vi.advanceTimersByTime(1_000);
+  sockets[1].deliver(snapshot);
+  expect(sockets[1].send).not.toHaveBeenCalled();
+  connection.dispose();
+});
+
+test("only the exact Left close confirms an outstanding leave", async () => {
+  const { connection, sockets, update } = fixture();
+  sockets[0].deliver(snapshot);
+  const pending = connection.request("room.leave");
+  sockets[0].dispatchEvent(
+    Object.assign(new Event("close"), { code: 1000, reason: "Left" }),
+  );
+  expect(await pending).toEqual([true, null]);
+  expect(update).toHaveBeenLastCalledWith("left");
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("exhausts grace without overlapping stalled connection attempts", () => {
+  const { sockets, update } = fixture();
+  vi.advanceTimersByTime(3_000);
+  expect(sockets).toHaveLength(3);
+  expect(sockets.every((socket) => socket.close.mock.calls.length === 1)).toBe(
+    true,
+  );
+  expect(update).toHaveBeenLastCalledWith("unavailable");
+});
+
+test("starts the first retry one second after an established connection fails", () => {
+  const { sockets } = fixture();
+  sockets[0].deliver(snapshot);
+  vi.advanceTimersByTime(10_000);
+  sockets[0].dispatchEvent(new Event("close"));
+  expect(sockets).toHaveLength(1);
+  vi.advanceTimersByTime(1_000);
+  expect(sockets).toHaveLength(2);
+});
+
+test("an unexpected non-Error send failure settles the command and retires the socket", async () => {
+  const { connection, sockets, update } = fixture();
+  sockets[0].deliver(snapshot);
+  sockets[0].send.mockImplementationOnce(() => {
+    throw "fixture transport defect";
+  });
+  expect(await connection.request("room.terminate")).toEqual([
+    null,
+    "UNAVAILABLE",
+  ]);
+  expect(update).toHaveBeenLastCalledWith("unavailable");
+  expect(sockets[0].close).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});

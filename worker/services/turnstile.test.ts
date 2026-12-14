@@ -44,3 +44,14 @@ describe("Cloudflare Turnstile verifier", () => {
     );
   });
 });
+
+it("preserves a non-Error provider rejection inside the translated failure", async () => {
+  const cause = { provider: "fixture refused the request" };
+  const verifier = new CloudflareTurnstileVerifier(config, async () => {
+    throw cause;
+  });
+  await expect(verifier.verify("token")).rejects.toMatchObject({
+    name: "TurnstileUpstreamError",
+    cause,
+  });
+});

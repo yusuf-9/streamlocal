@@ -12,7 +12,7 @@ import { uuidSchema } from "@/shared/contracts/domain";
 
 /**
  * Handles the admission wire contract and records validated identities in memory.
- * The M0 shell leaves this adapter idle until the M1 admission views are wired.
+ * Only the current, uncancelled admission can publish a validated response.
  */
 export class RoomsApi {
   constructor(

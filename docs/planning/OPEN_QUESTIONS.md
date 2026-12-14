@@ -80,3 +80,10 @@ Environment is the existing Streamlocal checkout on `feat/m0-foundation`, Linux,
 M0 leaves deployment untouched. Before a future cutover over prototype data, confirm whether a drain or migration is needed and verify the disposition of room data and outstanding media writes.
 
 Final M0 local gates passed on 2026-12-14. `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` and `npm run build` completed successfully. The aggregate test ran 41 unit tests, 7 local Workers integration tests, and 4 Chromium tests through the three individual npm scripts. The build retained upstream Zod annotation warnings. A final `npm run dev` loopback check also verified direct public URLs, room noindex, and 404 for unknown or retired routes.
+
+## Current M1 checkout validation — 2026-12-14
+
+- **OQ-06 and OQ-16.** The lifecycle contracts and responses are verified on this branch. A successful write precedes JWT issuance. If the HTTP response is lost, the disconnected reservation expires at the regular grace deadline. Later feature payloads remain open.
+- **OQ-09.** Local workerd verified first creation rollback, read-only missing lookup, forced hibernation with a live socket attachment, deterministic alarm deadlines, cleanup retry after eviction and final purge. Public join cannot recreate a purged room.
+- **OQ-10.** Siteverify uses a five-second request deadline. R2 prefix deletion retries after five seconds and doubles to a five-minute cap. The local failure fixture verified deferred retry and recovery through the binding. SFU closure and outstanding signed PUT behavior remain in M5 and M3.
+- **OQ-15.** This branch preserves room expiry to the millisecond in the JWT NumericDate and verifies the exact cutoff in addition to checking the room deadline. Unicode 17 canonical full case folding uses the default C/F mappings. The local suites cover canonical Unicode equivalence and concurrent admission. Production observability and provider logs remain part of M6.

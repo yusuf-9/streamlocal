@@ -10,6 +10,22 @@ export function roomTransport(
   namespace: WorkerBindings["ROOMS"],
 ): RoomTransport {
   return {
+    async create(roomId, participantId, displayName) {
+      const result = await namespace
+        .getByName(roomId)
+        .create(roomId, participantId, displayName);
+      return "error" in result
+        ? [null, result.error]
+        : [result.admission, null];
+    },
+    async join(roomId, participantId, displayName) {
+      const result = await namespace
+        .getByName(roomId)
+        .join(roomId, participantId, displayName);
+      return "error" in result
+        ? [null, result.error]
+        : [result.admission, null];
+    },
     upgrade(principal) {
       return namespace
         .getByName(principal.roomId)

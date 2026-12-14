@@ -1,0 +1,46 @@
+import { useId } from "react";
+import Button from "./Button";
+import { useAdmission } from "../hooks/use-admission";
+import type { AdmissionResponse } from "@/shared/contracts/http";
+
+interface Props {
+  siteKey: string | null;
+  roomId?: string;
+  admitted: (admission: AdmissionResponse) => void;
+  unavailable?: () => void;
+}
+
+/**
+ * Renders the shared create and join form. The security widget has a dedicated
+ * container and form feedback remains available to assistive technology.
+ */
+export default function AdmissionForm(props: Props) {
+  const labelId = useId();
+  const errorId = useId();
+  const { challenge, pending, error, submit } = useAdmission(props);
+  return (
+    <form className="admission-form" onSubmit={submit}>
+      <label htmlFor={labelId}>Display name</label>
+      <div className="form-input-row">
+        <input
+          id={labelId}
+          name="displayName"
+          autoComplete="nickname"
+          required
+          aria-describedby={error ? errorId : undefined}
+          readOnly={pending}
+        />
+        <Button type="submit" disabled={pending}>
+          {props.roomId ? "Join room" : "Create room"}
+        </Button>
+      </div>
+      <div ref={challenge} />
+      {pending && <p role="status">Verifying and opening the room…</p>}
+      {error && (
+        <p role="alert" id={errorId}>
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}

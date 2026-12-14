@@ -5,6 +5,7 @@ import App from "./app";
 import DependencyProvider from "./app/contexts/dependency.provider";
 import { RoomsApi } from "./common/api/rooms";
 import { FetchAdapter } from "./common/services/fetch";
+import TurnstileService from "./common/services/turnstile";
 import { createRoomIdentity } from "./common/services/identity";
 import { browserTheme } from "./modules/theme/theme";
 import { compiledPublicSettings } from "./shared/config/build-settings";
@@ -20,7 +21,25 @@ const roomsApi = new RoomsApi(
 );
 const app = (
   <StrictMode>
-    <DependencyProvider value={{ roomsApi, identity }}>
+    <DependencyProvider
+      value={{
+        roomsApi,
+        identity,
+        turnstile: new TurnstileService(window),
+        browser: {
+          origin: window.location.origin,
+          clock: Date.now,
+          randomId: () => window.crypto.randomUUID(),
+          later: (callback, delay) => {
+            const timer = window.setTimeout(callback, delay);
+            return () => window.clearTimeout(timer);
+          },
+          createSocket: (url, protocols) =>
+            new window.WebSocket(url, protocols),
+          copyText: async (text) => window.navigator.clipboard.writeText(text),
+        },
+      }}
+    >
       <BrowserRouter>
         <App settings={settings} theme={browserTheme(window)} />
       </BrowserRouter>

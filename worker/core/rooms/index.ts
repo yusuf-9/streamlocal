@@ -1,56 +1,143 @@
 import { DurableObject } from "cloudflare:workers";
-import { z } from "zod";
-import { uuidSchema } from "../../../src/shared/contracts/domain";
+import {
+  admissionMetadataSchema,
+  type AdmissionMetadata,
+  type ErrorCode,
+} from "../../../src/shared/contracts/http";
 import {
   ROOM_PROTOCOL,
   parseClientFrame,
   type ServerMessage,
 } from "../../../src/shared/contracts/realtime";
 import { parseSettings } from "../../../src/shared/config/settings";
-import { MEDIA_FILE_PATTERN, objectKey } from "../../../src/shared/media/names";
+import { deleteR2Prefix } from "../../services/r2-storage";
 import type { WorkerBindings } from "../../types";
 import { errorPayload, errorResponse } from "../server/errors";
 import { RoomRepository } from "./repository";
-import {
-  RoomAuthorization,
-  type AuthorizationView,
-  type Principal,
-} from "./authorization";
+import { RoomLifecycle } from "./lifecycle";
+import { RoomCleanup } from "./cleanup";
+import { RoomMembership } from "./membership";
+import { RoomSockets, principalSchema } from "./sockets";
+import { RoomAuthorization, type Principal } from "./authorization";
+import { authorizeRoomMedia, type MediaGrant } from "./media-authorization";
 
-const principalSchema = z.strictObject({
-  roomId: uuidSchema,
-  participantId: uuidSchema,
-});
-
-export interface MediaGrant {
-  readonly key: string;
-  readonly expiresAt: number;
-}
+type AdmissionOutcome = { admission: AdmissionMetadata } | { error: ErrorCode };
 
 /**
- * Composes a room's SQLite repository and access policy in the Durable Object.
+ * Composes a room's admission, persistence and hibernating connections.
  *
- * M0 verifies attachment identity without activating membership. M1 supplies
- * the snapshot, connection state transitions and lifecycle handlers.
+ * Membership and realtime changes run synchronously through the first
+ * storage await, keeping snapshots and incremental events in commit order.
  */
 export class Room extends DurableObject<WorkerBindings> {
   private readonly repository: RoomRepository;
   private readonly authorization: RoomAuthorization;
+  private readonly membership: RoomMembership;
+  private readonly sockets: RoomSockets;
+  private readonly lifecycle: RoomLifecycle;
+  private readonly lifetimeMs: number;
 
   constructor(
     context: DurableObjectState,
     env: WorkerBindings,
     private readonly clock: () => number = Date.now,
+    randomId: () => string = () => crypto.randomUUID(),
+    deletePrefix: (prefix: string) => Promise<void> = (prefix) =>
+      deleteR2Prefix(env.MEDIA, prefix),
   ) {
     super(context, env);
+    const settings = parseSettings(env);
+    const graceMs = settings.reconnectGraceSeconds * 1000;
+    this.lifetimeMs = settings.roomTtlSeconds * 1000;
     this.repository = new RoomRepository(context.storage);
-    this.authorization = new RoomAuthorization(
-      parseSettings(env).reconnectGraceSeconds * 1000,
+    this.authorization = new RoomAuthorization(graceMs);
+    this.membership = new RoomMembership(
+      this.repository,
+      settings.maxParticipants,
+      graceMs,
+    );
+    this.sockets = new RoomSockets(context);
+    this.lifecycle = new RoomLifecycle(
+      context,
+      this.repository,
+      this.membership,
+      this.sockets,
+      new RoomCleanup(context.storage, clock, randomId, deletePrefix),
     );
   }
 
+  /**
+   * Creates a room only through the internal admission RPC addressed by a
+   * newly generated UUID. The first reservation and playback commit together.
+   */
+  async create(
+    roomId: string,
+    participantId: string,
+    displayName: string,
+  ): Promise<AdmissionOutcome> {
+    const createdAt = this.clock();
+    const expiresAt = createdAt + this.lifetimeMs;
+    if (
+      !this.repository.initialize({
+        roomId,
+        participantId,
+        displayName,
+        createdAt,
+        expiresAt,
+      })
+    )
+      return { error: "UNAVAILABLE" };
+    const room = this.repository.findRoom();
+    if (!room) throw new Error("Room creation did not initialize storage.");
+    await this.lifecycle.schedule(room);
+    return {
+      admission: admissionMetadataSchema.parse({
+        roomId,
+        participantId,
+        createdAt,
+        expiresAt,
+        isHost: true,
+      }),
+    };
+  }
+
+  /**
+   * Admits a new reservation after the edge verifies Turnstile. A missing
+   * lookup stays read-only and expired reservations cannot consume capacity.
+   */
+  async join(
+    roomId: string,
+    participantId: string,
+    displayName: string,
+  ): Promise<AdmissionOutcome> {
+    const now = this.clock();
+    const room = this.lifecycle.activeRoom(now);
+    if (!room || room.id !== roomId) return { error: "ROOM_UNAVAILABLE" };
+    const result = this.membership.admit(room, participantId, displayName, now);
+    const [participant, error] = result;
+    if (participant)
+      this.sockets.broadcast([
+        { type: "participant.joined", payload: participant },
+      ]);
+    await this.lifecycle.schedule(room);
+    if (!participant) return { error };
+    return {
+      admission: {
+        roomId,
+        participantId,
+        createdAt: room.createdAt,
+        expiresAt: room.expiresAt,
+        isHost: false,
+      },
+    };
+  }
+
+  /**
+   * Accepts only the edge's verified internal upgrade. Presence changes
+   * commit before acceptance and the new connection's first frame is a
+   * snapshot of that commit. Existing peers receive its incremental events.
+   */
   async fetch(request: Request): Promise<Response> {
-    // The Worker constructs this request after verifying the browser token.
     const principal = principalSchema.safeParse({
       roomId: request.headers.get("X-Room-Id"),
       participantId: request.headers.get("X-Room-Participant"),
@@ -61,14 +148,41 @@ export class Room extends DurableObject<WorkerBindings> {
     )
       return errorResponse("UNAUTHORIZED");
     const identity = principal.data;
-    const view = this.accessView(identity);
-    if (!view.room) return errorResponse("ROOM_UNAVAILABLE");
-    if (!this.authorization.member(identity, view, this.clock()))
+    const now = this.clock();
+    const room = this.lifecycle.activeRoom(now);
+    if (!room) return errorResponse("ROOM_UNAVAILABLE");
+    const member = this.repository
+      .participants()
+      .find(({ id }) => id === identity.participantId);
+    if (
+      !member ||
+      !this.authorization.member(identity, { room, participant: member }, now)
+    ) {
+      await this.lifecycle.schedule(room);
       return errorResponse("FORBIDDEN");
+    }
 
     const [client, server] = Object.values(new WebSocketPair());
-    this.ctx.acceptWebSocket(server);
-    server.serializeAttachment(identity);
+    const events = this.membership.connect(room, member, now);
+    const current = this.repository.findRoom();
+    if (!current) throw new Error("Room disappeared during upgrade.");
+    this.sockets.accept(server, identity);
+    this.sockets.send(server, {
+      type: "room.snapshot",
+      payload: {
+        room: current,
+        selfParticipantId: member.id,
+        participants: this.repository.participants(),
+        messages: [],
+        video: null,
+        upload: null,
+        playback: this.repository.playback(),
+        participantPlaybacks: [],
+        voiceSessions: [],
+      },
+    });
+    this.sockets.broadcast(events, member.id);
+    await this.lifecycle.schedule(current);
     return new Response(null, {
       status: 101,
       webSocket: client,
@@ -76,70 +190,113 @@ export class Room extends DurableObject<WorkerBindings> {
     });
   }
 
-  webSocketMessage(socket: WebSocket, frame: string | ArrayBuffer): void {
-    const identity = principalSchema.safeParse(socket.deserializeAttachment());
-    if (
-      !identity.success ||
-      !this.authorization.member(
-        identity.data,
-        this.accessView(identity.data),
-        this.clock(),
-      )
-    ) {
-      socket.close(1008, "Room unavailable");
+  /**
+   * Dispatches validated frames in arrival order. Current socket identity and
+   * room authorization are checked even though the upgrade was authenticated.
+   */
+  async webSocketMessage(
+    socket: WebSocket,
+    frame: string | ArrayBuffer,
+  ): Promise<void> {
+    const identity = this.sockets.identity(socket);
+    if (!identity || socket.readyState !== WebSocket.OPEN) return;
+    const now = this.clock();
+    const room = this.lifecycle.activeRoom(now);
+    if (!room) {
+      if (this.sockets.identity(socket))
+        this.sockets.close(socket, 1008, "Room unavailable");
       return;
     }
+    const participant = this.repository.findMembership(
+      room.id,
+      identity.participantId,
+    );
+    const view = { room, participant };
+    if (!this.authorization.member(identity, view, now)) {
+      this.sockets.close(socket, 1008, "Room unavailable");
+      await this.lifecycle.schedule(room);
+      return;
+    }
+
     const parsed = parseClientFrame(frame);
-    const requestId = parsed.ok ? parsed.message.requestId : parsed.requestId;
-    const message = {
-      type: "error",
-      ...(requestId === undefined ? {} : { requestId }),
-      payload: errorPayload(parsed.ok ? "UNAVAILABLE" : "INVALID_INPUT"),
-    } satisfies ServerMessage;
-    socket.send(JSON.stringify(message));
+    if (!parsed.ok) {
+      this.replyError(socket, "INVALID_INPUT", parsed.requestId);
+    } else {
+      const { type, requestId } = parsed.message;
+      if (type === "room.leave") {
+        const events = this.membership.leave(room, identity.participantId, now);
+        this.sockets.send(socket, {
+          type: "room.left",
+          requestId,
+          payload: {},
+        });
+        this.sockets.close(socket, 1000, "Left");
+        this.sockets.broadcast(events);
+      } else if (this.authorization.host(identity, view, now)) {
+        await this.lifecycle.terminate(room, now, { socket, requestId });
+        return;
+      } else {
+        this.replyError(socket, "FORBIDDEN", requestId);
+      }
+    }
+    await this.lifecycle.schedule(room);
   }
 
+  /**
+   * Releases the transport attachment and starts grace only if no current
+   * connection remains. Replaced sockets have already lost authority.
+   */
+  async webSocketClose(socket: WebSocket): Promise<void> {
+    if (!this.sockets.identity(socket)) return;
+    socket.serializeAttachment(null);
+    const room = this.lifecycle.activeRoom(this.clock());
+    if (room) await this.lifecycle.schedule(room);
+  }
+
+  /**
+   * Transport errors follow the same grace path as a peer disconnect.
+   */
+  async webSocketError(socket: WebSocket): Promise<void> {
+    await this.webSocketClose(socket);
+    this.sockets.close(socket, 1011, "Connection lost");
+  }
+
+  /**
+   * Delegates the DO alarm to the persistent room lifecycle.
+   */
+  alarm(): Promise<void> {
+    return this.lifecycle.alarm(this.clock());
+  }
+
+  private replyError(
+    socket: WebSocket,
+    code: ErrorCode,
+    requestId?: string,
+  ): void {
+    const message: ServerMessage = {
+      type: "error",
+      ...(requestId === undefined ? {} : { requestId }),
+      payload: errorPayload(code),
+    };
+    this.sockets.send(socket, message);
+  }
+
+  /**
+   * Grants access to a currently published media object for a verified room
+   * member. The edge signs the derived key after this authorization check.
+   */
   authorizeMedia(
     principal: Principal,
     videoId: string,
     filename: string,
   ): MediaGrant | null {
-    const view = this.accessView(principal);
-    if (!view.room || !this.authorization.member(principal, view, this.clock()))
-      return null;
-    if (filename !== "playlist.m3u8" && !MEDIA_FILE_PATTERN.test(filename))
-      return null;
-
-    const media = this.repository.findMedia(principal.roomId, videoId);
-    if (
-      !media ||
-      media.status === "DISCARDING" ||
-      media.availability === "UNAVAILABLE"
-    )
-      return null;
-    if (filename === "captions.vtt" && !media.hasSubtitles) return null;
-    if (filename.startsWith("seg_")) {
-      const index = Number(filename.slice(4, -4));
-      if (
-        !Number.isSafeInteger(index) ||
-        index >= media.uploadedSegments ||
-        filename !== `seg_${String(index).padStart(3, "0")}.m4s`
-      )
-        return null;
-    }
-    return {
-      key: objectKey(principal.roomId, videoId, filename),
-      expiresAt: view.room.expiresAt,
-    };
-  }
-
-  private accessView(principal: Principal): AuthorizationView {
-    return {
-      room: this.repository.findRoom(),
-      participant: this.repository.findMembership(
-        principal.roomId,
-        principal.participantId,
-      ),
-    };
+    return authorizeRoomMedia(
+      this.repository,
+      this.authorization,
+      principal,
+      videoId,
+      filename,
+      this.clock(),
+    );
   }
 }

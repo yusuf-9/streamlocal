@@ -1,3 +1,4 @@
+import { Toaster } from "sonner";
 import { useEffect } from "react";
 import { Link, Route, Routes, useLocation } from "react-router";
 import {
@@ -44,15 +45,19 @@ export default function App({
   return (
     <ThemeProvider environment={theme}>
       <RouteMetadata />
+      <Toaster position="bottom-right" />
       <Routes>
         <Route element={<PublicLayout />}>
-          <Route index element={<Landing />} />
+          <Route
+            index
+            element={<Landing siteKey={settings.turnstileSiteKey} />}
+          />
           <Route path="about" element={<About settings={settings} />} />
           <Route path="privacy" element={<Privacy />} />
           <Route path="terms" element={<Terms />} />
         </Route>
-        <Route path={ROOM_ROUTE} element={<Room />} />
-        <Route path="/room" element={<Room />} />
+        <Route path={ROOM_ROUTE} element={<Room settings={settings} />} />
+        <Route path="/room" element={<Room settings={settings} />} />
         <Route
           path="*"
           element={

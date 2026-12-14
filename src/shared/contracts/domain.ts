@@ -4,6 +4,7 @@ export const uuidSchema = z.uuidv4();
 export const timestampSchema = z.number().int().nonnegative();
 export const displayNameSchema = z
   .string()
+  .refine((value) => !/[\uD800-\uDFFF]/u.test(value))
   .trim()
   .refine((value) => {
     const length = Array.from(value).length;
@@ -121,3 +122,4 @@ export const snapshotSchema = z.strictObject({
 export type Room = z.infer<typeof roomSchema>;
 export type RoomSnapshot = z.infer<typeof snapshotSchema>;
 export type RoomPlayback = z.infer<typeof roomPlaybackSchema>;
+export type Participant = z.infer<typeof participantSchema>;

@@ -1,0 +1,145 @@
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
+import { toast } from "sonner";
+import { useDependencies } from "@/app/contexts/dependency.context";
+import type { PublicSettings } from "@/shared/config/settings";
+import type { AdmissionResponse } from "@/shared/contracts/http";
+import { ERROR_MESSAGES } from "@/shared/contracts/http";
+import { roomPath } from "@/shared/contracts/paths";
+import type { ServerMessage } from "@/shared/contracts/realtime";
+import { useRoomStoreApi } from "../contexts/store.context";
+import type { RoomState } from "../store/room.store";
+import {
+  RoomConnection,
+  type ConnectionState,
+} from "../services/room-connection";
+
+type Command = "room.leave" | "room.terminate";
+
+interface Controller {
+  state: ConnectionState;
+  pending: boolean;
+  reason: "EXPIRED" | "TERMINATED" | null;
+  request: (command: Command) => Promise<void>;
+  copyInvitation: () => Promise<void>;
+}
+
+/**
+ * Wires a connection to the scoped store for the admitted identity. Terminal
+ * transitions clear that identity, while unmounting merely drops transport.
+ */
+export function useRoomConnection(
+  admission: Readonly<AdmissionResponse>,
+  settings: PublicSettings,
+): Controller {
+  const navigate = useNavigate();
+  const { identity, browser } = useDependencies();
+  const store = useRoomStoreApi();
+  const active = useRef<RoomConnection | null>(null);
+  const [state, setState] = useState<ConnectionState>("connecting");
+  const [reason, setReason] = useState<Controller["reason"]>(null);
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    const connection = new RoomConnection({
+      ...browser,
+      admission,
+      graceMs: settings.reconnectGraceSeconds * 1000,
+      requestTimeoutMs: settings.requestTimeoutMs,
+      deliver(frame) {
+        if (frame.type === "room.closed") setReason(frame.payload.reason);
+        else deliverRoomFrame(store.getState(), frame);
+      },
+      update(next) {
+        setState(next);
+        if (next === "left" || next === "closed" || next === "unavailable") {
+          identity.clear(admission.roomId);
+          store.getState().reset();
+        }
+        if (next === "left") void navigate("/", { replace: true });
+      },
+    });
+    active.current = connection;
+    connection.start();
+    return () => {
+      active.current = null;
+      connection.dispose();
+      store.getState().reset();
+    };
+  }, [
+    admission,
+    browser,
+    identity,
+    navigate,
+    settings.reconnectGraceSeconds,
+    settings.requestTimeoutMs,
+    store,
+  ]);
+
+  async function request(command: Command): Promise<void> {
+    const connection = active.current;
+    if (!connection || pending) return;
+    setPending(true);
+    const [, error] = await connection.request(command);
+    if (active.current !== connection) return;
+    setPending(false);
+    if (error) toast.error(ERROR_MESSAGES[error]);
+  }
+
+  async function copyInvitation(): Promise<void> {
+    try {
+      await browser.copyText(
+        new URL(roomPath(admission.roomId), browser.origin).href,
+      );
+      toast.success("Invitation copied");
+    } catch {
+      toast.error(
+        "Could not copy the invitation. Copy the room URL from the address bar.",
+      );
+    }
+  }
+
+  return { state, pending, reason, request, copyInvitation };
+}
+
+/**
+ * Applies validated state changes and uses the previous projection for the
+ * name of a departed participant. Announcements exist only as transient toasts.
+ */
+function deliverRoomFrame(state: RoomState, frame: ServerMessage): void {
+  switch (frame.type) {
+    case "room.snapshot":
+      state.applySnapshot(frame.payload);
+      return;
+    case "participant.joined":
+      state.applyMembership(frame);
+      toast.info(`${frame.payload.displayName} joined the room`);
+      return;
+    case "participant.left": {
+      const name = state.snapshot?.participants.find(
+        ({ id }) => id === frame.payload.participantId,
+      )?.displayName;
+      state.applyMembership(frame);
+      if (name) toast.info(`${name} left the room`);
+      return;
+    }
+    case "host.changed": {
+      const id = frame.payload.participantId;
+      const name = state.snapshot?.participants.find(
+        (participant) => participant.id === id,
+      )?.displayName;
+      state.applyMembership(frame);
+      toast.info(
+        id === null
+          ? "The room has no host"
+          : name
+            ? `${name} is now the host`
+            : "The room host changed",
+      );
+      return;
+    }
+    case "participant.connected":
+    case "participant.disconnected":
+      state.applyMembership(frame);
+  }
+}

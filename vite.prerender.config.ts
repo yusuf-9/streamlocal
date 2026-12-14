@@ -3,14 +3,14 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { publicDefines } from "./scripts/compiler-settings";
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   define: publicDefines(),
   envPrefix: [],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   build: {
     ssr: "scripts/prerender.tsx",
-    outDir: "dist/prerender",
+    outDir: mode === "e2e" ? "dist/e2e/prerender" : "dist/prerender",
     emptyOutDir: true,
   },
-});
+}));

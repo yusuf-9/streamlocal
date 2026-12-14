@@ -79,6 +79,8 @@ Goal: a participant can create, join, connect, disconnect, reconnect, leave, suc
 | M1.9  | Implement system alerts for joins, departures and host changes as transient toasts                                  | E2E toast evidence; alerts absent from chat history                                                      |
 | M1.10 | Rebuild room entry/exit UI and connection banner; remove status/renew/leave REST side channels                      | E2E create/join/leave/terminate flows; legacy routes absent                                              |
 
+Local M1 implementation and evidence are recorded in [CONFORMANCE.md](CONFORMANCE.md#m1-local-acceptance--2026-12-14). Independent owner review is the checkpoint before M2.
+
 ---
 
 ## M2 — Chat

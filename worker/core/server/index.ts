@@ -1,3 +1,9 @@
+import type {
+  AdmissionMetadata,
+  ErrorCode,
+  Result,
+} from "../../../src/shared/contracts/http";
+import type { TurnstileVerifier } from "../../services/turnstile";
 import { uuidSchema } from "../../../src/shared/contracts/domain";
 import {
   CREATE_AND_JOIN_PATH,
@@ -10,11 +16,21 @@ import {
 } from "../../../src/shared/contracts/paths";
 import { readBearer, readSocketOffer, type SessionService } from "../auth";
 import type { Principal } from "../rooms/authorization";
-import type { MediaGrant } from "../rooms";
+import type { MediaGrant } from "../rooms/media-authorization";
 import { errorResponse } from "./errors";
 import { readAdmission } from "./admission";
 
 export interface RoomTransport {
+  create(
+    roomId: string,
+    participantId: string,
+    displayName: string,
+  ): Promise<Result<AdmissionMetadata, ErrorCode>>;
+  join(
+    roomId: string,
+    participantId: string,
+    displayName: string,
+  ): Promise<Result<AdmissionMetadata, ErrorCode>>;
   upgrade(principal: Principal): Promise<Response>;
   authorizeMedia(
     principal: Principal,
@@ -30,6 +46,8 @@ interface Dependencies {
   signMedia: (key: string, ttl: number) => Promise<string>;
   mediaTtlSeconds: number;
   clock: () => number;
+  randomId: () => string;
+  turnstile: TurnstileVerifier;
 }
 
 const legacyPaths = /^\/(?:rooms|media|playlists)(?:\/|$)/;
@@ -62,14 +80,46 @@ export class Server {
       if (request.method !== "POST") return errorResponse("INVALID_INPUT", 405);
       if (join && !uuidSchema.safeParse(join[1]).success)
         return errorResponse("INVALID_INPUT");
-      const [, status] = await readAdmission(request);
-      // M1 supplies the admission use case and Turnstile composition.
-      return status
-        ? errorResponse("INVALID_INPUT", status)
-        : errorResponse("UNAVAILABLE");
+      return this.admit(request, join?.[1].toLowerCase());
     }
 
     return publicResponse(request, this.dependencies.assets);
+  }
+
+  /**
+   * Validates the bounded body before requesting one Siteverify result. Only
+   * committed admissions are signed and returned with a non-cacheable response.
+   */
+  private async admit(request: Request, roomId?: string): Promise<Response> {
+    const [input, status] = await readAdmission(request);
+    if (!input) return errorResponse("INVALID_INPUT", status);
+    if (!(await this.dependencies.turnstile.verify(input.turnstileToken)))
+      return errorResponse("CHALLENGE_FAILED");
+
+    const participantId = this.dependencies.randomId();
+    const rooms = this.dependencies.rooms;
+    const [admission, error] =
+      roomId === undefined
+        ? await rooms.create(
+            this.dependencies.randomId(),
+            participantId,
+            input.displayName,
+          )
+        : await rooms.join(roomId, participantId, input.displayName);
+    if (!admission) return errorResponse(error);
+    if (admission.expiresAt <= this.dependencies.clock())
+      return errorResponse("ROOM_UNAVAILABLE");
+    const token = await this.dependencies.sessions.issue(
+      admission,
+      admission.expiresAt,
+    );
+    return Response.json(
+      { ...admission, token },
+      {
+        status: 201,
+        headers: { "Cache-Control": "no-store" },
+      },
+    );
   }
 
   private async socket(request: Request, roomId: string): Promise<Response> {
@@ -78,7 +128,8 @@ export class Server {
       return errorResponse("INVALID_INPUT");
     const token = readSocketOffer(request);
     const principal =
-      token && (await this.dependencies.sessions.verify(token, roomId));
+      token &&
+      (await this.dependencies.sessions.verify(token, roomId.toLowerCase()));
     return principal
       ? this.dependencies.rooms.upgrade(principal)
       : errorResponse("UNAUTHORIZED");
@@ -98,7 +149,8 @@ export class Server {
       return errorResponse("INVALID_INPUT");
     const token = readBearer(request);
     const principal =
-      token && (await this.dependencies.sessions.verify(token, roomId));
+      token &&
+      (await this.dependencies.sessions.verify(token, roomId.toLowerCase()));
     if (!principal) return errorResponse("UNAUTHORIZED");
 
     const grant = await this.dependencies.rooms.authorizeMedia(
@@ -132,7 +184,7 @@ export class Server {
   }
 }
 
-export function isFoundationEndpoint(path: string): boolean {
+export function isApiEndpoint(path: string): boolean {
   return (
     path === CREATE_AND_JOIN_PATH ||
     JOIN_PATH_PATTERN.test(path) ||

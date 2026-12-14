@@ -5,10 +5,14 @@ import type { RoomState } from "../store/room.store";
 
 const RoomStoreContext = createContext<StoreApi<RoomState> | null>(null);
 
-export function useRoomStore<T>(selector: (state: RoomState) => T): T {
+export function useRoomStoreApi(): StoreApi<RoomState> {
   const store = useContext(RoomStoreContext);
   if (!store) throw new Error("Missing room store.");
-  return useStore(store, selector);
+  return store;
+}
+
+export function useRoomStore<T>(selector: (state: RoomState) => T): T {
+  return useStore(useRoomStoreApi(), selector);
 }
 
 export default RoomStoreContext;

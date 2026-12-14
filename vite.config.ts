@@ -21,22 +21,30 @@ function excludePreviewSecrets(): Plugin {
   };
 }
 
-export default defineConfig(({ command, isPreview }) => ({
-  plugins: [
-    react(),
-    tailwindcss(),
-    cloudflare({ remoteBindings: false }),
-    excludePreviewSecrets(),
-  ],
-  define: {
-    ...publicDefines(),
-    __STREAMLOCAL_DEV__: JSON.stringify(command === "serve" && !isPreview),
-  },
-  envPrefix: [],
-  resolve: {
-    alias: {
-      "@": fileURLToPath(new URL("./src", import.meta.url)),
+export default defineConfig(({ command, isPreview, mode }) => {
+  const browserTest = mode === "e2e";
+  // const configPath = browserTest ? "tests/e2e/wrangler.jsonc" : undefined;
+  return {
+    plugins: [
+      react(),
+      tailwindcss(),
+      ...(browserTest
+        ? []
+        : [cloudflare({ remoteBindings: false }), excludePreviewSecrets()]),
+    ],
+    define: {
+      ...publicDefines(),
+      __STREAMLOCAL_DEV__: JSON.stringify(command === "serve" && !isPreview),
     },
-  },
-  build: { outDir: "dist/client", emptyOutDir: true },
-}));
+    envPrefix: [],
+    resolve: {
+      alias: {
+        "@": fileURLToPath(new URL("./src", import.meta.url)),
+      },
+    },
+    build: {
+      outDir: browserTest ? "dist/e2e/client" : "dist/client",
+      emptyOutDir: true,
+    },
+  };
+});

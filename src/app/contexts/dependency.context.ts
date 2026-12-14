@@ -2,9 +2,20 @@ import { createContext, useContext } from "react";
 import type { RoomsApi } from "@/common/api/rooms";
 import type { RoomIdentity } from "@/common/services/identity";
 
+import type TurnstileService from "@/common/services/turnstile";
+
 export interface AppDependencies {
   readonly roomsApi: RoomsApi;
   readonly identity: RoomIdentity;
+  readonly turnstile: Pick<TurnstileService, "challenge">;
+  readonly browser: {
+    origin: string;
+    clock: () => number;
+    randomId: () => string;
+    later: (callback: () => void, delay: number) => () => void;
+    createSocket: (url: string, protocols: string[]) => WebSocket;
+    copyText: (text: string) => Promise<void>;
+  };
 }
 
 export const DependencyContext = createContext<AppDependencies | null>(null);

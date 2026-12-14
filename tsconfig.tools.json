@@ -10,5 +10,6 @@
     "vite*.config.ts",
     "playwright.config.ts",
     "tests/e2e/**/*.ts"
-  ]
+  ],
+  "exclude": ["tests/e2e/worker.ts"]
 }

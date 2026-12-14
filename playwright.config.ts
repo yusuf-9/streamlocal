@@ -7,7 +7,7 @@ export default defineConfig({
   use: { ...devices["Desktop Chrome"], baseURL: origin },
   webServer: {
     command:
-      "npm run build && npm run preview -- --host 127.0.0.1 --port 4173 --strictPort",
+      "npm run typecheck && npm exec -- vite build --mode e2e && npm exec -- vite build --config vite.prerender.config.ts --mode e2e && node dist/e2e/prerender/prerender.js dist/e2e/client && npm exec -- wrangler dev --local --config tests/e2e/wrangler.jsonc --ip 127.0.0.1 --port 4173 --persist-to dist/e2e/state",
     url: origin,
     reuseExistingServer: false,
     timeout: 60_000,

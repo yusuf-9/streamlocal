@@ -10,7 +10,7 @@ import {
   type PublicPath,
 } from "../src/shared/contracts/paths";
 
-const outputDir = resolve("dist/client/client");
+const outputDir = resolve(process.argv[2] ?? "dist/client/client");
 const indexPath = resolve(outputDir, "index.html");
 const template = await readFile(indexPath, "utf8");
 const settings = compiledPublicSettings();

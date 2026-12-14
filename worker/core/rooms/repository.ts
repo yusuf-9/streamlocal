@@ -1,13 +1,17 @@
 import { z } from "zod";
 import {
   participantStatusSchema,
+  participantSchema,
+  roomPlaybackSchema,
+  type Participant,
+  type RoomPlayback,
   roomSchema,
   timestampSchema,
   type Room,
 } from "../../../src/shared/contracts/domain";
 import { currentRoomSchemaVersion, roomMigrations } from "./schema";
 
-interface InitialRoom {
+export interface InitialRoom {
   readonly roomId: string;
   readonly participantId: string;
   readonly displayName: string;
@@ -108,13 +112,10 @@ export class RoomRepository {
         input.createdAt,
         input.expiresAt,
       );
-      sql.exec(
-        `INSERT INTO participants (id, room_id, display_name, status, joined_at, disconnected_at)
-        VALUES (?, ?, ?, 'DISCONNECTED', ?, ?)`,
-        input.participantId,
+      this.insertParticipant(
         input.roomId,
+        input.participantId,
         input.displayName,
-        input.createdAt,
         input.createdAt,
       );
       sql.exec(
@@ -141,6 +142,93 @@ export class RoomRepository {
       )
       .toArray()[0];
     return row ? membershipSchema.parse(row) : null;
+  }
+
+  /**
+   * Groups synchronous SQLite mutations for a single lifecycle operation.
+   * Consumers publish the returned changes only after the transaction commits.
+   */
+  transact<T>(operation: () => T): T {
+    return this.storage.transactionSync(operation);
+  }
+
+  /**
+   * Reads non-departed participants in deterministic admission order.
+   * Departed rows remain available for attribution until the room is purged.
+   */
+  participants(): Participant[] {
+    return this.storage.sql
+      .exec(
+        `SELECT id, display_name AS displayName, status, joined_at AS joinedAt,
+       disconnected_at AS disconnectedAt FROM participants
+       WHERE status != 'LEFT' ORDER BY joined_at, id`,
+      )
+      .toArray()
+      .map((row) => participantSchema.parse(row));
+  }
+
+  /**
+   * Reserves membership before the first connection. The admission timestamp
+   * also starts the reservation deadline if the browser never connects.
+   */
+  insertParticipant(
+    roomId: string,
+    participantId: string,
+    displayName: string,
+    now: number,
+  ): Participant {
+    this.storage.sql.exec(
+      `INSERT INTO participants (id, room_id, display_name, status, joined_at, disconnected_at)
+       VALUES (?, ?, ?, 'DISCONNECTED', ?, ?)`,
+      participantId,
+      roomId,
+      displayName,
+      now,
+      now,
+    );
+    return {
+      id: participantId,
+      displayName,
+      status: "DISCONNECTED",
+      joinedAt: now,
+      disconnectedAt: now,
+    };
+  }
+
+  /**
+   * Records a validated transition, clearing timestamps irrelevant to the new
+   * state. The caller checks membership and updates host ownership atomically.
+   */
+  setPresence(id: string, status: Membership["status"], now: number): void {
+    this.storage.sql.exec(
+      "UPDATE participants SET status = ?, disconnected_at = ?, left_at = ? WHERE id = ? AND status != 'LEFT'",
+      status,
+      status === "DISCONNECTED" ? now : null,
+      status === "LEFT" ? now : null,
+      id,
+    );
+  }
+
+  /**
+   * Changes the single host pointer within the transaction that changes
+   * membership, retaining a null pointer while no connected successor exists.
+   */
+  setHost(id: string | null): void {
+    this.storage.sql.exec("UPDATE rooms SET host_participant_id = ?", id);
+  }
+
+  /**
+   * Projects the initial authoritative playback record for the room snapshot.
+   * Missing playback indicates an inconsistent initialized room.
+   */
+  playback(): RoomPlayback {
+    return roomPlaybackSchema.parse(
+      this.storage.sql
+        .exec(
+          "SELECT status, position_seconds AS positionSeconds, updated_at AS updatedAt FROM room_playback",
+        )
+        .one(),
+    );
   }
 
   findMedia(

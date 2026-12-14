@@ -7,14 +7,21 @@ export interface TurnstileVerifier {
   verify(token: string, clientIp?: string): Promise<boolean>;
 }
 
-/** Siteverify was unreachable, non-200, or did not return a challenge result. */
+/**
+ * Signals that Siteverify did not produce a verified decision. The cause
+ * stays internal and the HTTP boundary presents a generic service error.
+ */
 export class TurnstileUpstreamError extends Error {
-  constructor(message = "The security check is temporarily unavailable.") {
-    super(message);
+  constructor(options?: ErrorOptions) {
+    super("The security check is temporarily unavailable.", options);
     this.name = "TurnstileUpstreamError";
   }
 }
 
+/**
+ * Verifies a single challenge through Siteverify. A bounded request avoids
+ * leaving an admission pending indefinitely when the provider is unavailable.
+ */
 export class CloudflareTurnstileVerifier implements TurnstileVerifier {
   private readonly config: TurnstileConfig;
   private readonly fetcher: typeof fetch;
@@ -39,18 +46,19 @@ export class CloudflareTurnstileVerifier implements TurnstileVerifier {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: form,
+          signal: AbortSignal.timeout(5_000),
         },
       );
-    } catch {
-      throw new TurnstileUpstreamError();
+    } catch (cause: unknown) {
+      throw new TurnstileUpstreamError({ cause });
     }
     if (!response.ok) throw new TurnstileUpstreamError();
 
     let body: unknown;
     try {
-      body = (await response.json()) as unknown;
-    } catch {
-      throw new TurnstileUpstreamError();
+      body = await response.json();
+    } catch (cause: unknown) {
+      throw new TurnstileUpstreamError({ cause });
     }
     const parsed = siteverifySchema.safeParse(body);
     if (!parsed.success) throw new TurnstileUpstreamError();

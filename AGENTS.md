@@ -60,6 +60,7 @@ No change to confirmed behaviour may be made by an agent. Record a proposed amen
 A slice is complete only when all of these are true:
 
 - Review the diff for readability, consistency with the surrounding code and accurate multi-line documentation.
+- Review every changed catch block and promise rejection handler against [Coding Guidelines §9](docs/engineering/CODING_GUIDELINES.md#9-error-handling). Verify expected failures, unexpected thrown values and cleanup failures are handled and tested.
 - Every affected `CONFORMANCE.md` row is `Conforms` or has an owner-approved limitation.
 - Unit, integration and (where applicable) end-to-end tests cover success, failure and edge cases.
 - `npm run typecheck`, `npm run lint`, `npm run test`, `npm run build` and `npm run format:check` pass.

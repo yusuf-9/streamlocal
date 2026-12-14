@@ -236,6 +236,16 @@ type Result<T, E> = [T, null] | [null, E];
 - Normalize adapter failures into application error codes at the boundary; domain errors must not depend on HTTP status or third-party exception types. Keep existing wire error contracts unchanged.
 - Ensure pending UI operations settle on success, failure or cancellation. Provide feature-local recovery instead of leaving a permanent spinner. Keep diagnostics sanitized; structured operational logging remains deferred.
 
+### Handling caught errors
+
+- Keep each `try` block narrow. Identify the failures the operation can produce and account for each one. Group failures only when they require the same response.
+- Use `catch (error: unknown)` and narrow with type guards, validated error codes or `instanceof`. Account for thrown values that are not `Error` instances. Avoid matching human-readable messages or casting an unknown value to an expected type.
+- Distinguish intentional cancellation, timeout, connectivity loss, authorization failure and invalid data where applicable. For example, a cancelled admission should stop pending work, while a timeout should let the user know the outcome is unconfirmed. Never automatically replay an admission after a timeout.
+- Handle every member of a known error union exhaustively. For unrecognized exceptions, rethrow the original value or wrap it with `cause` until a responsible boundary can return a safe failure. Never classify an unknown exception as a routine network failure or report success.
+- Never discard a failure with an empty or comment-only catch, a log-only handler, a silent fallback or an ignored promise rejection. If recovery is safe, document why and make the resulting state explicit.
+- Use `finally` for unconditional cleanup. Avoid returning from `finally` or letting a cleanup failure mask the original error. Handle cleanup failures separately.
+- Test each distinct recovery path and the unexpected-error fallback, including a non-`Error` thrown value. Verify observable outcomes such as settled UI state, released resources and preserved failure information.
+
 ## 10. Asynchronous programming and resources
 
 - Prefer async/await. Handle every rejection, including intentional fire-and-forget operations.

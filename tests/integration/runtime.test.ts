@@ -85,7 +85,15 @@ test("verifies room scope and origin before negotiating the one public protocol"
   const socket = response.webSocket;
   if (!socket) throw new Error("Expected local WebSocket");
   try {
+    const snapshot = new Promise((resolve) =>
+      socket.addEventListener(
+        "message",
+        (event) => resolve(JSON.parse(String(event.data))),
+        { once: true },
+      ),
+    );
     socket.accept();
+    expect(await snapshot).toMatchObject({ type: "room.snapshot" });
     const result = new Promise((resolve) =>
       socket.addEventListener(
         "message",
@@ -164,7 +172,7 @@ test("admission bounds malformed and streamed input without reaching providers",
     displayName: "Ada",
     turnstileToken: "fixture",
   });
-  expect((await submit(valid.padEnd(16_384))).status).toBe(503);
+  expect((await submit(valid.padEnd(16_384))).status).toBe(201);
   const oversized = await submit(valid.padEnd(16_385));
   expect(oversized.status).toBe(413);
   expect(await oversized.json()).toMatchObject({ code: "INVALID_INPUT" });

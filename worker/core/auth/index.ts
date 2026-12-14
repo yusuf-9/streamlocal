@@ -1,4 +1,4 @@
-import { SignJWT, jwtVerify } from "jose";
+import { SignJWT, jwtVerify, errors } from "jose";
 import { z } from "zod";
 import { uuidSchema } from "../../../src/shared/contracts/domain";
 import { jwtSchema } from "../../../src/shared/contracts/http";
@@ -14,7 +14,7 @@ const claimsSchema = z
     sub: uuidSchema,
     roomId: uuidSchema,
     iat: z.number().int().nonnegative(),
-    exp: z.number().int().positive(),
+    exp: z.number().positive(),
     iss: z.literal(issuer),
     aud: z.literal(audience),
   })
@@ -39,12 +39,16 @@ export class SessionService {
     }
   }
 
+  /**
+   * Encodes the exact room deadline as a NumericDate. Fractional seconds
+   * preserve the SQLite expiry timestamp through the last millisecond.
+   */
   issue(principal: Principal, expiresAt: number): Promise<string> {
     const claims = claimsSchema.parse({
       sub: principal.participantId,
       roomId: principal.roomId,
       iat: Math.floor(this.clock() / 1000),
-      exp: Math.floor(expiresAt / 1000),
+      exp: expiresAt / 1000,
       iss: issuer,
       aud: audience,
     });
@@ -53,6 +57,10 @@ export class SessionService {
       .sign(this.key);
   }
 
+  /**
+   * Verifies credentials with jose, then checks the room scope and exact
+   * expiry against the injected clock before returning an internal principal.
+   */
   async verify(token: string, roomId: string): Promise<Principal | null> {
     try {
       const now = this.clock();
@@ -67,12 +75,14 @@ export class SessionService {
       if (
         !claims.success ||
         claims.data.roomId !== roomId ||
-        claims.data.iat > Math.floor(now / 1000)
+        claims.data.iat > Math.floor(now / 1000) ||
+        claims.data.exp <= now / 1000
       )
         return null;
       return { roomId, participantId: claims.data.sub };
-    } catch {
-      return null;
+    } catch (error: unknown) {
+      if (error instanceof errors.JOSEError) return null;
+      throw error;
     }
   }
 }

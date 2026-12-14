@@ -46,7 +46,7 @@ test("public pages are prerendered and hydrate, and the room shell renders clien
   await page.getByRole("button", { name: "Open room" }).click();
   await expect(page).toHaveURL(room);
   await expect(
-    page.getByRole("heading", { name: "Room unavailable" }),
+    page.getByRole("heading", { name: "Join a room" }),
   ).toBeVisible();
   await expect(page.getByRole("navigation")).toHaveCount(0);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
@@ -55,7 +55,7 @@ test("public pages are prerendered and hydrate, and the room shell renders clien
   );
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Room unavailable" }),
+    page.getByRole("heading", { name: "Join a room" }),
   ).toBeVisible();
   expect(errors).toEqual([]);
   for (const path of [

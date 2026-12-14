@@ -1,4 +1,4 @@
-import { SignJWT } from "jose";
+import { decodeJwt, SignJWT } from "jose";
 import { expect, test } from "vitest";
 import { SessionService, issuer, audience } from "./index";
 
@@ -8,7 +8,7 @@ const participantId = "183cac1d-78fe-4d42-9871-0ddb2332812c";
 const principal = { roomId, participantId };
 const time = 50_500;
 
-test("signs with required claims, expiry floors to seconds, and verifies scope", async () => {
+test("signs with required claims, expires at the exact room deadline, and verifies scope", async () => {
   let now = time;
   const sessions = new SessionService(secret, () => now);
   const token = await sessions.issue(principal, 62_999);
@@ -20,7 +20,10 @@ test("signs with required claims, expiry floors to seconds, and verifies scope",
       roomId,
     ),
   ).toBeNull();
-  now = 62_000;
+  expect(decodeJwt(token).exp).toBe(62.999);
+  now = 62_998;
+  expect(await sessions.verify(token, roomId)).toEqual(principal);
+  now = 62_999;
   expect(await sessions.verify(token, roomId)).toBeNull();
 });
 

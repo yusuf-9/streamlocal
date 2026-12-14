@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { useNavigate } from "react-router";
+import AdmissionForm from "@/common/components/AdmissionForm";
 import Button from "@/common/components/Button";
 import { uuidSchema } from "@/shared/contracts/domain";
 import { roomPath, ROOM_PATH_PATTERN } from "@/shared/contracts/paths";
 
-export default function Landing() {
+export default function Landing({ siteKey }: { siteKey: string | null }) {
   const navigate = useNavigate();
   const [link, setLink] = useState("");
   const [invalid, setInvalid] = useState(false);
@@ -16,6 +17,10 @@ export default function Landing() {
         Streamlocal is an open-source watch party for local video. Only the host
         needs the file.
       </p>
+      <AdmissionForm
+        siteKey={siteKey}
+        admitted={({ roomId }) => navigate(roomPath(roomId))}
+      />
       <form
         className="room-link-form"
         onSubmit={(event) => {
