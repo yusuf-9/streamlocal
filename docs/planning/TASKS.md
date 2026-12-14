@@ -94,6 +94,8 @@ Local M1 implementation and evidence are recorded in [CONFORMANCE.md](CONFORMANC
 | M2.5 | Implement PENDING/SENT/FAILED client states, reconnect reconciliation and manual retry | E2E reconnect test retains unsent text and does not duplicate             |
 | M2.6 | Delete legacy chat REST route, cursor, rate-limit config and related tests             | Route inventory shows no legacy chat path                                 |
 
+Local M2 implementation and evidence are recorded in [CONFORMANCE.md](CONFORMANCE.md#m2-local-acceptance--2026-12-14). Independent owner review is the checkpoint before M5.
+
 ---
 
 ## M5 — Voice

@@ -159,7 +159,13 @@ function ConnectedRoom({
         </p>
       )}
       {snapshot && (
-        <RoomOverview snapshot={snapshot} capacity={settings.maxParticipants} />
+        <RoomOverview
+          snapshot={snapshot}
+          capacity={settings.maxParticipants}
+          connected={controller.state === "connected"}
+          chatMaxLength={settings.chatMaxLength}
+          sendChat={controller.sendChat}
+        />
       )}
       {confirmation && host && (
         <RoomConfirmation

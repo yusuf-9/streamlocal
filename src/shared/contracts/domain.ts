@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isWellFormedText } from "../chat/body";
 
 export const uuidSchema = z.uuidv4();
 export const timestampSchema = z.number().int().nonnegative();
@@ -40,12 +41,23 @@ export const participantSchema = z.strictObject({
   disconnectedAt: timestampSchema.nullable(),
 });
 
+/**
+ * Client message identifiers are opaque idempotency keys. The browser
+ * generates a UUID v4, but the contract only bounds the value so that a
+ * compatible client may use another sufficiently short identifier.
+ */
+export const clientMessageIdSchema = z.string().min(1).max(128);
+
+/**
+ * Persisted participant-authored chat. Display names are projected from the
+ * participant record so that historical attribution survives departure.
+ */
 export const chatMessageSchema = z.strictObject({
   id: uuidSchema,
   participantId: uuidSchema,
-  clientMessageId: z.string().min(1),
+  clientMessageId: clientMessageIdSchema,
   displayName: displayNameSchema,
-  body: z.string().min(1),
+  body: z.string().min(1).refine(isWellFormedText),
   createdAt: timestampSchema,
 });
 
@@ -123,3 +135,5 @@ export type Room = z.infer<typeof roomSchema>;
 export type RoomSnapshot = z.infer<typeof snapshotSchema>;
 export type RoomPlayback = z.infer<typeof roomPlaybackSchema>;
 export type Participant = z.infer<typeof participantSchema>;
+export type ChatMessage = z.infer<typeof chatMessageSchema>;
+export type ClientMessageId = z.infer<typeof clientMessageIdSchema>;

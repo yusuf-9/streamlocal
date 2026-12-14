@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { useDependencies } from "@/app/contexts/dependency.context";
+import { isChatBodyValid } from "@/shared/chat/body";
 import type { PublicSettings } from "@/shared/config/settings";
 import type { AdmissionResponse } from "@/shared/contracts/http";
 import { ERROR_MESSAGES } from "@/shared/contracts/http";
@@ -21,6 +22,7 @@ interface Controller {
   pending: boolean;
   reason: "EXPIRED" | "TERMINATED" | null;
   request: (command: Command) => Promise<void>;
+  sendChat: (body: string, clientMessageId?: string) => void;
   copyInvitation: () => Promise<void>;
 }
 
@@ -86,6 +88,43 @@ export function useRoomConnection(
     if (error) toast.error(ERROR_MESSAGES[error]);
   }
 
+  /**
+   * Queues an immediate submission and tracks its delivery locally. The
+   * original client message id is reused for retries so the server can
+   * acknowledge the same persisted message instead of creating a duplicate.
+   */
+  function sendChat(body: string, clientMessageId = browser.randomId()): void {
+    const connection = active.current;
+    const state = store.getState();
+    const snapshot = state.snapshot;
+    if (!connection || !snapshot) {
+      toast.error(ERROR_MESSAGES.UNAVAILABLE);
+      return;
+    }
+    if (!isChatBodyValid(body, settings.chatMaxLength)) {
+      toast.error(ERROR_MESSAGES.CHAT_INVALID);
+      return;
+    }
+    const self = snapshot.participants.find(
+      ({ id }) => id === snapshot.selfParticipantId,
+    );
+    if (!self) {
+      toast.error(ERROR_MESSAGES.UNAVAILABLE);
+      return;
+    }
+    state.queueChat({
+      clientMessageId,
+      body,
+      displayName: self.displayName,
+      createdAt: browser.clock(),
+    });
+    void connection.sendChat(clientMessageId, body).then(([message, error]) => {
+      if (active.current !== connection) return;
+      if (error) store.getState().failChat(clientMessageId);
+      else if (message) store.getState().applyChatMessage(message);
+    });
+  }
+
   async function copyInvitation(): Promise<void> {
     try {
       await browser.copyText(
@@ -99,7 +138,7 @@ export function useRoomConnection(
     }
   }
 
-  return { state, pending, reason, request, copyInvitation };
+  return { state, pending, reason, request, sendChat, copyInvitation };
 }
 
 /**
@@ -141,5 +180,9 @@ function deliverRoomFrame(state: RoomState, frame: ServerMessage): void {
     case "participant.connected":
     case "participant.disconnected":
       state.applyMembership(frame);
+      return;
+    case "chat.message":
+    case "chat.sent":
+      state.applyChatMessage(frame.payload);
   }
 }

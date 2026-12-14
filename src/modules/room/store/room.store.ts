@@ -1,5 +1,5 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
-import type { RoomSnapshot } from "@/shared/contracts/domain";
+import type { ChatMessage, RoomSnapshot } from "@/shared/contracts/domain";
 import type { ServerMessage } from "@/shared/contracts/realtime";
 
 type MembershipEvent = Extract<
@@ -14,26 +14,97 @@ type MembershipEvent = Extract<
   }
 >;
 
+export type ChatDeliveryState = "PENDING" | "FAILED";
+
+/**
+ * A message composed in this browser that the server has not acknowledged yet.
+ * Pending and failed messages live only in memory and are never persisted.
+ */
+export interface OutboundChatMessage {
+  readonly clientMessageId: string;
+  readonly body: string;
+  readonly displayName: string;
+  readonly createdAt: number;
+  readonly delivery: ChatDeliveryState;
+}
+
+export interface NewChatMessage {
+  readonly clientMessageId: string;
+  readonly body: string;
+  readonly displayName: string;
+  readonly createdAt: number;
+}
+
 export interface RoomState {
   readonly snapshot: RoomSnapshot | null;
+  readonly outbox: readonly OutboundChatMessage[];
   applySnapshot(snapshot: RoomSnapshot): void;
   applyMembership(event: MembershipEvent): void;
+  applyChatMessage(message: ChatMessage): void;
+  queueChat(message: NewChatMessage): void;
+  failChat(clientMessageId: string): void;
   reset(): void;
 }
 
 /**
  * Creates an isolated room projection. Reconnection replaces server-derived
  * data wholesale, then incremental events update the current projection.
+ * Authoritative messages reconcile or evict matching in-memory outbox entries.
  */
 export function createRoomStore(): StoreApi<RoomState> {
   return createStore<RoomState>()((set) => ({
     snapshot: null,
-    applySnapshot: (snapshot) => set({ snapshot }),
+    outbox: [],
+    applySnapshot: (snapshot) =>
+      set(({ outbox }) => ({
+        snapshot,
+        outbox: outbox.filter(
+          ({ clientMessageId }) =>
+            !snapshot.messages.some(
+              (message) =>
+                message.participantId === snapshot.selfParticipantId &&
+                message.clientMessageId === clientMessageId,
+            ),
+        ),
+      })),
     applyMembership: (event) =>
       set(({ snapshot }) =>
         snapshot ? { snapshot: reduceMembership(snapshot, event) } : {},
       ),
-    reset: () => set({ snapshot: null }),
+    applyChatMessage: (message) =>
+      set(({ snapshot, outbox }) => {
+        if (!snapshot) return {};
+        const exists = snapshot.messages.some(({ id }) => id === message.id);
+        return {
+          snapshot: exists
+            ? snapshot
+            : { ...snapshot, messages: [...snapshot.messages, message] },
+          outbox: outbox.filter(
+            ({ clientMessageId }) =>
+              message.participantId !== snapshot.selfParticipantId ||
+              clientMessageId !== message.clientMessageId,
+          ),
+        };
+      }),
+    queueChat: (message) =>
+      set(({ outbox }) => ({
+        outbox: [
+          ...outbox.filter(
+            ({ clientMessageId }) =>
+              clientMessageId !== message.clientMessageId,
+          ),
+          { ...message, delivery: "PENDING" },
+        ],
+      })),
+    failChat: (clientMessageId) =>
+      set(({ outbox }) => ({
+        outbox: outbox.map((message) =>
+          message.clientMessageId === clientMessageId
+            ? { ...message, delivery: "FAILED" }
+            : message,
+        ),
+      })),
+    reset: () => set({ snapshot: null, outbox: [] }),
   }));
 }
 

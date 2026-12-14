@@ -15,7 +15,7 @@ class FixtureSocket extends EventTarget {
   }
 }
 
-function fixture() {
+function fixture(randomId: () => string = () => "request") {
   vi.useFakeTimers();
   vi.setSystemTime(0);
   const sockets: FixtureSocket[] = [];
@@ -34,7 +34,7 @@ function fixture() {
     graceMs: 3_000,
     requestTimeoutMs: 25,
     clock: Date.now,
-    randomId: () => "request",
+    randomId,
     later: (callback, delay) => {
       const timer = setTimeout(callback, delay);
       return () => clearTimeout(timer);
@@ -70,6 +70,15 @@ const snapshot: ServerMessage = {
     participantPlaybacks: [],
     voiceSessions: [],
   },
+};
+
+const chatMessage = {
+  id: "d3bd6568-1f94-4b9f-9b8a-4f8d5f8f0f11",
+  participantId,
+  clientMessageId: "client-1",
+  displayName: "Ada",
+  body: "Hello",
+  createdAt: 10,
 };
 
 afterEach(() => vi.useRealTimers());
@@ -163,4 +172,116 @@ test("an unexpected non-Error send failure settles the command and retires the s
   expect(update).toHaveBeenLastCalledWith("unavailable");
   expect(sockets[0].close).toHaveBeenCalledOnce();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+test("sends chat after the first snapshot and resolves only with the acknowledgement", async () => {
+  const { connection, sockets, deliver } = fixture();
+  expect(await connection.sendChat("client-1", "Hello")).toEqual([
+    null,
+    "UNAVAILABLE",
+  ]);
+  sockets[0].deliver(snapshot);
+  expect(sockets[0].send).not.toHaveBeenCalled();
+
+  const pending = connection.sendChat("client-1", "Hello");
+  expect(JSON.parse(sockets[0].send.mock.calls[0][0])).toEqual({
+    type: "chat.send",
+    requestId: "request",
+    payload: { clientMessageId: "client-1", body: "Hello" },
+  });
+  sockets[0].deliver({
+    type: "chat.sent",
+    requestId: "request",
+    payload: chatMessage,
+  });
+  expect(await pending).toEqual([chatMessage, null]);
+  expect(deliver.mock.calls.some(([frame]) => frame.type === "chat.sent")).toBe(
+    false,
+  );
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("chat errors resolve the submission and leave the socket usable", async () => {
+  const { connection, sockets } = fixture();
+  sockets[0].deliver(snapshot);
+  const pending = connection.sendChat("client-1", " ");
+  sockets[0].deliver({
+    type: "error",
+    requestId: "request",
+    payload: { code: "CHAT_INVALID", message: "Invalid message." },
+  });
+  expect(await pending).toEqual([null, "CHAT_INVALID"]);
+  expect(sockets[0].close).not.toHaveBeenCalled();
+});
+
+test("a timed out chat is failed once but a late acknowledgement is still delivered", async () => {
+  const { connection, sockets, deliver } = fixture();
+  sockets[0].deliver(snapshot);
+  const pending = connection.sendChat("client-1", "Hello");
+  vi.advanceTimersByTime(25);
+  expect(await pending).toEqual([null, "UNAVAILABLE"]);
+
+  sockets[0].deliver({
+    type: "chat.sent",
+    requestId: "request",
+    payload: chatMessage,
+  });
+  expect(deliver).toHaveBeenCalledWith({
+    type: "chat.sent",
+    requestId: "request",
+    payload: chatMessage,
+  });
+});
+
+test("a disconnected chat is not replayed when the next snapshot arrives", async () => {
+  const { connection, sockets, deliver } = fixture();
+  sockets[0].deliver(snapshot);
+  const pending = connection.sendChat("client-1", "Hello");
+  sockets[0].dispatchEvent(new Event("close"));
+  expect(await pending).toEqual([null, "UNAVAILABLE"]);
+  vi.advanceTimersByTime(1_000);
+  sockets[1].deliver(snapshot);
+  expect(sockets[1].send).not.toHaveBeenCalled();
+  expect(deliver).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: "chat.sent" }),
+  );
+});
+
+test("duplicate request ids are rejected across chat and lifecycle commands", async () => {
+  const { connection, sockets } = fixture();
+  sockets[0].deliver(snapshot);
+  const pending = connection.sendChat("client-1", "Hello");
+  expect(await connection.sendChat("client-2", "Duplicate request id")).toEqual(
+    [null, "UNAVAILABLE"],
+  );
+  expect(await connection.request("room.leave")).toEqual([null, "UNAVAILABLE"]);
+  sockets[0].deliver({
+    type: "chat.sent",
+    requestId: "request",
+    payload: chatMessage,
+  });
+  expect(await pending).toEqual([chatMessage, null]);
+});
+
+test("chat and lifecycle submissions share the outstanding request budget", async () => {
+  let next = 0;
+  const { connection, sockets } = fixture(() => `request-${next++}`);
+  sockets[0].deliver(snapshot);
+  const pending = Array.from({ length: 16 }, (_, index) =>
+    connection.sendChat(`client-${index}`, `Message ${index}`),
+  );
+  expect(await connection.sendChat("overflow", "Too many")).toEqual([
+    null,
+    "UNAVAILABLE",
+  ]);
+  expect(await connection.request("room.leave")).toEqual([null, "UNAVAILABLE"]);
+  sockets[0].deliver({
+    type: "chat.sent",
+    requestId: "request-0",
+    payload: chatMessage,
+  });
+  const [first] = await pending[0];
+  expect(first).toEqual(chatMessage);
+  connection.dispose();
+  expect(await pending[15]).toEqual([null, "UNAVAILABLE"]);
 });

@@ -1,8 +1,10 @@
 import { z } from "zod";
 import {
+  chatMessageSchema,
   participantStatusSchema,
   participantSchema,
   roomPlaybackSchema,
+  type ChatMessage,
   type Participant,
   type RoomPlayback,
   roomSchema,
@@ -17,6 +19,14 @@ export interface InitialRoom {
   readonly displayName: string;
   readonly createdAt: number;
   readonly expiresAt: number;
+}
+
+export interface NewChatMessage {
+  readonly id: string;
+  readonly participantId: string;
+  readonly clientMessageId: string;
+  readonly body: string;
+  readonly createdAt: number;
 }
 
 const membershipSchema = z.object({
@@ -229,6 +239,74 @@ export class RoomRepository {
         )
         .one(),
     );
+  }
+
+  /**
+   * Reads the complete room-lifetime chat history in authoritative order.
+   * Departed participants remain joined so historical attribution is retained.
+   * The ID is the deterministic tie-breaker when timestamps are equal.
+   */
+  chatMessages(): ChatMessage[] {
+    if (this.schemaVersion() !== currentRoomSchemaVersion) return [];
+    return this.storage.sql
+      .exec(
+        `SELECT c.id, c.participant_id AS participantId,
+         c.client_message_id AS clientMessageId, p.display_name AS displayName,
+         c.body, c.created_at AS createdAt
+         FROM chat_messages c
+         JOIN participants p ON p.id = c.participant_id
+         ORDER BY c.created_at, c.id`,
+      )
+      .toArray()
+      .map((row) => chatMessageSchema.parse(row));
+  }
+
+  /**
+   * Looks up an earlier submission by its durable idempotency key. A match is
+   * returned without writing so retries cannot create a second message.
+   */
+  findChatMessage(
+    participantId: string,
+    clientMessageId: string,
+  ): ChatMessage | null {
+    if (this.schemaVersion() !== currentRoomSchemaVersion) return null;
+    const row = this.storage.sql
+      .exec(
+        `SELECT c.id, c.participant_id AS participantId,
+         c.client_message_id AS clientMessageId, p.display_name AS displayName,
+         c.body, c.created_at AS createdAt
+         FROM chat_messages c
+         JOIN participants p ON p.id = c.participant_id
+         WHERE c.participant_id = ? AND c.client_message_id = ?`,
+        participantId,
+        clientMessageId,
+      )
+      .toArray()[0];
+    return row ? chatMessageSchema.parse(row) : null;
+  }
+
+  /**
+   * Inserts an immutable message and returns the joined domain projection. The
+   * caller owns the surrounding transaction and must already have checked that
+   * the idempotency key is unused. The unique constraint remains a safety net.
+   */
+  insertChatMessage(input: NewChatMessage): ChatMessage {
+    this.storage.sql.exec(
+      `INSERT INTO chat_messages
+       (id, participant_id, client_message_id, body, created_at)
+       VALUES (?, ?, ?, ?, ?)`,
+      input.id,
+      input.participantId,
+      input.clientMessageId,
+      input.body,
+      input.createdAt,
+    );
+    const message = this.findChatMessage(
+      input.participantId,
+      input.clientMessageId,
+    );
+    if (!message) throw new Error("Inserted chat message could not be read.");
+    return message;
   }
 
   findMedia(

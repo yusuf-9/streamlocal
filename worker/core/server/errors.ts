@@ -12,6 +12,7 @@ const codes: Record<ErrorCode, number> = {
   ROOM_UNAVAILABLE: 404,
   ROOM_FULL: 409,
   NAME_TAKEN: 409,
+  CHAT_INVALID: 400,
   UNAVAILABLE: 503,
 };
 

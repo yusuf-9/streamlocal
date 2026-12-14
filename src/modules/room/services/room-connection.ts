@@ -1,3 +1,4 @@
+import type { ChatMessage } from "@/shared/contracts/domain";
 import type {
   AdmissionResponse,
   ErrorCode,
@@ -7,8 +8,9 @@ import type { ClientMessage, ServerMessage } from "@/shared/contracts/realtime";
 import { openRoomSocket, type SocketPort } from "./room-socket";
 
 type Cancel = () => void;
-type Command = ClientMessage["type"];
+type Command = "room.leave" | "room.terminate";
 type CommandResult = Result<true, ErrorCode>;
+type ChatResult = Result<ChatMessage, ErrorCode>;
 export type ConnectionState =
   | "connecting"
   | "connected"
@@ -44,6 +46,10 @@ interface Pending {
   finish: (result: CommandResult) => void;
 }
 
+interface PendingChat {
+  finish: (result: ChatResult) => void;
+}
+
 const ATTEMPT_MS = 1_000;
 const OUTSTANDING_LIMIT = 16;
 
@@ -56,6 +62,7 @@ export class RoomConnection {
   private active: Attempt | null = null;
   private retry: Cancel | null = null;
   private pending = new Map<string, Pending>();
+  private chats = new Map<string, PendingChat>();
   private deadline = 0;
   private running = false;
 
@@ -92,13 +99,23 @@ export class RoomConnection {
    */
   request(command: Command): Promise<CommandResult> {
     const attempt = this.active;
-    if (!attempt?.ready || this.pending.size >= OUTSTANDING_LIMIT)
+    if (
+      !attempt?.ready ||
+      this.pending.size + this.chats.size >= OUTSTANDING_LIMIT
+    )
       return Promise.resolve([null, "UNAVAILABLE"]);
     const { randomId, later, requestTimeoutMs } = this.dependencies;
     const requestId = randomId();
-    if (this.pending.has(requestId) || attempt.leaveIds.has(requestId))
+    if (
+      this.pending.has(requestId) ||
+      this.chats.has(requestId) ||
+      attempt.leaveIds.has(requestId)
+    )
       return Promise.resolve([null, "UNAVAILABLE"]);
-    const message: ClientMessage = { type: command, requestId, payload: {} };
+    const message: ClientMessage =
+      command === "room.leave"
+        ? { type: "room.leave", requestId, payload: {} }
+        : { type: "room.terminate", requestId, payload: {} };
     return new Promise((resolve) => {
       const cancel = later(
         () => this.pending.get(requestId)?.finish([null, "UNAVAILABLE"]),
@@ -119,6 +136,54 @@ export class RoomConnection {
         attempt.socket.send(frame);
       } catch (error: unknown) {
         if (command === "room.leave") attempt.leaveIds.delete(requestId);
+        finish([null, "UNAVAILABLE"]);
+        if (error instanceof DOMException && error.name === "InvalidStateError")
+          this.lost(attempt);
+        else this.finish("unavailable");
+      }
+    });
+  }
+
+  /**
+   * Submits one chat message on the established socket and resolves with the
+   * persisted message only after the server acknowledges it. A rejection is a
+   * safe failure: the caller may retry with the same client message id, and a
+   * late acknowledgement is still projected as authoritative history.
+   */
+  sendChat(clientMessageId: string, body: string): Promise<ChatResult> {
+    const attempt = this.active;
+    if (
+      !attempt?.ready ||
+      this.pending.size + this.chats.size >= OUTSTANDING_LIMIT
+    )
+      return Promise.resolve([null, "UNAVAILABLE"]);
+    const { randomId, later, requestTimeoutMs } = this.dependencies;
+    const requestId = randomId();
+    if (
+      this.pending.has(requestId) ||
+      this.chats.has(requestId) ||
+      attempt.leaveIds.has(requestId)
+    )
+      return Promise.resolve([null, "UNAVAILABLE"]);
+    const message: ClientMessage = {
+      type: "chat.send",
+      requestId,
+      payload: { clientMessageId, body },
+    };
+    return new Promise((resolve) => {
+      const cancel = later(
+        () => this.chats.get(requestId)?.finish([null, "UNAVAILABLE"]),
+        requestTimeoutMs,
+      );
+      const finish = (result: ChatResult) => {
+        cancel();
+        this.chats.delete(requestId);
+        resolve(result);
+      };
+      this.chats.set(requestId, { finish });
+      try {
+        attempt.socket.send(JSON.stringify(message));
+      } catch (error: unknown) {
         finish([null, "UNAVAILABLE"]);
         if (error instanceof DOMException && error.name === "InvalidStateError")
           this.lost(attempt);
@@ -243,9 +308,16 @@ export class RoomConnection {
       case "room.terminated":
         if (pending?.command === "room.terminate") pending.finish([true, null]);
         return;
+      case "chat.sent": {
+        const chat = this.chats.get(id);
+        if (chat) chat.finish([frame.payload, null]);
+        else this.dependencies.deliver(frame);
+        return;
+      }
       case "error":
         attempt.leaveIds.delete(id);
-        pending?.finish([null, frame.payload.code]);
+        this.pending.get(id)?.finish([null, frame.payload.code]);
+        this.chats.get(id)?.finish([null, frame.payload.code]);
     }
   }
 
@@ -288,8 +360,10 @@ export class RoomConnection {
     this.active = null;
     attempt?.cancelTimeout();
     attempt?.release();
-    for (const pending of this.pending.values())
+    for (const pending of [...this.pending.values()])
       pending.finish([null, "UNAVAILABLE"]);
+    for (const chat of [...this.chats.values()])
+      chat.finish([null, "UNAVAILABLE"]);
   }
 
   private finish(state: "closed" | "left" | "unavailable"): void {

@@ -1,8 +1,12 @@
 import type { RoomSnapshot } from "@/shared/contracts/domain";
+import ChatPanel from "./ChatPanel";
 
 interface Props {
   snapshot: RoomSnapshot;
   capacity: number;
+  connected: boolean;
+  chatMaxLength: number;
+  sendChat: (body: string, clientMessageId?: string) => void;
 }
 
 function timestamp(value: number) {
@@ -17,7 +21,13 @@ function timestamp(value: number) {
  * Displays the server's room dates and reserved membership. Host status is
  * derived from the authoritative pointer and ordered ahead of admission time.
  */
-export default function RoomOverview({ snapshot, capacity }: Props) {
+export default function RoomOverview({
+  snapshot,
+  capacity,
+  connected,
+  chatMaxLength,
+  sendChat,
+}: Props) {
   const { room, participants, selfParticipantId } = snapshot;
   const host = participants.find(({ id }) => id === room.hostParticipantId);
   const guests = participants
@@ -75,6 +85,12 @@ export default function RoomOverview({ snapshot, capacity }: Props) {
         </dl>
         <p>The room expires at the time shown above, even when it is empty.</p>
       </details>
+      <ChatPanel
+        snapshot={snapshot}
+        connected={connected}
+        maxLength={chatMaxLength}
+        sendChat={sendChat}
+      />
     </div>
   );
 }

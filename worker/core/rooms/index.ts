@@ -16,6 +16,7 @@ import { errorPayload, errorResponse } from "../server/errors";
 import { RoomRepository } from "./repository";
 import { RoomLifecycle } from "./lifecycle";
 import { RoomCleanup } from "./cleanup";
+import { RoomChat, type ChatSendOutcome } from "./chat";
 import { RoomMembership } from "./membership";
 import { RoomSockets, principalSchema } from "./sockets";
 import { RoomAuthorization, type Principal } from "./authorization";
@@ -42,6 +43,7 @@ export class Room extends DurableObject<WorkerBindings> {
   private readonly repository: RoomRepository;
   private readonly authorization: RoomAuthorization;
   private readonly membership: RoomMembership;
+  private readonly chat: RoomChat;
   private readonly sockets: RoomSockets;
   private readonly lifecycle: RoomLifecycle;
   private readonly lifetimeMs: number;
@@ -65,6 +67,7 @@ export class Room extends DurableObject<WorkerBindings> {
       settings.maxParticipants,
       graceMs,
     );
+    this.chat = new RoomChat(this.repository, settings.chatMaxLength, randomId);
     this.sockets = new RoomSockets(context);
     this.lifecycle = new RoomLifecycle(
       context,
@@ -182,7 +185,7 @@ export class Room extends DurableObject<WorkerBindings> {
         room: current,
         selfParticipantId: member.id,
         participants: this.repository.participants(),
-        messages: [],
+        messages: this.repository.chatMessages(),
         video: null,
         upload: null,
         playback: this.repository.playback(),
@@ -255,6 +258,37 @@ export class Room extends DurableObject<WorkerBindings> {
           }
           await this.lifecycle.terminate(room, now, { socket, requestId });
           return;
+        }
+        case "chat.send": {
+          let outcome: ChatSendOutcome;
+          try {
+            outcome = this.chat.send(
+              identity.participantId,
+              parsed.message.payload,
+              now,
+            );
+          } catch {
+            // Persistence failed before commit, so no acknowledgement or
+            // broadcast is produced. The socket remains usable for a retry.
+            this.replyError(socket, "UNAVAILABLE", requestId);
+            break;
+          }
+          const [delivery, error] = outcome;
+          if (!delivery) {
+            this.replyError(socket, error, requestId);
+            break;
+          }
+          this.sockets.send(socket, {
+            type: "chat.sent",
+            requestId,
+            payload: delivery.message,
+          });
+          if (delivery.isNew)
+            this.sockets.broadcast(
+              [{ type: "chat.message", payload: delivery.message }],
+              identity.participantId,
+            );
+          break;
         }
         default:
           unhandledCommand(parsed.message);

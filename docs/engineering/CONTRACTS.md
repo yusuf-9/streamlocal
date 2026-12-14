@@ -40,7 +40,7 @@ Events: `participant.joined` (Participant, on HTTP admission); `participant.conn
 
 ## Chat (102)
 
-`chat.send` payload `{clientMessageId, body}`; `chat.sent` acknowledgement and `chat.message` broadcast payload `{id, clientMessageId, participantId, displayName, body, createdAt}`. Server assigns ID and timestamp, derives identity from connection, validates and persists before sending. Duplicate participant/clientMessageId returns existing message without rebroadcast. requestId correlates requests; clientMessageId provides idempotency. History only in snapshot. No read/delivery receipts or typing indicators.
+`chat.send` payload `{clientMessageId, body}`; `chat.sent` acknowledgement and `chat.message` broadcast payload `{id, clientMessageId, participantId, displayName, body, createdAt}`. Server assigns ID and timestamp, derives identity from connection, validates and persists before sending. Duplicate participant/clientMessageId returns existing message without rebroadcast. requestId correlates requests; clientMessageId provides idempotency. History only in snapshot. No read/delivery receipts or typing indicators. Bodies are stored as submitted after validating that they contain non-whitespace text, no unpaired surrogates and at most the configured code-point limit; invalid bodies return `CHAT_INVALID`. `chat.send` frames are bounded to 16,384 UTF-8 bytes while lifecycle requests remain within 4,096.
 
 ## Playback (103)
 

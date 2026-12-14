@@ -10,6 +10,8 @@ export const ERROR_MESSAGES = {
   ROOM_UNAVAILABLE: "This room is unavailable.",
   ROOM_FULL: "This room is full.",
   NAME_TAKEN: "This display name is already in use.",
+  CHAT_INVALID:
+    "This message could not be sent. It must contain text within the length limit.",
   UNAVAILABLE: "This service is temporarily unavailable.",
 } as const;
 
