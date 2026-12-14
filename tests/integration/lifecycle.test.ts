@@ -535,6 +535,45 @@ test("host publishes monotonic video once and sweeps late writes after discard",
     expect(
       client.frames.filter((f) => f.type === "playback.started"),
     ).toHaveLength(1);
+  expect(
+    await sendUpload(viewer, "playback.play", { positionSeconds: 1 }),
+  ).toMatchObject({ payload: { code: "FORBIDDEN" } });
+  expect(
+    await sendUpload(host, "playback.seek", { positionSeconds: 61 }),
+  ).toMatchObject({ payload: { code: "INVALID_INPUT" } });
+  expect(
+    await sendUpload(host, "playback.end", { positionSeconds: 60 }),
+  ).toMatchObject({ type: "error" });
+  expect(
+    await sendUpload(host, "playback.pause", { positionSeconds: 11 }),
+  ).toMatchObject({ type: "playback.updated", payload: { status: "PAUSED" } });
+  expect(
+    await sendUpload(host, "playback.seek", { positionSeconds: 21 }),
+  ).toMatchObject({ payload: { status: "PAUSED", positionSeconds: 21 } });
+  viewer.socket.send(
+    JSON.stringify({
+      type: "playback.position",
+      payload: { positionSeconds: 12, status: "BUFFERING" },
+    }),
+  );
+  await expect
+    .poll(() => host.frames.at(-1))
+    .toMatchObject({
+      type: "participant.playback.updated",
+      payload: { positionSeconds: 12, status: "BUFFERING" },
+    });
+  expect(viewer.frames.at(-1)).toMatchObject({
+    type: "playback.changed",
+    payload: { positionSeconds: 21 },
+  });
+  const late = await connect(await identity("Late", admission.roomId));
+  expect(late.frames[0]).toMatchObject({
+    payload: {
+      playback: { positionSeconds: 21, status: "PAUSED" },
+      participantPlaybacks: [{ positionSeconds: 12 }],
+    },
+  });
+  late.socket.close();
   const key = "rooms/" + admission.roomId + "/videos/" + videoId + "/init.mp4";
   expect(await env.MEDIA.head(key)).toBeNull();
   await env.MEDIA.put(key, "uploaded");
@@ -604,9 +643,22 @@ test("successor can retain or discard interrupted media but cannot resume", asyn
   ).toMatchObject({
     payload: { video: { availability: "PARTIALLY_AVAILABLE" } },
   });
+  viewer.socket.send(
+    JSON.stringify({
+      type: "playback.position",
+      payload: { positionSeconds: 14, status: "PAUSED" },
+    }),
+  );
+  await expect
+    .poll(() => host.frames.at(-1)?.type)
+    .toBe("participant.playback.updated");
   await sendUpload(host, "room.leave", {});
   await expect.poll(() => viewer.frames.at(-1)?.type).toBe("host.changed");
   const successor = await connect(viewerAdmission);
+  expect(successor.snapshot.playback).toMatchObject({
+    status: "PAUSED",
+    positionSeconds: 14,
+  });
   expect(successor.snapshot.upload).toMatchObject({
     status: "INTERRUPTED",
     uploadedSegments: 1,
@@ -669,6 +721,24 @@ test("completion is trusted, irreversible and idempotent for a short video", asy
   expect(host.frames.filter((f) => f.type === "playback.started")).toHaveLength(
     1,
   );
+  expect(
+    await sendUpload(host, "playback.end", { positionSeconds: 1 }),
+  ).toMatchObject({ type: "error" });
+  expect(
+    await sendUpload(host, "playback.end", { positionSeconds: 2 }),
+  ).toMatchObject({ type: "playback.updated", payload: { status: "ENDED" } });
+  const replay = await connect(await identity("Replay", admission.roomId));
+  expect(replay.snapshot.playback.status).toBe("ENDED");
+  expect(
+    await sendUpload(host, "playback.play", { positionSeconds: 0 }),
+  ).toMatchObject({ payload: { status: "PLAYING" } });
+  await expect
+    .poll(() => replay.frames.at(-1))
+    .toMatchObject({
+      type: "playback.changed",
+      payload: { status: "PLAYING", positionSeconds: 0 },
+    });
+  replay.socket.close();
   expect(await sendUpload(host, "upload.discard", { videoId })).toMatchObject({
     type: "error",
   });

@@ -1,3 +1,4 @@
+import VideoPlayer from "./components/VideoPlayer";
 import VideoUpload from "./components/VideoUpload";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
@@ -179,11 +180,24 @@ function ConnectedRoom({
       {snapshot && (
         <RoomOverview
           video={
-            <VideoUpload
-              connected={connected}
-              settings={settings}
-              send={controller.sendUpload}
-            />
+            <>
+              {snapshot.video && snapshot.playback.status !== "IDLE" && (
+                <VideoPlayer
+                  key={snapshot.video.id}
+                  snapshot={snapshot}
+                  video={snapshot.video}
+                  token={admission.token}
+                  connected={connected}
+                  send={controller.sendPlayback}
+                  intervalSeconds={settings.playbackReportIntervalSeconds}
+                />
+              )}
+              <VideoUpload
+                connected={connected}
+                settings={settings}
+                send={controller.sendUpload}
+              />
+            </>
           }
           snapshot={snapshot}
           capacity={settings.maxParticipants}

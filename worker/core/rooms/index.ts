@@ -1,3 +1,4 @@
+import { Playback } from "./playback";
 import { RoomUpload } from "./upload";
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -50,6 +51,7 @@ export class Room extends DurableObject<WorkerBindings> {
   private readonly repository: RoomRepository;
   private readonly authorization: RoomAuthorization;
   private readonly membership: RoomMembership;
+  private readonly playback: Playback;
   private readonly upload: RoomUpload;
   private readonly chat: RoomChat;
   private readonly sockets: RoomSockets;
@@ -83,6 +85,7 @@ export class Room extends DurableObject<WorkerBindings> {
       () => new Config(env),
       randomId,
     );
+    this.playback = new Playback(this.repository, this.upload);
     const cleanup = new RoomCleanup(
       context.storage,
       clock,
@@ -112,11 +115,15 @@ export class Room extends DurableObject<WorkerBindings> {
       this.repository,
       settings.maxParticipants,
       graceMs,
-      (id, now) => [
-        ...this.upload.interrupt(id, now),
-        ...this.voice.retire(id, now),
-      ],
+      (id, now) => {
+        this.playback.positions.delete(id);
+        return [
+          ...this.upload.interrupt(id, now),
+          ...this.voice.retire(id, now),
+        ];
+      },
       (id, now) => this.upload.interrupt(id, now),
+      (id, now) => this.playback.adopt(id, now),
     );
     this.chat = new RoomChat(this.repository, settings.chatMaxLength, randomId);
     this.sockets = new RoomSockets(context);
@@ -242,7 +249,7 @@ export class Room extends DurableObject<WorkerBindings> {
           upload: null,
           playback: this.repository.playback(),
         }),
-        participantPlaybacks: [],
+        participantPlaybacks: [...this.playback.positions.values()],
         voiceSessions: this.voiceRepository.snapshot(),
       },
     });
@@ -287,6 +294,22 @@ export class Room extends DurableObject<WorkerBindings> {
     if (!parsed.ok) {
       this.replyError(socket, "INVALID_INPUT", parsed.requestId);
     } else {
+      if (parsed.message.type === "playback.position") {
+        const report = this.playback.report(
+          room,
+          identity.participantId,
+          parsed.message.payload,
+          now,
+        );
+        if (report)
+          this.sockets.broadcast(
+            [{ type: "participant.playback.updated", payload: report }],
+            identity.participantId,
+          );
+        else this.replyError(socket, "INVALID_INPUT");
+        await this.lifecycle.schedule(room);
+        return;
+      }
       const { requestId } = parsed.message;
       switch (parsed.message.type) {
         case "room.leave": {
@@ -312,6 +335,30 @@ export class Room extends DurableObject<WorkerBindings> {
           await this.lifecycle.terminate(room, now, { socket, requestId });
           return;
         }
+        case "playback.play":
+        case "playback.pause":
+        case "playback.seek":
+        case "playback.end": {
+          if (!this.authorization.host(identity, view, now)) {
+            this.replyError(socket, "FORBIDDEN", requestId);
+            break;
+          }
+          const payload = this.playback.command(parsed.message, now);
+          if (!payload) {
+            this.replyError(socket, "INVALID_INPUT", requestId);
+            break;
+          }
+          this.sockets.send(socket, {
+            type: "playback.updated",
+            requestId,
+            payload,
+          });
+          this.sockets.broadcast(
+            [{ type: "playback.changed", payload }],
+            identity.participantId,
+          );
+          break;
+        }
         case "upload.start":
         case "upload.progress":
         case "upload.authorize":
@@ -328,6 +375,8 @@ export class Room extends DurableObject<WorkerBindings> {
               this.replyError(socket, outcome, requestId);
               break;
             }
+            if (outcome.events.some((event) => event.type === "playback.reset"))
+              this.playback.positions.clear();
             this.sockets.broadcast(outcome.events);
             if (typeof outcome.reply === "function") {
               const reply = await outcome.reply();

@@ -35,8 +35,7 @@ export default {
         Date.now,
       ),
       rooms: roomTransport(env.ROOMS),
-      signMedia: () =>
-        Promise.reject(new Error("Unexpected media signing in browser tests.")),
+      signMedia: async (key) => "http://127.0.0.1:4174/" + key,
       mediaTtlSeconds: 90,
       clock: Date.now,
       randomId: () => crypto.randomUUID(),

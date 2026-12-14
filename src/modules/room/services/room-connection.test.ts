@@ -285,3 +285,37 @@ test("chat and lifecycle submissions share the outstanding request budget", asyn
   connection.dispose();
   expect(await pending[15]).toEqual([null, "UNAVAILABLE"]);
 });
+
+test("keeps local reports uncorrelated, never replaying a lost update", async () => {
+  const { connection, sockets, update } = fixture();
+  const report = {
+    type: "playback.position" as const,
+    payload: { positionSeconds: 5, status: "PAUSED" as const },
+  };
+  expect(await connection.sendPlayback(report)).toEqual([null, "UNAVAILABLE"]);
+  sockets[0].deliver(snapshot);
+  expect(await connection.sendPlayback(report)).toEqual([true, null]);
+  expect(JSON.parse(sockets[0].send.mock.calls[0][0])).toEqual(report);
+  sockets[0].send.mockImplementationOnce(() => {
+    throw new DOMException("closed", "InvalidStateError");
+  });
+  expect(await connection.sendPlayback(report)).toEqual([null, "UNAVAILABLE"]);
+  expect(update).toHaveBeenLastCalledWith("reconnecting");
+  vi.advanceTimersByTime(1000);
+  sockets[1].deliver(snapshot);
+  expect(sockets[1].send).not.toHaveBeenCalled();
+  const diagnostic = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    sockets[1].send.mockImplementationOnce(() => {
+      throw "sensitive detail";
+    });
+    expect(await connection.sendPlayback(report)).toEqual([
+      null,
+      "UNAVAILABLE",
+    ]);
+    expect(diagnostic).toHaveBeenCalledWith("Playback report failed.");
+  } finally {
+    diagnostic.mockRestore();
+    connection.dispose();
+  }
+});

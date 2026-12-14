@@ -152,7 +152,7 @@ The rows below record M0 evidence and the scope of later work. For later milesto
 | Discard with confirmation, reset, cleanup and upload block      | VIDEO §119                    | Conforms. Chromium confirms discard, and durable cleanup blocks a new upload until deletion.                                                            | M3     | Integration/E2E test                          |
 | Interrupted upload retained; host transfer keep/discard         | DOMAIN §5, VIDEO §113         | Conforms. Workerd verifies successor retention and discard rights and rejects successor resume.                                                         | M3     | Recovery test                                 |
 | 2 GB decimal default, configurable                              | VIDEO §121, SECURITY §141     | Conforms. Client and Worker validate the configurable decimal source limit.                                                                             | M0/M3  | Config and M3 boundary tests                  |
-| Single stable `playlist.m3u8`, EVENT → VOD in place             | VIDEO §111, OQ-03             | Conforms for publishing. Workerd and browser tests verify the stable path and final VOD; player continuity is M4.                                       | M3     | Playlist test                                 |
+| Single stable `playlist.m3u8`, EVENT → VOD in place             | VIDEO §111, OQ-03             | Conforms. Chromium refreshed EVENT at the Worker URL and played through the final VOD update.                                                           | M3     | Playlist test                                 |
 | Every playlist/media request → Worker 307 signed GET            | ARCHITECTURE §7               | Conforms. Workerd verifies 307 and Chromium verifies the development R2 range redirect.                                                                 | M3     | Redirect/R2 test                              |
 | Private R2; no proxying media bytes                             | SECURITY §136                 | Conforms. Browser PUT and redirect paths send media directly to storage.                                                                                | M3     | Test/manual evidence                          |
 | Media path `/api/rooms/:roomId/videos/:videoId/media/:filename` | CONTRACTS                     | Conforms. The canonical path authorizes by membership and published object; legacy paths are absent.                                                    | M3     | Route tests                                   |
@@ -161,18 +161,18 @@ The rows below record M0 evidence and the scope of later work. For later milesto
 
 ## Video playback
 
-| Requirement                                                    | Source                     | Current                             | Target | Evidence required      |
-| -------------------------------------------------------------- | -------------------------- | ----------------------------------- | ------ | ---------------------- |
-| HLS.js only                                                    | SECURITY §136, DECISIONS   | Conforms                            | M4     | Code audit             |
-| Server-initiated first playback including host                 | CONTRACTS §103, VIDEO §112 | Partial                             | M4     | Integration test       |
-| Host play/pause/seek authoritative; viewer controls local      | DOMAIN §7, PRD §6          | Partial                             | M4     | E2E multi-context test |
-| Late join/reconnect snapshot rules (IDLE/PLAYING/PAUSED/ENDED) | VIDEO §114                 | Legacy: no ENDED handling           | M4     | E2E cases              |
-| Position reports every 5s and on transitions                   | CONTRACTS §103             | Missing                             | M4     | Contract/timing tests  |
-| Participant list shows timestamp and status                    | UX §4                      | Missing                             | M4     | Component/E2E test     |
-| Manual sync with host only; no auto correction                 | DOMAIN §7, PRD §6          | Missing                             | M4     | E2E test               |
-| Frontier buffering and resume; ended does not close room       | DOMAIN §7, VIDEO §114      | Partial                             | M4     | Transition tests       |
-| Subtitle toggle, authorized fetch, failure isolation           | VIDEO §122                 | Partial                             | M4     | E2E test               |
-| No speed/quality/PiP/download UI                               | PRD §6                     | Browser behavior remains unverified | M4     | UI audit               |
+| Requirement                                                    | Source                     | Current  | Target | Evidence required                                          |
+| -------------------------------------------------------------- | -------------------------- | -------- | ------ | ---------------------------------------------------------- |
+| HLS.js only                                                    | SECURITY §136, DECISIONS   | Conforms | M4     | Chromium HLS.js decoding and unsupported-browser test      |
+| Server-initiated first playback including host                 | CONTRACTS §103, VIDEO §112 | Conforms | M4     | Workerd threshold, duplicate progress and short completion |
+| Host play/pause/seek authoritative; viewer controls local      | DOMAIN §7, PRD §6          | Conforms | M4     | Workerd authorization and two-context controls             |
+| Late join/reconnect snapshot rules (IDLE/PLAYING/PAUSED/ENDED) | VIDEO §114                 | Conforms | M4     | Workerd snapshots, Chromium reconnect and component tests  |
+| Position reports every 5s and on transitions                   | CONTRACTS §103             | Conforms | M4     | Fake-clock timing, frame schema and Workerd broadcast      |
+| Participant list shows timestamp and status                    | UX §4                      | Conforms | M4     | Chromium participant list and frozen-position unit test    |
+| Manual sync with host only; no auto correction                 | DOMAIN §7, PRD §6          | Conforms | M4     | Headed local drift and multi-context sync test             |
+| Frontier buffering and resume; ended does not close room       | DOMAIN §7, VIDEO §114      | Conforms | M4     | Delayed final playlist and Chromium replay                 |
+| Subtitle toggle, authorized fetch, failure isolation           | VIDEO §122                 | Conforms | M4     | Native cues, 404 recovery and redirect header checks       |
+| No speed/quality/PiP/download UI                               | PRD §6                     | Conforms | M4     | Custom control audit and Chromium playback                 |
 
 ## UX, testing and operations
 
@@ -255,3 +255,11 @@ Verified on `fix/remove-r2-if-match` with Node 24.24.0, local Workerd, and Chrom
 - A local browser smoke run routed the same fixture's three PUTs to Wrangler's local S3 endpoint using loopback signatures. Init, segment, and final playlist PUTs all returned HTTP 200. The stored playlist ended with `ENDLIST`. After ending the room, all three objects returned HTTP 404.
 - The Workerd discard test verified immediate deletion, rejection of further authorization and a new upload, and deletion of simulated late media by the delayed sweep after eviction. The successor test verified retry after a cleanup failure.
 - The deployed browser origin, bucket CORS policy and lifecycle expiry backstop remain unverified for the amended upload path.
+
+## M4 local acceptance — 2026-12-15
+
+Verified on `feat/m4-video-playback` with Node 24.24.0, Linux, local Workerd and headed Chromium 160.0.8195.19 under Xvfb. The browser harness used isolated contexts and mocked Turnstile, voice and object storage. A loopback HTTP listener served the actual WASM output after authenticated Worker 307 redirects. The harness bypassed browser CSP for the loopback origin. Production CSP, deployed CORS and cross-device clock skew remain outside this evidence.
+
+- Select the local 234,776,895-byte `output.mkv` with AAC and SubRip. Join a second context during upload. Chromium decoded 1280 × 528 from the 67.609-second prefix and the viewer enabled 274 WebVTT cues. Pause the viewer and let the host advance. The viewer remained at 1.676 seconds while the host reached 6.998. Select Sync with host, then pause globally. Both reported 7.551 seconds. The full-file run covered progressive playback, not a 30-minute watch.
+- Repeat with a 95-second stream-copy excerpt. Delay the final playlist PUT by 18 seconds. Seek to 94.01 seconds on the host while paused, then play into the frontier. Both players continued after publication and stopped at 95.386 seconds with the participant list showing ended. The room stayed open. Ten playlist requests were observed across the contexts and no Authorization header reached the storage listener.
+- The automated browser fixture forces EVENT then VOD at one URL, checks a new Worker redirect on refresh, joins after end, restarts globally, seeks independently, synchronizes, loads and removes a native text track, handles missing captions and reconnects to a paused host. Local Workerd tests cover authorization, the published duration cap, paused seek, successor adoption, end, replay and discard. The M0 cleanup already removed the prototype playback transport. Strict frame tests reject legacy seek, version fields and caller identity.

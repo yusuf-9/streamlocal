@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 async function mockChallenge(
@@ -244,4 +245,172 @@ test("reconciles a lost progress acknowledgement without sending successful obje
   expect(disconnected).toBe(true);
   expect(sockets).toBeGreaterThanOrEqual(2);
   expect(puts).toEqual(["init.mp4", "seg_000.m4s", "playlist.m3u8"]);
+});
+
+test.describe("local media origin", () => {
+  // The loopback listener substitutes for the storage origin allowed by CSP.
+  test.use({ bypassCSP: true });
+  test("playback stays local until sync and captions use authenticated redirects", async ({
+    browser,
+    context,
+    page,
+    baseURL,
+  }) => {
+    if (!baseURL) throw new Error("Missing origin");
+    const viewer = await browser.newContext({ bypassCSP: true });
+    const guest = await viewer.newPage();
+    const objects = new Map<string, Buffer>();
+    const requests: string[] = [];
+    let workerPlaylists = 0;
+    page.on("response", (response) => {
+      if (
+        response.url().startsWith(baseURL + "/api/rooms/") &&
+        response.url().endsWith("/playlist.m3u8") &&
+        response.status() === 307
+      )
+        workerPlaylists++;
+    });
+    let leaked = false;
+    let failCaptions = false;
+    const server = createServer((req, res) => {
+      const name = req.url!.split("/").at(-1)!;
+      requests.push(name);
+      if (req.headers.authorization) leaked = true;
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader(
+        "Content-Type",
+        name.endsWith("m3u8")
+          ? "application/vnd.apple.mpegurl"
+          : name.endsWith("vtt")
+            ? "text/vtt"
+            : "video/mp4",
+      );
+      if (!objects.has(name) || (failCaptions && name === "captions.vtt"))
+        res.statusCode = 404;
+      // The first GET observes the last EVENT revision. Its refresh must return
+      // to the Worker, even though HLS.js follows the redirect to this origin.
+      if (
+        name === "playlist.m3u8" &&
+        requests.filter((item) => item === name).length === 1
+      ) {
+        res.end(
+          objects
+            .get(name)
+            ?.toString()
+            .replace("TYPE:VOD", "TYPE:EVENT")
+            .replace("#EXT-X-ENDLIST", ""),
+        );
+      } else res.end(objects.get(name));
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(4174, "127.0.0.1", resolve),
+    );
+    try {
+      for (const c of [context, viewer]) {
+        await mockChallenge(c, baseURL);
+        await c.route("http://127.0.0.1:4174/**", (route) => route.continue());
+      }
+      await page.route(
+        "https://fixture.r2.cloudflarestorage.com/**",
+        async (route) => {
+          const req = route.request();
+          objects.set(
+            new URL(req.url()).pathname.split("/").at(-1)!,
+            req.postDataBuffer()!,
+          );
+          await route.fulfill({
+            status: 200,
+            headers: { "Access-Control-Allow-Origin": "*" },
+          });
+        },
+      );
+      await page.goto("/");
+      await admit(page, "Ada", "Create room");
+      await page
+        .getByLabel("Choose video")
+        .setInputFiles("tests/e2e/fixtures/tracks.mkv");
+      await page.getByLabel("subtitle track").selectOption("3");
+      await page.getByRole("button", { name: "Start upload" }).click();
+      const button = (p: Page, name: string) =>
+        p.getByRole("button", { name, exact: true });
+      const time = (p: Page) =>
+        p.locator("video").evaluate((v: HTMLVideoElement) => v.currentTime);
+      await expect
+        .poll(() =>
+          page.locator("video").evaluate((v: HTMLVideoElement) => v.videoWidth),
+        )
+        .toBe(160);
+      await expect(page.locator(".participant-list")).toContainText("ended", {
+        timeout: 10000,
+      });
+      await expect.poll(() => workerPlaylists).toBeGreaterThanOrEqual(2);
+      let disconnect = () => {};
+      let connections = 0;
+      await guest.routeWebSocket("**/api/rooms/*/ws", (socket) => {
+        connections++;
+        const server = socket.connectToServer();
+        disconnect = () => {
+          void server.close();
+          void socket.close();
+        };
+      });
+      await guest.goto(page.url());
+      await admit(guest, "Bea", "Join room");
+      await expect(button(guest, "Sync with host")).toBeVisible();
+      await expect
+        .poll(() =>
+          guest
+            .locator("video")
+            .evaluate((v: HTMLVideoElement) => v.videoWidth),
+        )
+        .toBe(160);
+      expect(await time(guest)).toBe(0);
+      await button(page, "Play").click();
+      await expect(button(guest, "Pause")).toBeVisible();
+      await button(page, "Pause").click();
+      await expect(button(page, "Play")).toBeVisible();
+      await expect(guest.locator(".participant-list")).toContainText(
+        /paused.*paused/,
+      );
+      await expect(button(guest, "Play")).toBeVisible();
+      await guest.getByLabel("Seek", { exact: true }).press("End");
+      await expect.poll(() => time(guest)).toBeGreaterThan(1.5);
+      expect(await time(page)).toBeLessThan(1.5);
+      await button(guest, "Sync with host").click();
+      await expect.poll(() => time(guest)).toBeLessThan(1.5);
+      await button(guest, "Subtitles").click();
+      await expect
+        .poll(() =>
+          guest
+            .locator("video")
+            .evaluate((v: HTMLVideoElement) => v.textTracks[0]?.cues?.length),
+        )
+        .toBeGreaterThan(0);
+      await button(guest, "Subtitles").click();
+      await expect(guest.locator("track")).toHaveCount(0);
+      failCaptions = true;
+      await button(guest, "Subtitles").click();
+      await expect(guest.getByText(/Subtitles unavailable/)).toBeVisible();
+      await expect(button(guest, "Play")).toBeVisible();
+      expect(requests).toEqual(
+        expect.arrayContaining([
+          "playlist.m3u8",
+          "init.mp4",
+          "seg_000.m4s",
+          "captions.vtt",
+        ]),
+      );
+      await guest.getByLabel("Seek", { exact: true }).press("End");
+      await expect.poll(() => time(guest)).toBeGreaterThan(1.5);
+      disconnect();
+      await expect.poll(() => connections).toBeGreaterThan(1);
+      await expect.poll(() => time(guest)).toBeLessThan(1.5);
+      await expect(button(guest, "Play")).toBeVisible();
+      expect(leaked).toBe(false);
+    } finally {
+      await viewer.close();
+      server.close();
+    }
+  });
 });

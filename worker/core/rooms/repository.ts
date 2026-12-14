@@ -248,6 +248,18 @@ export class RoomRepository {
   }
 
   /**
+   * Replaces the sole durable host anchor before any acknowledgement.
+   */
+  savePlayback({ status, positionSeconds, updatedAt }: RoomPlayback) {
+    this.storage.sql.exec(
+      "UPDATE room_playback SET status=?,position_seconds=?,updated_at=?",
+      status,
+      positionSeconds,
+      updatedAt,
+    );
+  }
+
+  /**
    * Projects the initial authoritative playback record for the room snapshot.
    * Missing playback indicates an inconsistent initialized room.
    */

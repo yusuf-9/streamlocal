@@ -4,6 +4,8 @@ import {
   chatMessageSchema,
   clientMessageIdSchema,
   participantSchema,
+  participantPlaybackSchema,
+  roomPlaybackSchema,
   snapshotSchema,
   timestampSchema,
   uuidSchema,
@@ -95,8 +97,23 @@ function voiceReply<T extends keyof typeof voiceReplies>(type: T) {
   });
 }
 
+const target = z.strictObject({ positionSeconds: z.number().nonnegative() });
+function playbackCommand<T extends string>(type: T) {
+  return z.strictObject({ type: z.literal(type), requestId, payload: target });
+}
 export const clientMessageSchema = z.discriminatedUnion("type", [
   ...uploadCommands,
+  playbackCommand("playback.play"),
+  playbackCommand("playback.pause"),
+  playbackCommand("playback.seek"),
+  playbackCommand("playback.end"),
+  z.strictObject({
+    type: z.literal("playback.position"),
+    payload: participantPlaybackSchema.pick({
+      positionSeconds: true,
+      status: true,
+    }),
+  }),
   z.strictObject({
     type: z.literal("room.leave"),
     requestId,
@@ -122,6 +139,23 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
 ]);
 export const serverMessageSchema = z.discriminatedUnion("type", [
   ...uploadFrames,
+  z.strictObject({
+    type: z.literal("playback.updated"),
+    requestId,
+    payload: roomPlaybackSchema,
+  }),
+  z.strictObject({
+    type: z.literal("playback.changed"),
+    payload: roomPlaybackSchema,
+  }),
+  z.strictObject({
+    type: z.literal("playback.reset"),
+    payload: roomPlaybackSchema,
+  }),
+  z.strictObject({
+    type: z.literal("participant.playback.updated"),
+    payload: participantPlaybackSchema,
+  }),
   z.strictObject({
     type: z.literal("error"),
     requestId: requestId.optional(),
@@ -192,6 +226,13 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
   }),
 ]);
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
+export type PlaybackCommand = Extract<
+  ClientMessage,
+  { type: `playback.${string}`; requestId: string }
+>;
+export type PlaybackInput =
+  | Omit<PlaybackCommand, "requestId">
+  | Extract<ClientMessage, { type: "playback.position" }>;
 export type ServerMessage = z.infer<typeof serverMessageSchema>;
 export type ChatSendPayload = z.infer<typeof chatSendPayloadSchema>;
 export type VoiceCommand = Extract<ClientMessage, { type: `voice.${string}` }>;

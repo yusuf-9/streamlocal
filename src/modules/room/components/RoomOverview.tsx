@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { participantTime, videoTime } from "@/shared/media/playback";
 import Button from "@/common/components/Button";
 import type { VoiceView } from "../services/voice-connection";
 import type { useVoiceConnection } from "../hooks/use-voice-connection";
@@ -37,6 +39,13 @@ export default function RoomOverview({
   voice,
 }: Props) {
   const { room, participants, selfParticipantId, voiceSessions } = snapshot;
+  const [now, tick] = useState(Date.now);
+  const active = snapshot.playback.status !== "IDLE";
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => tick(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [active]);
   const host = participants.find(({ id }) => id === room.hostParticipantId);
   const guests = participants
     .filter(({ id }) => id !== room.hostParticipantId)
@@ -93,6 +102,22 @@ export default function RoomOverview({
                   ? "Connected"
                   : "Reconnecting"}
               </span>
+              {active &&
+                snapshot.participantPlaybacks
+                  .filter((report) => report.participantId === participant.id)
+                  .map((report) => (
+                    <span key={report.participantId}>
+                      {videoTime(
+                        participantTime(
+                          report,
+                          now,
+                          snapshot.video?.availableDurationSeconds ?? 0,
+                          participant.status === "CONNECTED",
+                        ),
+                      )}{" "}
+                      · {report.status.toLowerCase()}
+                    </span>
+                  ))}
               <VoiceIndicator
                 session={voiceSessions.find(
                   ({ participantId }) => participantId === participant.id,

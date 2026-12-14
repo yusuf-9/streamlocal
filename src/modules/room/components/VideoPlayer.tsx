@@ -1,0 +1,383 @@
+import {
+  useEffect,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import Button from "@/common/components/Button";
+import type { RoomSnapshot } from "@/shared/contracts/domain";
+import type { PlaybackInput } from "@/shared/contracts/realtime";
+import { mediaPath } from "@/shared/contracts/paths";
+import {
+  initialPosition,
+  participantTime,
+  localStatus,
+  videoTime,
+} from "@/shared/media/playback";
+import { attachCaptions, attachVideo } from "../services/video-engine";
+
+interface Props {
+  snapshot: RoomSnapshot;
+  video: NonNullable<RoomSnapshot["video"]>;
+  token: string;
+  send: (input: PlaybackInput) => void;
+  connected: boolean;
+  intervalSeconds: number;
+}
+
+/**
+ * Keep local intent independent of transient media events. Only explicit
+ * controls issue host commands. A host reaching the final frame also
+ * reports completion without stopping other participants.
+ */
+export default function VideoPlayer({
+  snapshot,
+  video,
+  token,
+  send,
+  connected,
+  intervalSeconds,
+}: Props) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const host = snapshot.room.hostParticipantId === snapshot.selfParticipantId;
+  const path = mediaPath(snapshot.room.id, video.id, "");
+  const limit = video.availableDurationSeconds;
+  const complete = video.availability === "FULLY_AVAILABLE";
+  const [position, setPosition] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(1);
+  const [captions, setCaptions] = useState(false);
+  const [subtitleError, setSubtitleError] = useState(false);
+  const [error, setError] = useState("");
+  const [blocked, setBlocked] = useState(false);
+  const [attempt, retry] = useState(0);
+  const intent = useRef(false);
+  const pendingSeek = useRef<number | null>(null);
+  const initialized = useRef(false);
+  const generation = useRef(0);
+  const clamp = (seconds: number) => Math.max(0, Math.min(limit, seconds));
+  function report() {
+    const media = ref.current;
+    if (!media || !initialized.current || !connected) return;
+    const status = localStatus(
+      intent.current,
+      !media.paused && media.readyState >= 3,
+      media.ended,
+      complete,
+    );
+    send({
+      type: "playback.position",
+      payload: { status, positionSeconds: clamp(media.currentTime) },
+    });
+  }
+  /**
+   * WebSocket progress can precede a playlist refresh. Complete the original
+   * seek once its target is seekable. Later growth must not move the viewer.
+   */
+  function finishPendingSeek() {
+    const media = ref.current;
+    const target = pendingSeek.current;
+    if (!media || target === null || media.duration < target) return;
+    pendingSeek.current = null;
+    media.currentTime = target;
+  }
+  function apply(seconds: number, play: boolean) {
+    const media = ref.current;
+    if (!media) return;
+    const id = ++generation.current;
+    intent.current = play;
+    setPlaying(play);
+    setBlocked(false);
+    pendingSeek.current = seconds > media.duration ? seconds : null;
+    const available = pendingSeek.current === null ? seconds : media.duration;
+    if (media.currentTime !== available) media.currentTime = available;
+    if (!play) {
+      media.pause();
+      report();
+      return;
+    }
+    report();
+    void media.play().catch((reason: unknown) => {
+      if (generation.current !== id) return;
+      intent.current = false;
+      setPlaying(false);
+      if (reason instanceof DOMException && reason.name === "NotAllowedError")
+        setBlocked(true);
+      else
+        setError(
+          "Video could not play. Retry playback or use a compatible browser.",
+        );
+      report();
+    });
+  }
+  function align() {
+    const anchor = snapshot.playback;
+    apply(
+      initialPosition(anchor, Date.now(), limit),
+      anchor.status === "PLAYING",
+    );
+  }
+  const anchorHost = useRef(snapshot.room.hostParticipantId);
+  function syncWithHost() {
+    const anchor = snapshot.playback;
+    const report = snapshot.participantPlaybacks.find(
+      (entry) => entry.participantId === snapshot.room.hostParticipantId,
+    );
+    // Succession adopts the successor's position without broadcasting a
+    // seek. Until their first command, the prior anchor belongs to the old host.
+    if (report && anchorHost.current !== snapshot.room.hostParticipantId) {
+      apply(
+        report.status === "ENDED"
+          ? 0
+          : participantTime(report, Date.now(), limit, true),
+        report.status === "PLAYING" || report.status === "BUFFERING",
+      );
+      return;
+    }
+    if (
+      !report ||
+      report.timestamp <= anchor.updatedAt ||
+      anchor.status === "ENDED"
+    ) {
+      align();
+      return;
+    }
+    apply(
+      participantTime(report, Date.now(), limit, true),
+      anchor.status === "PLAYING",
+    );
+  }
+  const invalidate = useLatestEvent(() => {
+    generation.current++;
+  });
+  const initialize = useLatestEvent(() => {
+    initialized.current = true;
+    align();
+  });
+  const offline = useRef(!connected);
+  const syncCommand = useLatestEvent(() => {
+    anchorHost.current = snapshot.room.hostParticipantId;
+    if (
+      connected &&
+      initialized.current &&
+      (offline.current || snapshot.playback.status !== "ENDED")
+    )
+      align();
+    offline.current = !connected;
+  });
+  const sample = useLatestEvent(report);
+  useEffect(() => {
+    const media = ref.current!;
+    const destroy = attachVideo(media, path, token, setError);
+    media.addEventListener("loadedmetadata", initialize, { once: true });
+    return () => {
+      invalidate();
+      initialized.current = false;
+      pendingSeek.current = null;
+      media.removeEventListener("loadedmetadata", initialize);
+      destroy?.();
+    };
+  }, [path, token, attempt, initialize, invalidate]);
+  useEffect(() => {
+    syncCommand();
+  }, [snapshot.playback, connected, syncCommand]);
+  useEffect(() => {
+    const timer = setInterval(sample, intervalSeconds * 1000);
+    return () => clearInterval(timer);
+  }, [intervalSeconds, sample]);
+  useEffect(() => {
+    if (!captions) return;
+    return attachCaptions(ref.current!, path, token, () => {
+      setCaptions(false);
+      setSubtitleError(true);
+    });
+  }, [captions, path, token, attempt]);
+  function command(
+    type: "playback.play" | "playback.pause" | "playback.seek",
+    seconds: number,
+  ) {
+    const positionSeconds = clamp(seconds);
+    if (type === "playback.seek") setPosition(positionSeconds);
+    if (host && !(blocked && type === "playback.play")) {
+      if (connected) send({ type, payload: { positionSeconds } });
+      return;
+    }
+    apply(
+      positionSeconds,
+      type === "playback.seek" ? intent.current : type === "playback.play",
+    );
+  }
+  function toggle() {
+    const media = ref.current!;
+    command(
+      playing ? "playback.pause" : "playback.play",
+      media.ended ? 0 : media.currentTime,
+    );
+  }
+  function finish() {
+    if (!complete) return;
+    intent.current = false;
+    setPlaying(false);
+    if (host && connected)
+      send({ type: "playback.end", payload: { positionSeconds: limit } });
+    report();
+  }
+  function fullscreen() {
+    const player = ref.current!.parentElement!;
+    const operation = document.fullscreenElement
+      ? document.exitFullscreen()
+      : player.requestFullscreen();
+    void operation.catch(() => console.warn("Fullscreen unavailable."));
+  }
+  const shortcut = useLatestEvent((event: KeyboardEvent) => {
+    if (
+      event.defaultPrevented ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.metaKey ||
+      !(event.target instanceof HTMLElement) ||
+      event.target.closest(
+        "input,textarea,select,button,[contenteditable],dialog",
+      ) ||
+      document.querySelector("dialog[open]")
+    )
+      return;
+    const media = ref.current!;
+    switch (event.key.toLowerCase()) {
+      case " ":
+      case "k":
+        toggle();
+        break;
+      case "arrowright":
+        command("playback.seek", media.currentTime + 5);
+        break;
+      case "arrowleft":
+        command("playback.seek", media.currentTime - 5);
+        break;
+      case "arrowup":
+        media.volume = Math.min(1, volume + 0.1);
+        break;
+      case "arrowdown":
+        media.volume = Math.max(0, volume - 0.1);
+        break;
+      case "m":
+        media.muted = !media.muted;
+        break;
+      case "f":
+        fullscreen();
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  });
+  useEffect(() => {
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [shortcut]);
+  return (
+    <div className="video-player">
+      <video
+        ref={ref}
+        playsInline
+        disablePictureInPicture
+        disableRemotePlayback
+        controlsList="nodownload"
+        onTimeUpdate={(e) => setPosition(clamp(e.currentTarget.currentTime))}
+        onDurationChange={finishPendingSeek}
+        onPlaying={report}
+        onPause={report}
+        onSeeked={report}
+        onWaiting={report}
+        onEnded={finish}
+        onVolumeChange={(e) => {
+          setMuted(e.currentTarget.muted);
+          setVolume(e.currentTarget.volume);
+        }}
+      />
+      {error ? (
+        <div role="alert">
+          {error}{" "}
+          <Button
+            onClick={() => {
+              setError("");
+              retry(attempt + 1);
+            }}
+          >
+            Retry playback
+          </Button>
+        </div>
+      ) : (
+        <>
+          {blocked && (
+            <p role="status">Autoplay was blocked. Press Play to continue.</p>
+          )}
+          <input
+            aria-label="Seek"
+            type="range"
+            min="0"
+            max={limit}
+            step="0.01"
+            value={position}
+            onChange={(e) =>
+              command("playback.seek", e.currentTarget.valueAsNumber)
+            }
+          />
+          <div className="room-actions">
+            <Button onClick={toggle}>{playing ? "Pause" : "Play"}</Button>
+            <span>
+              {videoTime(position)} / {videoTime(limit)}
+            </span>
+            {!host && <Button onClick={syncWithHost}>Sync with host</Button>}
+            <Button onClick={() => (ref.current!.muted = !muted)}>
+              {muted ? "Unmute video" : "Mute video"}
+            </Button>
+            <input
+              aria-label="Video volume"
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={volume}
+              onChange={(e) => {
+                setVolume(e.currentTarget.valueAsNumber);
+                ref.current!.volume = e.currentTarget.valueAsNumber;
+              }}
+            />
+            {video.hasSubtitles && (
+              <Button
+                aria-pressed={captions}
+                onClick={() => {
+                  setSubtitleError(false);
+                  setCaptions(!captions);
+                }}
+              >
+                Subtitles
+              </Button>
+            )}
+            {document.fullscreenEnabled && (
+              <Button onClick={fullscreen}>Fullscreen</Button>
+            )}
+          </div>
+          {subtitleError && (
+            <p role="status">Subtitles unavailable. Toggle them to retry.</p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Keep browser listeners installed while allowing them to read committed
+ * changes in role, connectivity and available duration.
+ */
+function useLatestEvent<T extends unknown[]>(handler: (...args: T) => void) {
+  const current = useRef(handler);
+  useLayoutEffect(() => {
+    current.current = handler;
+  });
+  return useCallback((...args: T) => current.current(...args), []);
+}

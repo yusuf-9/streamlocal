@@ -7,7 +7,11 @@ import type { PublicSettings } from "@/shared/config/settings";
 import type { AdmissionResponse } from "@/shared/contracts/http";
 import { ERROR_MESSAGES } from "@/shared/contracts/http";
 import { roomPath } from "@/shared/contracts/paths";
-import type { ServerMessage, VoiceRequest } from "@/shared/contracts/realtime";
+import type {
+  PlaybackInput,
+  ServerMessage,
+  VoiceRequest,
+} from "@/shared/contracts/realtime";
 import { useRoomStoreApi } from "../contexts/store.context";
 import type { RoomState } from "../store/room.store";
 import {
@@ -22,6 +26,7 @@ interface Controller {
   pending: boolean;
   reason: "EXPIRED" | "TERMINATED" | null;
   request: (command: Command) => Promise<void>;
+  sendPlayback: (input: PlaybackInput) => void;
   sendUpload: RoomConnection["sendUpload"];
   sendVoice: RoomConnection["sendVoice"];
   sendChat: (body: string, clientMessageId?: string) => void;
@@ -140,6 +145,30 @@ export function useRoomConnection(
     }
   }
 
+  const sendPlayback = useCallback(
+    (input: PlaybackInput) => {
+      const connection = active.current;
+      if (!connection) return;
+      if (input.type === "playback.position") {
+        const state = store.getState();
+        if (state.snapshot)
+          state.applyPosition({
+            ...input.payload,
+            participantId: state.snapshot.selfParticipantId,
+            timestamp: browser.clock(),
+          });
+      }
+      void connection.sendPlayback(input).then(([, error]) => {
+        if (
+          error &&
+          active.current === connection &&
+          input.type !== "playback.position"
+        )
+          toast.error(ERROR_MESSAGES[error]);
+      });
+    },
+    [store, browser],
+  );
   const sendUpload = useCallback<Controller["sendUpload"]>(
     (request) =>
       active.current?.sendUpload(request) ??
@@ -159,6 +188,7 @@ export function useRoomConnection(
     request,
     sendChat,
     sendUpload,
+    sendPlayback,
     sendVoice,
     copyInvitation,
   };
@@ -175,13 +205,36 @@ function deliverRoomFrame(state: RoomState, frame: ServerMessage): void {
     case "voice.participant.updated":
       state.applyVoice(frame.payload);
       return;
+    case "participant.playback.updated":
+      state.applyPosition(frame.payload);
+      return;
+    case "playback.reset":
+    case "playback.changed":
+    case "playback.updated":
+      if (state.snapshot)
+        state.applySnapshot({
+          ...state.snapshot,
+          playback: frame.payload,
+          participantPlaybacks:
+            frame.type === "playback.reset"
+              ? []
+              : state.snapshot.participantPlaybacks,
+        });
+      return;
     case "video.created":
     case "playback.started":
     case "upload.finished":
     case "upload.interrupted":
     case "upload.updated":
       if (state.snapshot)
-        state.applySnapshot({ ...state.snapshot, ...frame.payload });
+        state.applySnapshot({
+          ...state.snapshot,
+          ...frame.payload,
+          playback:
+            frame.type === "playback.started"
+              ? frame.payload.playback
+              : state.snapshot.playback,
+        });
       return;
     case "video.discarded":
       if (state.snapshot?.video?.id === frame.payload.videoId)

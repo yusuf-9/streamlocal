@@ -426,3 +426,25 @@ select {
   border-radius: 0.5rem;
   cursor: pointer;
 }
+
+.video-player {
+  width: 100%;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.video-player video {
+  width: 100%;
+  max-height: 60vh;
+  background: black;
+}
+.video-player > input {
+  width: 100%;
+  margin-block: 0.75rem;
+}
+.video-player:fullscreen {
+  background: var(--panel);
+  padding: 1rem;
+}
+.video-player:fullscreen video {
+  max-height: calc(100vh - 12rem);
+}

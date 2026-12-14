@@ -115,6 +115,14 @@ export const voiceSessionSchema = z.strictObject({
 });
 export type VoiceSession = z.infer<typeof voiceSessionSchema>;
 
+export const participantPlaybackSchema = z.strictObject({
+  participantId: uuidSchema,
+  positionSeconds: seconds,
+  status: playbackStatusSchema.or(z.literal("BUFFERING")),
+  timestamp: timestampSchema,
+});
+export type ParticipantPlayback = z.infer<typeof participantPlaybackSchema>;
+
 export const snapshotSchema = z.strictObject({
   room: roomSchema,
   selfParticipantId: uuidSchema,
@@ -123,14 +131,7 @@ export const snapshotSchema = z.strictObject({
   video: videoSchema.nullable(),
   upload: uploadSchema.nullable(),
   playback: roomPlaybackSchema,
-  participantPlaybacks: z.array(
-    z.strictObject({
-      participantId: uuidSchema,
-      positionSeconds: seconds,
-      status: playbackStatusSchema.or(z.literal("BUFFERING")),
-      timestamp: timestampSchema,
-    }),
-  ),
+  participantPlaybacks: z.array(participantPlaybackSchema),
   voiceSessions: z.array(voiceSessionSchema),
 });
 

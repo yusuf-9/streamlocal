@@ -1,6 +1,7 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type {
   ChatMessage,
+  ParticipantPlayback,
   RoomSnapshot,
   VoiceSession,
 } from "@/shared/contracts/domain";
@@ -45,6 +46,7 @@ export interface RoomState {
   applySnapshot(snapshot: RoomSnapshot): void;
   applyMembership(event: MembershipEvent): void;
   applyChatMessage(message: ChatMessage): void;
+  applyPosition(report: ParticipantPlayback): void;
   applyVoice(session: VoiceSession): void;
   queueChat(message: NewChatMessage): void;
   failChat(clientMessageId: string): void;
@@ -91,6 +93,22 @@ export function createRoomStore(): StoreApi<RoomState> {
           ),
         };
       }),
+    applyPosition: (report) =>
+      set(({ snapshot }) =>
+        snapshot
+          ? {
+              snapshot: {
+                ...snapshot,
+                participantPlaybacks: [
+                  ...snapshot.participantPlaybacks.filter(
+                    (entry) => entry.participantId !== report.participantId,
+                  ),
+                  report,
+                ],
+              },
+            }
+          : {},
+      ),
     applyVoice: (session) =>
       set(({ snapshot }) => {
         if (
@@ -155,6 +173,9 @@ function reduceMembership(
     case "participant.left":
       return {
         ...snapshot,
+        participantPlaybacks: snapshot.participantPlaybacks.filter(
+          (entry) => entry.participantId !== event.payload.participantId,
+        ),
         voiceSessions: snapshot.voiceSessions.filter(
           ({ participantId }) => participantId !== event.payload.participantId,
         ),

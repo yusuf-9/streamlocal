@@ -11,6 +11,8 @@ import type {
 } from "@/shared/contracts/http";
 import {
   type ClientMessage,
+  type PlaybackCommand,
+  type PlaybackInput,
   type ServerMessage,
   type VoiceReply,
   type VoiceRequest,
@@ -63,7 +65,7 @@ interface Attempt {
 }
 
 interface Pending {
-  command: Command;
+  command: Command | PlaybackCommand["type"];
   finish: (result: CommandResult) => void;
 }
 
@@ -125,11 +127,31 @@ export class RoomConnection {
   }
 
   /**
-   * Sends a command once after the first snapshot and correlates its reply.
-   * Timeout releases the request while a late leave can still confirm exit
-   * on this same socket independently of the expired caller promise.
+   * Position reports are ephemeral and uncorrelated. Never queue one for
+   * reconnect or consume a pending command slot.
    */
-  request(command: Command): Promise<CommandResult> {
+  sendPlayback(input: PlaybackInput): Promise<CommandResult> {
+    if (input.type !== "playback.position") return this.request(input);
+    const attempt = this.active;
+    if (!attempt?.ready) return Promise.resolve([null, "UNAVAILABLE"]);
+    try {
+      attempt.socket.send(JSON.stringify(input));
+      return Promise.resolve([true, null]);
+    } catch (error: unknown) {
+      if (error instanceof DOMException && error.name === "InvalidStateError")
+        this.lost(attempt);
+      else console.error("Playback report failed.");
+      return Promise.resolve([null, "UNAVAILABLE"]);
+    }
+  }
+
+  /**
+   * Binds host commands to their acknowledgements using the same bounded
+   * pending request queue as room lifecycle operations.
+   */
+  request(
+    input: Command | Omit<PlaybackCommand, "requestId">,
+  ): Promise<CommandResult> {
     const attempt = this.active;
     if (
       !attempt?.ready ||
@@ -150,10 +172,13 @@ export class RoomConnection {
       attempt.leaveIds.has(requestId)
     )
       return Promise.resolve([null, "UNAVAILABLE"]);
+    const command = typeof input === "string" ? input : input.type;
     const message: ClientMessage =
-      command === "room.leave"
-        ? { type: "room.leave", requestId, payload: {} }
-        : { type: "room.terminate", requestId, payload: {} };
+      typeof input !== "string"
+        ? { ...input, requestId }
+        : command === "room.leave"
+          ? { type: "room.leave", requestId, payload: {} }
+          : { type: "room.terminate", requestId, payload: {} };
     return new Promise((resolve) => {
       const cancel = later(
         () => this.pending.get(requestId)?.finish([null, "UNAVAILABLE"]),
@@ -445,6 +470,12 @@ export class RoomConnection {
     if (!id) return;
     const pending = this.pending.get(id);
     switch (frame.type) {
+      case "playback.updated":
+        if (pending?.command.startsWith("playback.")) {
+          this.dependencies.deliver(frame);
+          pending.finish([true, null]);
+        }
+        return;
       case "room.left":
         if (!attempt.leaveIds.has(id)) return;
         pending?.finish([true, null]);

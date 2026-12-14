@@ -21,6 +21,7 @@ export class RoomMembership {
       id: string,
       now: number,
     ) => ServerMessage[] = () => [],
+    private readonly adopt: (id: string, now: number) => void = () => {},
   ) {}
 
   /**
@@ -63,6 +64,7 @@ export class RoomMembership {
       }
       if (room.hostParticipantId === null) {
         this.repository.setHost(member.id);
+        this.adopt(member.id, now);
         events.push({
           type: "host.changed",
           payload: { participantId: member.id },
@@ -152,6 +154,7 @@ export class RoomMembership {
         .find(({ status }) => status === "CONNECTED");
       const participantId = successor?.id ?? null;
       this.repository.setHost(participantId);
+      if (participantId) this.adopt(participantId, now);
       events.push({ type: "host.changed", payload: { participantId } });
     }
     return events;

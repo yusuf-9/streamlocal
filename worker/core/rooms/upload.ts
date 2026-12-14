@@ -209,7 +209,10 @@ export class RoomUpload {
         now,
         now,
       );
-      events.push({ type: "upload.updated", payload: this.current() });
+      events.push(
+        { type: "playback.reset", payload: this.repository.playback() },
+        { type: "upload.updated", payload: this.current() },
+      );
     }
     return {
       events,
