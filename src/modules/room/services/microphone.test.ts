@@ -27,9 +27,9 @@ it("requests the default microphone with audio processing disabled and releases 
     await expect(microphone.requestAccess()).resolves.toBe(stream);
     expect(getUserMedia).toHaveBeenCalledWith({
       audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
       },
     });
     microphone.release();
