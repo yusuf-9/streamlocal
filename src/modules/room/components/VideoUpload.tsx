@@ -1,8 +1,9 @@
-import { Film } from "lucide-react";
+import { Film, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import RoomConfirmation from "./RoomConfirmation";
 import Button from "@/common/components/Button";
 import type { PublicSettings } from "@/shared/config/settings";
+import { videoTime } from "@/shared/media/playback";
 import type { RoomConnection } from "../services/room-connection";
 import { useRoomStore, useRoomStoreApi } from "../contexts/store.context";
 import FfmpegProcessor from "../services/ffmpeg-processor";
@@ -146,7 +147,7 @@ export default function VideoUpload({ connected, settings, send }: Props) {
   const streams = source ? classifyStreams(parseProbeLog(source.lines)) : [];
   return (
     <div
-      className="upload-panel"
+      className="upload-stage"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
@@ -155,144 +156,187 @@ export default function VideoUpload({ connected, settings, send }: Props) {
           void inspect(file);
       }}
     >
-      {video && upload ? (
-        <>
+      <section
+        className="upload-panel"
+        aria-label={video ? "Video upload status" : "Video selection"}
+      >
+        {video && upload ? (
+          <>
+            <div className="upload-media-heading">
+              <span className="upload-media-icon" aria-hidden="true">
+                <Film size={20} />
+              </span>
+              <div>
+                <strong>{video.filename}</strong>
+                <p>{upload.status[0] + upload.status.slice(1).toLowerCase()}</p>
+              </div>
+            </div>
+            <progress
+              aria-label="Video upload"
+              value={upload.totalSegments ? upload.uploadedSegments : undefined}
+              max={upload.totalSegments ?? 1}
+            />
+            <p className="upload-progress-label">
+              {videoTime(video.availableDurationSeconds)} of{" "}
+              {videoTime(video.durationSeconds)} available
+            </p>
+            <details className="upload-details">
+              <summary>Technical details</summary>
+              <p>
+                {video.width} × {video.height} · {video.videoCodec} ·{" "}
+                {video.audioCodec ?? "Silent"} ·{" "}
+                {video.fileSizeBytes.toLocaleString()} bytes
+              </p>
+            </details>
+          </>
+        ) : (
           <div className="upload-media-heading">
-            <span className="upload-media-icon">
-              <Film size={20} aria-hidden="true" />
+            <span className="upload-media-icon" aria-hidden="true">
+              {host && !starting ? <Upload size={20} /> : <Film size={20} />}
             </span>
             <div>
-              <strong>{video.filename}</strong>
-              <p>{upload.status[0] + upload.status.slice(1).toLowerCase()}</p>
+              <h3>
+                {host
+                  ? starting
+                    ? "Preparing video"
+                    : "Add a video"
+                  : "Waiting for video"}
+              </h3>
+              {!host && <p>Playback starts when the host’s video is ready.</p>}
             </div>
           </div>
-          <progress
-            aria-label="Video upload"
-            value={upload.totalSegments ? upload.uploadedSegments : undefined}
-            max={upload.totalSegments ?? 1}
-          />
-          <p className="upload-progress-label">
-            {Math.floor(video.availableDurationSeconds)} of{" "}
-            {Math.ceil(video.durationSeconds)} seconds available
-          </p>
-          <details className="upload-details">
-            <summary>Technical details</summary>
-            <p>
-              {video.width} × {video.height} · {video.videoCodec} ·{" "}
-              {video.audioCodec ?? "Silent"} ·{" "}
-              {video.fileSizeBytes.toLocaleString()} bytes
-            </p>
-          </details>
-        </>
-      ) : (
-        <p>Waiting for video</p>
-      )}
-      {host && !ended && (
-        <>
-          {!video && !starting && (
-            <>
-              <label>
-                Choose video or drop a file here{" "}
-                <input
-                  type="file"
-                  accept=".mp4,.mov,.mkv,.webm"
-                  disabled={!connected}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = "";
-                    if (file) void inspect(file);
-                  }}
-                />
-              </label>
-              {source && (
-                <>
-                  <strong>{source.file.name}</strong>
-                  <p>
-                    {source.file.size.toLocaleString()} bytes ·{" "}
-                    {source.lines.join("\n").match(/Duration: ([\d:.]+)/)?.[1]}
-                  </p>
-                  {(["video", "audio", "subtitle"] as const).map((kind) => {
-                    const tracks = streams.filter((s) => s.kind === kind);
-                    return tracks.length ? (
-                      <label key={kind}>
-                        {kind} track
-                        <select
-                          value={source.selection[kind] ?? ""}
-                          onChange={(e) =>
-                            setSource({
-                              ...source,
-                              selection: {
-                                ...source.selection,
-                                [kind]:
-                                  e.target.value === ""
-                                    ? null
-                                    : Number(e.target.value),
-                              },
-                            })
-                          }
-                        >
-                          {kind === "subtitle" && (
-                            <option value="">None</option>
-                          )}
-                          {tracks.map((s) => (
-                            <option
-                              key={s.index}
-                              value={s.index}
-                              disabled={!s.selectable}
+        )}
+        {host && !ended && (
+          <>
+            {!video && !starting && (
+              <>
+                <label className="upload-file">
+                  <span>
+                    <strong>Choose video</strong> or drop a file here
+                  </span>
+                  <input
+                    className="sr-only"
+                    type="file"
+                    accept=".mp4,.mov,.mkv,.webm"
+                    disabled={!connected}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (file) void inspect(file);
+                    }}
+                  />
+                </label>
+                {source && (
+                  <>
+                    <div className="upload-source">
+                      <strong>{source.file.name}</strong>
+                      <p>
+                        {source.file.size.toLocaleString()} bytes ·{" "}
+                        {
+                          source.lines
+                            .join("\n")
+                            .match(/Duration: ([\d:.]+)/)?.[1]
+                        }
+                      </p>
+                    </div>
+                    <div className="upload-tracks">
+                      {(["video", "audio", "subtitle"] as const).map((kind) => {
+                        const tracks = streams.filter((s) => s.kind === kind);
+                        return tracks.length ? (
+                          <label key={kind}>
+                            {kind} track
+                            <select
+                              value={source.selection[kind] ?? ""}
+                              onChange={(e) =>
+                                setSource({
+                                  ...source,
+                                  selection: {
+                                    ...source.selection,
+                                    [kind]:
+                                      e.target.value === ""
+                                        ? null
+                                        : Number(e.target.value),
+                                  },
+                                })
+                              }
                             >
-                              {s.index + 1} · {s.info} {s.unavailableReason}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    ) : null;
-                  })}
-                  <p>
-                    Confirm your tracks before processing. A completed video
-                    cannot be replaced.
-                  </p>
-                  <Button disabled={!connected} onClick={start}>
-                    Start upload
+                              {kind === "subtitle" && (
+                                <option value="">None</option>
+                              )}
+                              {tracks.map((s) => (
+                                <option
+                                  key={s.index}
+                                  value={s.index}
+                                  disabled={!s.selectable}
+                                >
+                                  {s.index + 1} · {s.info} {s.unavailableReason}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ) : null;
+                      })}
+                    </div>
+                    <p>
+                      Confirm your tracks before processing. A completed video
+                      cannot be replaced.
+                    </p>
+                    <Button
+                      className="button-primary"
+                      disabled={!connected}
+                      onClick={start}
+                    >
+                      Start upload
+                    </Button>
+                  </>
+                )}
+              </>
+            )}
+            {(source || starting) && (
+              <p className="upload-note">
+                Keep this tab open and in the foreground. Refreshing prevents
+                recovery.
+              </p>
+            )}
+            <div className="room-actions upload-actions">
+              {retry && (
+                <Button
+                  disabled={!connected}
+                  onClick={() => {
+                    setRetry(false);
+                    job.current?.resume();
+                  }}
+                >
+                  Retry upload
+                </Button>
+              )}
+              {video && (
+                <>
+                  <Button
+                    onClick={() => setConfirm(true)}
+                    disabled={!connected}
+                  >
+                    Discard upload
                   </Button>
+                  {confirm && (
+                    <RoomConfirmation
+                      action="discard"
+                      pending={!connected}
+                      cancel={() => setConfirm(false)}
+                      confirm={() => void discard()}
+                    />
+                  )}
                 </>
               )}
-            </>
-          )}
-          {(source || starting) && (
-            <p>
-              Keep this tab open and in the foreground. Refreshing prevents
-              recovery.
-            </p>
-          )}
-          {retry && (
-            <Button
-              disabled={!connected}
-              onClick={() => {
-                setRetry(false);
-                job.current?.resume();
-              }}
-            >
-              Retry upload
-            </Button>
-          )}
-          {video && (
-            <>
-              <Button onClick={() => setConfirm(true)} disabled={!connected}>
-                Discard upload
-              </Button>
-              {confirm && (
-                <RoomConfirmation
-                  action="discard"
-                  pending={!connected}
-                  cancel={() => setConfirm(false)}
-                  confirm={() => void discard()}
-                />
-              )}
-            </>
-          )}
-          {message && <p role="status">{message}</p>}
-        </>
-      )}
+            </div>
+            {message && (
+              <p className="upload-note" role="status">
+                {message}
+              </p>
+            )}
+          </>
+        )}
+      </section>
     </div>
   );
 }

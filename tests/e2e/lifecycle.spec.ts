@@ -80,7 +80,7 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
     await expect(theme).toHaveAccessibleName(/Theme: System/);
     await theme.press("Space");
     await expect(host.locator("html")).toHaveCSS("color-scheme", "light");
-    const waiting = host.locator(".room-media-waiting .upload-panel");
+    const waiting = host.locator(".room-media-waiting .upload-stage");
     await expect(waiting).toHaveCSS("background-color", "rgb(229, 238, 225)");
     await expect(theme).toBeFocused();
     await theme.press("Enter");

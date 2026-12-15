@@ -264,6 +264,13 @@ Verified on `feat/m4-video-playback` with Node 24.24.0, Linux, local Workerd and
 - Repeat with a 95-second stream-copy excerpt. Delay the final playlist PUT by 18 seconds. Seek to 94.01 seconds on the host while paused, then play into the frontier. Both players continued after publication and stopped at 95.386 seconds with the participant list showing ended. The room stayed open. Ten playlist requests were observed across the contexts and no Authorization header reached the storage listener.
 - The automated browser fixture forces EVENT then VOD at one URL, checks a new Worker redirect on refresh, joins after end, restarts globally, seeks independently, synchronizes, loads and removes a native text track, handles missing captions and reconnects to a paused host. Local Workerd tests cover authorization, the published duration cap, paused seek, successor adoption, end, replay and discard. The M0 cleanup already removed the prototype playback transport. Strict frame tests reject legacy seek, version fields and caller identity.
 
+## Video presentation follow-up — 2026-12-15
+
+Verified on `fix/video-experience-polish` with local Workerd and headed Chromium 160.0.8195.19 under Xvfb. The walkthrough used a local media fixture, mocked Turnstile and object storage, and an emulated touch context.
+
+- **M3.2–M3.3, UX §3.** Created a room in light and dark themes, joined as a viewer, inspected an invalid file, selected tracks on a valid MKV, and held the storage PUTs to observe the host and viewer waiting cards. The card contains the upload progress before playback and the details stay below the player after playback begins. The discard E2E holds an in-flight upload and verifies the status region and confirmation flow.
+- **M4.3 and M4.6–M4.8, UX §3.** Entered fullscreen from the light room, observed pointer reveal and idle hiding, and restored the toolbar with keyboard focus. In a 390 × 844 touch context, tapped the video to play and pause, used subtitles, and exited fullscreen after the idle interval. Checked the player at 320 × 700 and 844 × 390 for horizontal overflow. The Chromium E2E checks the viewport-sized frame, idle hiding, pointer reveal, and click-to-toggle. The component test checks that the waiting message clears on pause.
+
 ## M6 local acceptance — 2026-12-15
 
 Verified on `feat/m6-ux-release` using Debian 13, Node 24.24.0 and local Workerd. Typecheck, lint, formatting, the regular build and the named production build passed. `npm test` passed 125 unit, 34 Workerd integration and 20 Chromium tests.

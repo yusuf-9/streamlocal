@@ -187,6 +187,9 @@ test("host may back out of discard before aborting a pending upload", async ({
       .setInputFiles("tests/e2e/fixtures/silent.mp4");
     await page.getByRole("button", { name: "Start upload" }).click();
     await expect(page.getByText("Uploading", { exact: true })).toBeVisible();
+    const upload = page.getByRole("region", { name: "Video upload status" });
+    await expect(upload.getByRole("progressbar")).toBeVisible();
+
     await page.getByRole("button", { name: "Discard upload" }).click();
     await expect(
       page.getByRole("dialog").getByRole("button", { name: "Keep video" }),
@@ -376,6 +379,47 @@ test.describe("local media origin", () => {
         )
         .toBe(160);
       expect(await time(guest)).toBe(0);
+      await button(guest, "Fullscreen").click();
+      await expect(button(guest, "Exit fullscreen")).toBeVisible();
+      const fullscreen = guest.locator(":fullscreen");
+      await expect(
+        fullscreen.getByRole("slider", { name: "Seek" }),
+      ).toBeVisible();
+      await expect(
+        fullscreen.getByRole("button", { name: "Sync with host" }),
+      ).toBeVisible();
+      await expect
+        .poll(() =>
+          fullscreen.evaluate((frame) => {
+            const bounds = frame.getBoundingClientRect();
+            return bounds.width === innerWidth && bounds.height === innerHeight;
+          }),
+        )
+        .toBe(true);
+      await expect(
+        fullscreen.getByRole("heading", { name: "Now watching" }),
+      ).toHaveCount(0);
+      await expect(
+        fullscreen.locator(
+          ".upload-panel, .room-sidebar, .room-header, .video-status",
+        ),
+      ).toHaveCount(0);
+      const controls = fullscreen.locator(".video-controls");
+      await expect(controls).toHaveCSS("opacity", "0");
+      await guest.mouse.move(100, 100);
+      await expect(controls).toHaveCSS("opacity", "1");
+      await guest.keyboard.press("Tab");
+      await expect(
+        fullscreen.getByRole("slider", { name: "Seek" }),
+      ).toBeFocused();
+      const videoSurface = fullscreen.locator("video");
+      await videoSurface.click();
+      await expect(button(guest, "Pause")).toBeVisible();
+      await videoSurface.click();
+      await expect(button(guest, "Play")).toBeVisible();
+      await button(guest, "Exit fullscreen").click();
+      await expect(fullscreen).toHaveCount(0);
+
       await button(page, "Play").click();
       await expect(button(guest, "Pause")).toBeVisible();
       await button(page, "Pause").click();

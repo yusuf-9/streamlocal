@@ -76,6 +76,9 @@ test("samples every five seconds and reports waiting without sending a host comm
   fireEvent.loadedMetadata(media);
   expect(media.currentTime).toBe(4);
   fireEvent.waiting(media);
+  expect(screen.getByRole("status").textContent).toBe(
+    "Waiting for video data…",
+  );
   expect(send).toHaveBeenCalledWith({
     type: "playback.position",
     payload: { positionSeconds: 4, status: "BUFFERING" },
@@ -90,6 +93,7 @@ test("samples every five seconds and reports waiting without sending a host comm
     type: "playback.position",
     payload: { positionSeconds: 4, status: "PAUSED" },
   });
+  expect(screen.queryByRole("status")).toBeNull();
 });
 
 test("only manual sync adopts the freshest host report, reconnect replaces independent playback", () => {

@@ -8,6 +8,7 @@ import {
 import {
   Captions,
   Maximize,
+  Minimize,
   Pause,
   Play,
   RefreshCw,
@@ -25,6 +26,8 @@ import {
   videoTime,
 } from "@/shared/media/playback";
 import { attachCaptions, attachVideo } from "../services/video-engine";
+
+const CONTROLS_IDLE_MS = 2_500;
 
 interface Props {
   snapshot: RoomSnapshot;
@@ -49,6 +52,8 @@ export default function VideoPlayer({
   intervalSeconds,
 }: Props) {
   const ref = useRef<HTMLVideoElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const fullscreenControl = useRef<HTMLButtonElement>(null);
   const host = snapshot.room.hostParticipantId === snapshot.selfParticipantId;
   const path = mediaPath(snapshot.room.id, video.id, "");
   const limit = video.availableDurationSeconds;
@@ -61,6 +66,10 @@ export default function VideoPlayer({
   const [subtitleError, setSubtitleError] = useState(false);
   const [error, setError] = useState("");
   const [blocked, setBlocked] = useState(false);
+  const [buffering, setBuffering] = useState(false);
+  const [isFullscreen, setFullscreen] = useState(false);
+  const [controlsIdle, setControlsIdle] = useState(false);
+  const idleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [attempt, retry] = useState(0);
   const intent = useRef(false);
   const pendingSeek = useRef<number | null>(null);
@@ -69,13 +78,15 @@ export default function VideoPlayer({
   const clamp = (seconds: number) => Math.max(0, Math.min(limit, seconds));
   function report() {
     const media = ref.current;
-    if (!media || !initialized.current || !connected) return;
+    if (!media || !initialized.current) return;
     const status = localStatus(
       intent.current,
       !media.paused && media.readyState >= 3,
       media.ended,
       complete,
     );
+    setBuffering(status === "BUFFERING");
+    if (!connected) return;
     send({
       type: "playback.position",
       payload: { status, positionSeconds: clamp(media.currentTime) },
@@ -233,13 +244,55 @@ export default function VideoPlayer({
       send({ type: "playback.end", payload: { positionSeconds: limit } });
     report();
   }
+  const revealControls = useCallback(() => {
+    clearTimeout(idleTimer.current);
+    setControlsIdle(false);
+    idleTimer.current = setTimeout(
+      () => setControlsIdle(true),
+      CONTROLS_IDLE_MS,
+    );
+  }, []);
+  useEffect(() => {
+    revealControls();
+    return () => clearTimeout(idleTimer.current);
+  }, [playing, isFullscreen, revealControls]);
+  useEffect(() => {
+    let wasFullscreen = false;
+    function updateFullscreen() {
+      const player = frame.current;
+      if (!player) return;
+      const fullscreen = document.fullscreenElement === player;
+      if (fullscreen) player.focus({ preventScroll: true });
+      else if (wasFullscreen)
+        fullscreenControl.current?.focus({ preventScroll: true });
+      wasFullscreen = fullscreen;
+      setFullscreen(fullscreen);
+    }
+    document.addEventListener("fullscreenchange", updateFullscreen);
+    return () =>
+      document.removeEventListener("fullscreenchange", updateFullscreen);
+  }, []);
   function fullscreen() {
-    const player = ref.current!.closest(".room-player")!;
-    const operation = document.fullscreenElement
-      ? document.exitFullscreen()
-      : player.requestFullscreen();
+    const player = frame.current;
+    if (!player || !document.fullscreenEnabled) return;
+    const operation =
+      document.fullscreenElement === player
+        ? document.exitFullscreen()
+        : player.requestFullscreen();
     void operation.catch(() => console.warn("Fullscreen unavailable."));
   }
+  const fullscreenLabel = isFullscreen ? "Exit fullscreen" : "Fullscreen";
+  const FullscreenIcon = isFullscreen ? Minimize : Maximize;
+  const fullscreenButton = document.fullscreenEnabled && (
+    <Button
+      ref={fullscreenControl}
+      onClick={fullscreen}
+      title={fullscreenLabel}
+    >
+      <FullscreenIcon size={18} aria-hidden="true" />
+      <span className="sr-only">{fullscreenLabel}</span>
+    </Button>
+  );
   const shortcut = useLatestEvent((event: KeyboardEvent) => {
     if (
       event.defaultPrevented ||
@@ -281,6 +334,7 @@ export default function VideoPlayer({
         return;
     }
     event.preventDefault();
+    revealControls();
   });
   useEffect(() => {
     window.addEventListener("keydown", shortcut);
@@ -288,130 +342,150 @@ export default function VideoPlayer({
   }, [shortcut]);
   return (
     <section className="room-player" aria-label="Video">
-      <div className="video-player">
-        <video
-          ref={ref}
-          playsInline
-          disablePictureInPicture
-          disableRemotePlayback
-          controlsList="nodownload"
-          onTimeUpdate={(e) => setPosition(clamp(e.currentTarget.currentTime))}
-          onDurationChange={finishPendingSeek}
-          onPlaying={report}
-          onPause={report}
-          onSeeked={report}
-          onWaiting={report}
-          onEnded={finish}
-          onVolumeChange={(e) => {
-            setMuted(e.currentTarget.muted);
-            setVolume(e.currentTarget.volume);
-          }}
-        />
+      <div
+        className="video-player"
+        ref={frame}
+        tabIndex={-1}
+        data-controls-idle={
+          controlsIdle && (playing || isFullscreen) && !blocked && !error
+        }
+        data-captions={captions}
+        onPointerMove={revealControls}
+        onPointerDown={revealControls}
+        onKeyDown={revealControls}
+      >
+        <div className="video-screen">
+          <video
+            ref={ref}
+            playsInline
+            disablePictureInPicture
+            disableRemotePlayback
+            controlsList="nodownload"
+            onClick={error ? undefined : toggle}
+            onTimeUpdate={(e) =>
+              setPosition(clamp(e.currentTarget.currentTime))
+            }
+            onDurationChange={finishPendingSeek}
+            onPlaying={report}
+            onPause={report}
+            onSeeked={report}
+            onWaiting={report}
+            onEnded={finish}
+            onVolumeChange={(e) => {
+              setMuted(e.currentTarget.muted);
+              setVolume(e.currentTarget.volume);
+            }}
+          />
+          {error ? (
+            <div className="video-feedback">
+              <p role="alert">{error}</p>
+              <Button
+                onClick={() => {
+                  setError("");
+                  setBuffering(false);
+                  retry(attempt + 1);
+                }}
+              >
+                Retry playback
+              </Button>
+            </div>
+          ) : blocked || buffering ? (
+            <p className="video-feedback" role="status">
+              {blocked
+                ? "Autoplay was blocked. Press Play to continue."
+                : "Waiting for video data…"}
+            </p>
+          ) : null}
+          {subtitleError && !error && (
+            <p className="video-notice" role="status">
+              Subtitles unavailable. Toggle them to retry.
+            </p>
+          )}
+        </div>
         {error ? (
-          <div role="alert">
-            {error}{" "}
-            <Button
-              onClick={() => {
-                setError("");
-                retry(attempt + 1);
-              }}
-            >
-              Retry playback
-            </Button>
-          </div>
+          isFullscreen && (
+            <div className="video-controls video-exit">{fullscreenButton}</div>
+          )
         ) : (
-          <>
-            {blocked && (
-              <p role="status">Autoplay was blocked. Press Play to continue.</p>
-            )}
-            <div className="video-controls">
+          <div className="video-controls">
+            <input
+              aria-label="Seek"
+              type="range"
+              min="0"
+              max={limit}
+              step="0.01"
+              value={position}
+              onChange={(e) =>
+                command("playback.seek", e.currentTarget.valueAsNumber)
+              }
+            />
+            <div className="room-actions">
+              <Button onClick={toggle} title={playing ? "Pause" : "Play"}>
+                {playing ? (
+                  <Pause size={16} aria-hidden="true" />
+                ) : (
+                  <Play size={16} aria-hidden="true" />
+                )}
+                <span className="sr-only">{playing ? "Pause" : "Play"}</span>
+              </Button>
+              <span className="video-time">
+                {videoTime(position)} / {videoTime(limit)}
+              </span>
+              <Button
+                title={muted ? "Unmute video" : "Mute video"}
+                onClick={() => (ref.current!.muted = !muted)}
+              >
+                {muted ? (
+                  <VolumeX size={16} aria-hidden="true" />
+                ) : (
+                  <Volume2 size={16} aria-hidden="true" />
+                )}
+                <span className="sr-only">
+                  {muted ? "Unmute video" : "Mute video"}
+                </span>
+              </Button>
               <input
-                aria-label="Seek"
+                className="video-volume"
+                aria-label="Video volume"
                 type="range"
                 min="0"
-                max={limit}
-                step="0.01"
-                value={position}
-                onChange={(e) =>
-                  command("playback.seek", e.currentTarget.valueAsNumber)
-                }
+                max="1"
+                step="0.05"
+                value={volume}
+                onChange={(e) => {
+                  setVolume(e.currentTarget.valueAsNumber);
+                  ref.current!.volume = e.currentTarget.valueAsNumber;
+                }}
               />
-              <div className="room-actions">
-                <Button onClick={toggle} title={playing ? "Pause" : "Play"}>
-                  {playing ? (
-                    <Pause size={16} aria-hidden="true" />
-                  ) : (
-                    <Play size={16} aria-hidden="true" />
-                  )}
-                  <span className="sr-only">{playing ? "Pause" : "Play"}</span>
-                </Button>
-                <span className="video-time">
-                  {videoTime(position)} / {videoTime(limit)}
-                </span>
+              {video.hasSubtitles && (
                 <Button
-                  title={muted ? "Unmute video" : "Mute video"}
-                  onClick={() => (ref.current!.muted = !muted)}
-                >
-                  {muted ? (
-                    <VolumeX size={16} aria-hidden="true" />
-                  ) : (
-                    <Volume2 size={16} aria-hidden="true" />
-                  )}
-                  <span className="sr-only">
-                    {muted ? "Unmute video" : "Mute video"}
-                  </span>
-                </Button>
-                <input
-                  className="video-volume"
-                  aria-label="Video volume"
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={volume}
-                  onChange={(e) => {
-                    setVolume(e.currentTarget.valueAsNumber);
-                    ref.current!.volume = e.currentTarget.valueAsNumber;
+                  title="Subtitles"
+                  aria-pressed={captions}
+                  onClick={() => {
+                    setSubtitleError(false);
+                    setCaptions(!captions);
                   }}
-                />
-                {video.hasSubtitles && (
-                  <Button
-                    title="Subtitles"
-                    aria-pressed={captions}
-                    onClick={() => {
-                      setSubtitleError(false);
-                      setCaptions(!captions);
-                    }}
-                  >
-                    <Captions size={16} aria-hidden="true" />
-                    <span className="sr-only">Subtitles</span>
-                  </Button>
-                )}
-                {document.fullscreenEnabled && (
-                  <Button onClick={fullscreen} title="Fullscreen">
-                    <Maximize size={16} aria-hidden="true" />
-                    <span className="sr-only">Fullscreen</span>
-                  </Button>
-                )}
-              </div>
+                >
+                  <Captions size={16} aria-hidden="true" />
+                  <span className="sr-only">Subtitles</span>
+                </Button>
+              )}
+              {!host && (
+                <Button onClick={syncWithHost} title="Sync with host">
+                  <RefreshCw size={16} aria-hidden="true" />
+                  <span className="video-sync-label">Sync with host</span>
+                </Button>
+              )}
+              {fullscreenButton}
             </div>
-            {subtitleError && (
-              <p role="status">Subtitles unavailable. Toggle them to retry.</p>
-            )}
-          </>
+          </div>
         )}
       </div>
-      {!error && (
+      {host && !error && (
         <div className="video-status">
-          {host ? (
-            <span className={connected ? "room-connected" : undefined}>
-              You are the host
-            </span>
-          ) : (
-            <Button onClick={syncWithHost}>
-              <RefreshCw size={16} aria-hidden="true" /> Sync with host
-            </Button>
-          )}
+          <span className={connected ? "room-connected" : undefined}>
+            You are the host
+          </span>
         </div>
       )}
     </section>
