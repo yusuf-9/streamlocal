@@ -188,6 +188,14 @@ test("host may back out of discard before aborting a pending upload", async ({
     await page.getByRole("button", { name: "Start upload" }).click();
     await expect(page.getByText("Uploading", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Discard upload" }).click();
+    await expect(
+      page.getByRole("dialog").getByRole("button", { name: "Keep video" }),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByRole("button", { name: "Discard upload" }),
+    ).toBeFocused();
+    await page.getByRole("button", { name: "Discard upload" }).click();
     await page.getByRole("button", { name: "Keep video" }).click();
     await expect(page.getByText("Uploading", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Discard upload" }).click();
@@ -341,10 +349,12 @@ test.describe("local media origin", () => {
           page.locator("video").evaluate((v: HTMLVideoElement) => v.videoWidth),
         )
         .toBe(160);
+      await expect
+        .poll(() => workerPlaylists, { timeout: 10_000 })
+        .toBeGreaterThanOrEqual(2);
       await expect(page.locator(".participant-list")).toContainText("ended", {
-        timeout: 10000,
+        timeout: 10_000,
       });
-      await expect.poll(() => workerPlaylists).toBeGreaterThanOrEqual(2);
       let disconnect = () => {};
       let connections = 0;
       await guest.routeWebSocket("**/api/rooms/*/ws", (socket) => {

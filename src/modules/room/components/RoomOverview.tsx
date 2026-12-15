@@ -5,10 +5,12 @@ import type { VoiceView } from "../services/voice-connection";
 import type { useVoiceConnection } from "../hooks/use-voice-connection";
 import type { RoomSnapshot, VoiceSession } from "@/shared/contracts/domain";
 import type { MicStatus, VoiceStatus } from "@/shared/contracts/voice";
+import RoomSidebar from "./RoomSidebar";
 import ChatPanel from "./ChatPanel";
 
 interface Props {
   video: React.ReactNode;
+  upload: React.ReactNode;
   snapshot: RoomSnapshot;
   capacity: number;
   connected: boolean;
@@ -32,6 +34,7 @@ function timestamp(value: number) {
 export default function RoomOverview({
   snapshot,
   video,
+  upload,
   capacity,
   connected,
   chatMaxLength,
@@ -53,13 +56,27 @@ export default function RoomOverview({
   const ordered = host ? [host, ...guests] : guests;
   return (
     <div className="room-main">
-      <section className="room-panel room-waiting" aria-label="Video">
-        {video}
-      </section>
-      <section className="room-panel" aria-labelledby="participants-heading">
-        <h2 id="participants-heading">
-          Participants ({participants.length}/{capacity})
-        </h2>
+      <div className="room-stage">
+        <div className="room-stage-heading">
+          <h2>Now watching</h2>
+          <span className={connected ? "room-connected" : undefined}>
+            {connected ? "Room connected" : "Room reconnecting"}
+          </span>
+        </div>
+        <div
+          className={
+            active ? "room-media-stack" : "room-media-stack room-media-waiting"
+          }
+        >
+          {active ? (
+            <section className="room-player" aria-label="Video">
+              {video}
+            </section>
+          ) : null}
+          {upload}
+        </div>
+      </div>
+      <div>
         <div className="room-actions" aria-label="Voice controls">
           {(voice.view?.status === "FAILED" ||
             voice.view?.subscriptionUnavailable) && (
@@ -78,77 +95,98 @@ export default function RoomOverview({
             <Button onClick={voice.enableAudio}>Enable audio</Button>
           )}
         </div>
-        <ul className="participant-list">
-          {ordered.map((participant) => (
-            <li
-              key={participant.id}
-              className={
-                participant.status === "DISCONNECTED"
-                  ? "participant-reconnecting"
-                  : undefined
-              }
+        <RoomSidebar
+          snapshot={snapshot}
+          participants={
+            <section
+              className="room-panel participants-panel"
+              aria-labelledby="participants-heading"
             >
-              <div>
-                <strong>{participant.displayName}</strong>
-                {participant.id === room.hostParticipantId && (
-                  <span className="participant-label">Host</span>
-                )}
-                {participant.id === selfParticipantId && (
-                  <span className="participant-label">You</span>
-                )}
-              </div>
-              <span>
-                {participant.status === "CONNECTED"
-                  ? "Connected"
-                  : "Reconnecting"}
-              </span>
-              {active &&
-                snapshot.participantPlaybacks
-                  .filter((report) => report.participantId === participant.id)
-                  .map((report) => (
-                    <span key={report.participantId}>
-                      {videoTime(
-                        participantTime(
-                          report,
-                          now,
-                          snapshot.video?.availableDurationSeconds ?? 0,
-                          participant.status === "CONNECTED",
-                        ),
-                      )}{" "}
-                      · {report.status.toLowerCase()}
+              <h2 id="participants-heading">
+                Participants ({participants.length}/{capacity})
+              </h2>
+              <ul className="participant-list">
+                {ordered.map((participant) => (
+                  <li
+                    key={participant.id}
+                    className={
+                      participant.status === "DISCONNECTED"
+                        ? "participant-reconnecting"
+                        : undefined
+                    }
+                  >
+                    <span
+                      className={
+                        voice.view?.speaking.has(participant.id)
+                          ? "room-avatar room-avatar-speaking"
+                          : "room-avatar"
+                      }
+                      aria-hidden="true"
+                    >
+                      {[...participant.displayName][0]?.toLocaleUpperCase()}
                     </span>
-                  ))}
-              <VoiceIndicator
-                session={voiceSessions.find(
-                  ({ participantId }) => participantId === participant.id,
-                )}
-                speaking={voice.view?.speaking.has(participant.id) ?? false}
-                local={participant.id === selfParticipantId ? voice.view : null}
-              />
-            </li>
-          ))}
-        </ul>
-      </section>
-      <details className="room-panel">
-        <summary>Room information</summary>
-        <dl className="room-dates">
-          <div>
-            <dt>Created</dt>
-            <dd>{timestamp(room.createdAt)}</dd>
-          </div>
-          <div>
-            <dt>Expires</dt>
-            <dd>{timestamp(room.expiresAt)}</dd>
-          </div>
-        </dl>
-        <p>The room expires at the time shown above, even when it is empty.</p>
-      </details>
-      <ChatPanel
-        snapshot={snapshot}
-        connected={connected}
-        maxLength={chatMaxLength}
-        sendChat={sendChat}
-      />
+                    <div className="participant-name">
+                      <strong>{participant.displayName}</strong>
+                      {participant.id === room.hostParticipantId && (
+                        <span className="participant-label">Host</span>
+                      )}
+                      {participant.id === selfParticipantId && (
+                        <span className="participant-label">You</span>
+                      )}
+                    </div>
+                    <span className="participant-status">
+                      {participant.status === "CONNECTED"
+                        ? "Connected"
+                        : "Reconnecting"}
+                    </span>
+                    {active &&
+                      snapshot.participantPlaybacks
+                        .filter(
+                          (report) => report.participantId === participant.id,
+                        )
+                        .map((report) => (
+                          <span
+                            className="participant-playback"
+                            key={report.participantId}
+                          >
+                            {videoTime(
+                              participantTime(
+                                report,
+                                now,
+                                snapshot.video?.availableDurationSeconds ?? 0,
+                                participant.status === "CONNECTED",
+                              ),
+                            )}{" "}
+                            · {report.status.toLowerCase()}
+                          </span>
+                        ))}
+                    <VoiceIndicator
+                      session={voiceSessions.find(
+                        ({ participantId }) => participantId === participant.id,
+                      )}
+                      speaking={
+                        voice.view?.speaking.has(participant.id) ?? false
+                      }
+                      local={
+                        participant.id === selfParticipantId ? voice.view : null
+                      }
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          }
+          chat={(visible) => (
+            <ChatPanel
+              visible={visible}
+              snapshot={snapshot}
+              connected={connected}
+              maxLength={chatMaxLength}
+              sendChat={sendChat}
+            />
+          )}
+        />
+      </div>
     </div>
   );
 }
@@ -186,10 +224,34 @@ function VoiceIndicator({
         : session?.micStatus;
 
   return (
-    <>
+    <div className="participant-voice">
       <span>{microphoneStatusLabel[micStatus ?? "UNAVAILABLE"]}</span>
       {status && <span>{voiceStatusLabel[status]}</span>}
       {speaking && <span>Speaking</span>}
-    </>
+    </div>
+  );
+}
+
+/**
+ * Shows the authoritative room dates in the room toolbar.
+ */
+export function RoomInformation({ room }: { room: RoomSnapshot["room"] }) {
+  return (
+    <details className="room-information">
+      <summary>Room information</summary>
+      <div className="room-panel">
+        <dl className="room-dates">
+          <div>
+            <dt>Created</dt>
+            <dd>{timestamp(room.createdAt)}</dd>
+          </div>
+          <div>
+            <dt>Expires</dt>
+            <dd>{timestamp(room.expiresAt)}</dd>
+          </div>
+        </dl>
+        <p>The room expires at the time shown above, even when it is empty.</p>
+      </div>
+    </details>
   );
 }

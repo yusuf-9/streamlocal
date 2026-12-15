@@ -1,6 +1,8 @@
 # Streamlocal
 
-Streamlocal is an open-source browser watch party for local video. The foundation branch contains the routable public and room shells, shared contracts, and local verification for room storage and authentication. The room lifecycle milestone wires admission to that foundation. See [the implementation plan](docs/planning/TASKS.md).
+Streamlocal is an open-source browser watch party for local video. Create a temporary room, share its invitation and use voice or chat while the host uploads one file. FFmpeg runs in the host’s browser and copies streams without transcoding. HLS.js plays the result via Media Source Extensions. A browser must support the selected codecs. Native HLS fallback is unavailable. Keep the host tab in the foreground. Memory pressure can interrupt processing even below the configured file limit.
+
+The React client and TypeScript Worker share Zod contracts. Each room uses one SQLite Durable Object for membership, chat and synchronization over WebSockets. Private R2 holds media. Cloudflare Turnstile gates admission, and Realtime SFU and TURN carry voice.
 
 ## Local development
 
@@ -9,6 +11,7 @@ Install Node 24.24.0 using `.nvmrc`. The supported toolchain range is Node 22.19
 ```sh
 npm ci
 npx playwright install chromium
+# For interactive rooms, configure development resources below first.
 npm run dev
 ```
 
@@ -18,7 +21,7 @@ Use `npm run preview` to check the generated public HTML and room shell after a 
 
 ## Configuration
 
-Use `vars` in **the selected Wrangler environment** for non-secret settings. The Vite build exposes only the approved public projection, and the Worker rejects a mismatch before serving its API. Rebuild after changing public values. `APP_ENV` defaults to development, and `TURNSTILE_SITE_KEY` is optional until room admission is wired.
+Use `vars` in **the selected Wrangler environment** for non-secret settings. The Vite build exposes only the approved public projection, and the Worker rejects a mismatch before serving its API. Rebuild after changing public values. `APP_ENV` defaults to development, and `TURNSTILE_SITE_KEY` must match the widget used for admission.
 
 | Setting                               |    Default |
 | ------------------------------------- | ---------: |
@@ -42,8 +45,48 @@ Use `vars` in **the selected Wrangler environment** for non-secret settings. The
 | `VOICE_ACTIVITY_HOLD_DURATION_MS`     |        300 |
 | `VOICE_ACTIVITY_RMS_THRESHOLD`        |       0.02 |
 
-Use `.dev.vars.example` as the list of server-only settings for local development. Provision a randomly generated `JWT_SECRET` with at least 256 bits of entropy. Keep local secrets in the ignored `.dev.vars` file. Set deployment credentials using Worker Secrets and keep them separate from local credentials.
+## Provisioning
 
-Production deployment is manual. Configure the named environment, private R2 and required Worker Secrets before using `npm run deploy:production`. The script selects the environment at build time and uses its generated Wrangler configuration. Before deploying over an existing prototype environment, verify the state of old rooms and outstanding media writes and follow the approved migration or drain procedure. See [ADR 0002](docs/adr/0002-m0-foundation-layout.md). Full provider, cost, and release setup documentation is a release milestone deliverable.
+Use a Cloudflare account with access to Workers, SQLite Durable Objects, R2, Turnstile and Realtime. Keep local and production credentials and resources separate.
+
+1. Choose the application hostname. Set the Worker name in `wrangler.jsonc` under `env.production`. Keep the `ROOMS` binding to `Room`, the SQLite migration and the `ASSETS` routing rules. The build produces the client assets and a generated Wrangler configuration.
+2. Create a [Turnstile widget](https://developers.cloudflare.com/turnstile/get-started/widget-management/) for that hostname. Put the public `TURNSTILE_SITE_KEY` in `env.production.vars` and store the paired `TURNSTILE_SECRET_KEY` privately.
+3. Create a [Realtime SFU application](https://developers.cloudflare.com/realtime/sfu/) and a [TURN key](https://developers.cloudflare.com/realtime/turn/). Save the pairs as `REALTIME_SFU_APP_ID`, `REALTIME_SFU_APP_SECRET`, `REALTIME_TURN_KEY_ID` and `REALTIME_TURN_KEY_SECRET`.
+4. Create a private R2 bucket. Match `env.production.r2_buckets` binding `MEDIA` and `R2_BUCKET_NAME` exactly. Create [S3 credentials](https://developers.cloudflare.com/r2/api/tokens/) scoped to object read/write in that bucket. Save `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`. Leave public access disabled.
+5. Set [bucket CORS](https://developers.cloudflare.com/r2/buckets/cors/) with the exact deployed origin including scheme and any nonstandard port. Replace the example origin below. Configure the separate development bucket for the actual local origin. A browser PUT is unconditional. Do not add an If-Match or If-None-Match header.
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://watch.example.org"],
+    "AllowedMethods": ["GET", "PUT"],
+    "AllowedHeaders": ["Content-Type", "Cache-Control", "Range"]
+  }
+]
+```
+
+6. Set an [object lifecycle rule](https://developers.cloudflare.com/r2/buckets/object-lifecycles/) to expire the `rooms/` prefix after **longer than the maximum room lifetime** (for example two days for the one-day default). Verify the deployed rule. A signed PUT can recreate an object after immediate deletion and the delayed sweep. The lifecycle rule covers late writes.
+7. Generate a separate random `JWT_SECRET` with at least 256 bits of entropy for each environment. Changing it invalidates active credentials. Keep secrets out of logs, source control and client configuration.
+
+For local development copy `.dev.vars.example` to ignored `.dev.vars` and fill in every listed key using development values. Set the local site key in top-level `vars`. Local Wrangler emulates Worker bindings including R2, while browser requests signed for R2 reach the configured remote bucket. Check remote storage after manual tests. Automated tests use provider fixtures.
+
+## Deploying and updating
+
+Sign in with `npx wrangler login`. For each name in `.dev.vars.example`, use the interactive [Worker Secrets](https://developers.cloudflare.com/workers/configuration/secrets/) command, for example `npx wrangler secret put JWT_SECRET --config wrangler.jsonc --env production`. Supply only production values. Review the target account, bindings, hostname, widget and bucket before deployment.
+
+Run the local gates above, then `CLOUDFLARE_ENV=production npm run build`. Inspect the configuration referenced by `.wrangler/deploy/config.json` for the production name, variables and bindings. Run `npm run deploy:production` to rebuild and deploy manually. The plain `npm run deploy` targets development. Verify direct public navigation and room admission on HTTPS. Test two browsers, microphone access, upload, playback, CORS and termination. Check SFU closure and bucket cleanup after outstanding writes.
+
+For updates, review configuration, dependencies and migrations, run `npm ci`, repeat the gates, rebuild and redeploy. Preserve the Durable Object namespace and migration history. Before replacing an incompatible prototype, drain old rooms and outstanding media writes or use an approved migration per [ADR 0002](docs/adr/0002-m0-foundation-layout.md).
+
+## Capacity and costs
+
+Check account-specific quotas before deployment. Reference figures checked 2026-12-15 can change.
+
+- [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) include 100,000 requests per day on Free and a 25 MiB individual static asset limit. Keep FFmpeg compressed. Budget for requests and CPU, including authenticated media redirects.
+- [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/limits/) allow up to 10 GB per SQLite object subject to account limits (5 GB total on Free). Requests, active duration, rows and storage can incur [charges](https://developers.cloudflare.com/durable-objects/platform/pricing/).
+- [R2](https://developers.cloudflare.com/r2/pricing/) bills for storage and operations. Segments, playlist refreshes, retries and concurrent viewers increase operation counts. [Realtime](https://developers.cloudflare.com/realtime/pricing/) shares a monthly 1,000 GB egress allowance between SFU and TURN, then charges $0.05/GB. [Turnstile Free](https://developers.cloudflare.com/turnstile/plans/) allows 20 widgets per account.
+- Room capacity includes disconnected participants during grace. There is no global room cap or application rate limiter. Incoming frames are bounded to 4 KiB by default, 16 KiB for chat, 64 KiB for voice and 512 KiB for upload authorization. Manifests allow up to 8,192 segments. Source metadata and completion checks cannot enforce a total stored-byte cap or prevent reuse of valid signed URLs. Monitor costs and usage.
+
+See [release evidence](docs/planning/CONFORMANCE.md) for remaining acceptance work. Report issues with browser version, steps and sanitized symptoms. Omit invitations, media URLs, authentication headers and credentials.
 
 Licensed under [MIT](LICENSE).

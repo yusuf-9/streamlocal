@@ -2,9 +2,10 @@ import VideoPlayer from "./components/VideoPlayer";
 import VideoUpload from "./components/VideoUpload";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { Link2, LogOut } from "lucide-react";
+import { Link2, LogOut, Mic, MicOff } from "lucide-react";
 import { useDependencies } from "@/app/contexts/dependency.context";
 import AdmissionForm from "@/common/components/AdmissionForm";
+import Brand from "@/common/components/Brand";
 import Button from "@/common/components/Button";
 import type { PublicSettings } from "@/shared/config/settings";
 import { uuidSchema } from "@/shared/contracts/domain";
@@ -15,7 +16,7 @@ import { useRoomStore } from "./contexts/store.context";
 import { useRoomConnection } from "./hooks/use-room-connection";
 import { useVoiceConnection } from "./hooks/use-voice-connection";
 import RoomConfirmation from "./components/RoomConfirmation";
-import RoomOverview from "./components/RoomOverview";
+import RoomOverview, { RoomInformation } from "./components/RoomOverview";
 
 interface RoomScope {
   roomId: string;
@@ -57,22 +58,31 @@ function RoomEntry({ roomId, settings }: RoomScope) {
       />
     );
   return (
-    <main className="room-shell">
-      <ThemeSelect />
-      {unavailable ? (
-        <RoomUnavailable text="The room could not be found or has already closed." />
-      ) : (
-        <>
-          <h1>Join a room</h1>
-          <AdmissionForm
-            roomId={roomId}
-            siteKey={settings.turnstileSiteKey}
-            admitted={setAdmission}
-            unavailable={() => setUnavailable(true)}
-          />
-          <Link to="/">Back to Streamlocal</Link>
-        </>
-      )}
+    <main className="room-admission">
+      <header className="room-admission-header">
+        <Brand />
+        <ThemeSelect />
+      </header>
+      <section className="join-card">
+        <Link to="/" className="join-back">
+          ← Home
+        </Link>
+        {unavailable ? (
+          <RoomUnavailable text="The room could not be found or has already closed." />
+        ) : (
+          <>
+            <p className="eyebrow">Room invitation</p>
+            <h1>Join a watch room</h1>
+            <p>Choose the display name others will see in this room.</p>
+            <AdmissionForm
+              roomId={roomId}
+              siteKey={settings.turnstileSiteKey}
+              admitted={setAdmission}
+              unavailable={() => setUnavailable(true)}
+            />
+          </>
+        )}
+      </section>
     </main>
   );
 }
@@ -135,21 +145,41 @@ function ConnectedRoom({
   return (
     <main className="room-shell active-room">
       <header className="room-header">
-        <h1>Watch party</h1>
-        <ThemeSelect />
+        <Brand homeLink={false} />
+        <div className="room-heading">
+          <h1>Watch room</h1>
+          {snapshot && (
+            <small>
+              {
+                snapshot.participants.filter(
+                  ({ status }) => status === "CONNECTED",
+                ).length
+              }{" "}
+              connected
+            </small>
+          )}
+        </div>
         <div className="room-actions">
+          <ThemeSelect />
           <Button disabled={!snapshot} onClick={controller.copyInvitation}>
             <Link2 size={16} aria-hidden="true" /> Copy invitation
           </Button>
           {voice.view?.capture === "available" && (
             <Button aria-pressed={voice.view.muted} onClick={voice.toggleMute}>
+              {voice.view.muted ? (
+                <MicOff size={16} aria-hidden="true" />
+              ) : (
+                <Mic size={16} aria-hidden="true" />
+              )}
               {voice.view.muted ? "Unmute microphone" : "Mute microphone"}
             </Button>
           )}
           {voice.view?.capture === "unavailable" && (
             <Button onClick={voice.capture}>Enable microphone</Button>
           )}
+          {snapshot && <RoomInformation room={snapshot.room} />}
           <Button
+            className="button-danger button-ghost"
             disabled={busy}
             onClick={() =>
               host
@@ -161,6 +191,7 @@ function ConnectedRoom({
           </Button>
           {host && (
             <Button
+              className="button-danger"
               disabled={busy}
               onClick={() => setConfirmation("terminate")}
             >
@@ -179,6 +210,13 @@ function ConnectedRoom({
       )}
       {snapshot && (
         <RoomOverview
+          upload={
+            <VideoUpload
+              connected={connected}
+              settings={settings}
+              send={controller.sendUpload}
+            />
+          }
           video={
             <>
               {snapshot.video && snapshot.playback.status !== "IDLE" && (
@@ -192,11 +230,6 @@ function ConnectedRoom({
                   intervalSeconds={settings.playbackReportIntervalSeconds}
                 />
               )}
-              <VideoUpload
-                connected={connected}
-                settings={settings}
-                send={controller.sendUpload}
-              />
             </>
           }
           snapshot={snapshot}

@@ -21,7 +21,7 @@ test("public pages are prerendered and hydrate, and the room shell renders clien
   request,
 }) => {
   const headings = {
-    "/": "Watch together with Streamlocal",
+    "/": "Play your video together.",
     "/about": "About Streamlocal",
     "/privacy": "Privacy",
     "/terms": "Terms of use",
@@ -29,7 +29,10 @@ test("public pages are prerendered and hydrate, and the room shell renders clien
   for (const [path, heading] of Object.entries(headings)) {
     const response = await request.get(path);
     expect(response.status()).toBe(200);
-    expect(await response.text()).toContain(`<h1>${heading}</h1>`);
+    const renderedHeading = /<h1(?: [^>]*)?>(.*?)<\/h1>/.exec(
+      await response.text(),
+    )?.[1];
+    expect(renderedHeading?.replace(/<[^>]+>/g, "").trim()).toBe(heading);
     await page.goto(path);
     await expect(page.getByRole("heading", { name: heading })).toBeVisible();
   }
@@ -43,10 +46,10 @@ test("public pages are prerendered and hydrate, and the room shell renders clien
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
   await page.getByLabel("Room invitation").fill(room);
-  await page.getByRole("button", { name: "Open room" }).click();
+  await page.getByRole("button", { name: "Open invitation" }).click();
   await expect(page).toHaveURL(room);
   await expect(
-    page.getByRole("heading", { name: "Join a room" }),
+    page.getByRole("heading", { name: "Join a watch room" }),
   ).toBeVisible();
   await expect(page.getByRole("navigation")).toHaveCount(0);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
@@ -55,7 +58,7 @@ test("public pages are prerendered and hydrate, and the room shell renders clien
   );
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Join a room" }),
+    page.getByRole("heading", { name: "Join a watch room" }),
   ).toBeVisible();
   expect(errors).toEqual([]);
   for (const path of [
@@ -145,4 +148,74 @@ test("browser strips the Authorization header after a cross-origin media redirec
       storage.close((error) => (error ? reject(error) : resolve())),
     );
   }
+});
+
+test("public copy, metadata and focus follow navigation under reduced motion", async ({
+  page,
+}) => {
+  const violations: string[] = [];
+  await page.exposeFunction("recordPolicyViolation", (directive: string) => {
+    violations.push(directive);
+  });
+  await page.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", (event) => {
+      const report = Reflect.get(window, "recordPolicyViolation");
+      void report(event.effectiveDirective);
+    });
+  });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  const response = await page.goto("/");
+  expect(response?.headers()["content-security-policy"]).toContain(
+    "form-action 'self'",
+  );
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "Streamlocal", exact: true }),
+  ).toHaveCSS("outline-style", "solid");
+  await expect(page.getByRole("button", { name: "Open invitation" })).toHaveCSS(
+    "transition-duration",
+    "0s",
+  );
+  for (const [name, copy] of [
+    ["About", "MIT"],
+    ["Privacy", "deletion"],
+    ["Terms", "harass"],
+  ]) {
+    await page.getByRole("link", { name, exact: true }).last().click();
+    await expect(page.getByRole("main")).toContainText(copy);
+    await expect(page.locator('meta[name="description"]')).not.toHaveAttribute(
+      "content",
+      "Share a local video in a private watch party.",
+    );
+  }
+  expect(violations).toEqual([]);
+});
+
+test("landing adapts the reference composition across screen sizes and themes", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  await expect(
+    page.getByRole("img", {
+      name: "Three friends on a couch facing a video screen",
+    }),
+  ).toBeVisible();
+  await expect(page.locator("html")).toHaveCSS(
+    "background-color",
+    "rgb(16, 23, 19)",
+  );
+  await expect(page.locator(".landing-entry")).toHaveCSS(
+    "grid-template-columns",
+    "554px 554px",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".landing-entry")).toHaveCSS(
+    "grid-template-columns",
+    "340px",
+  );
+  await page.getByLabel("Theme").selectOption("light");
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
 });

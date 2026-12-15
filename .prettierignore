@@ -6,3 +6,6 @@ package-lock.json
 
 playwright-report
 test-results
+
+# Owner-supplied visual reference with independent formatting.
+/public/streamlocal.html

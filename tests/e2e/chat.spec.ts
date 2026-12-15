@@ -246,3 +246,63 @@ test("viewers recover the room-lifetime history in order after a connection drop
     await Promise.all([hostContext.close(), viewerContext.close()]);
   }
 });
+
+test("mobile tabs retain drafts and count only new chat until opened", async ({
+  browser,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("Expected loopback");
+  const host = await browser.newPage({ baseURL });
+  const guest = await browser.newPage({
+    baseURL,
+    viewport: { width: 390, height: 844 },
+  });
+  try {
+    for (const page of [host, guest])
+      await mockChallenge(page.context(), baseURL);
+    await host.goto("/");
+    await admit(host, "Ada", "Create room");
+    await expect(host.getByLabel("Message")).toBeVisible();
+    const video = await host.locator(".room-media-waiting").boundingBox();
+    const people = await host.locator(".participant-list").boundingBox();
+    const chat = await host.locator(".chat-panel").boundingBox();
+    if (!video || !people || !chat) throw new Error("Missing desktop panels");
+    expect(chat.x).toBeGreaterThan(video.x + video.width);
+    expect(chat.y).toBeGreaterThan(people.y);
+    await guest.goto(host.url());
+    await admit(guest, "Lin", "Join room");
+    const draft = guest.getByLabel("Message");
+    await draft.fill("keep me");
+    const tab = guest.getByRole("tab", { name: "Participants" });
+    await tab.click();
+    await expect(draft).toBeHidden();
+    for (const message of ["One", "Two"]) {
+      await host.getByLabel("Message").fill(message);
+      await host.getByLabel("Message").press("Enter");
+    }
+    await expect(
+      guest.getByRole("tab", { name: "Chat (2 unread)" }),
+    ).toBeVisible();
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 844, height: 390 },
+    ]) {
+      await guest.setViewportSize(viewport);
+      await expect(tab).toHaveAttribute("aria-selected", "true");
+      expect(
+        await guest.evaluate(() => document.documentElement.scrollWidth),
+      ).toBe(viewport.width);
+    }
+    await tab.press("ArrowLeft");
+    await expect(
+      guest.getByRole("tab", { name: "Chat", exact: true }),
+    ).toBeFocused();
+    await expect(draft).toHaveValue("keep me");
+    await expect(guest.getByText("Two", { exact: true })).toBeVisible();
+    await guest.setViewportSize({ width: 1280, height: 800 });
+    await expect(tab).toHaveCount(0);
+    await expect(guest.locator(".participant-list")).toBeVisible();
+  } finally {
+    await Promise.all([host.close(), guest.close()]);
+  }
+});

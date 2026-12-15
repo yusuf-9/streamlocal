@@ -1,3 +1,4 @@
+import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { useId } from "react";
 import Button from "./Button";
 import { useAdmission } from "../hooks/use-admission";
@@ -20,18 +21,26 @@ export default function AdmissionForm(props: Props) {
   const { challenge, pending, error, submit } = useAdmission(props);
   return (
     <form className="admission-form" onSubmit={submit}>
-      <label htmlFor={labelId}>Display name</label>
+      <label className="sr-only" htmlFor={labelId}>
+        Display name
+      </label>
       <div className="form-input-row">
         <input
           id={labelId}
           name="displayName"
           autoComplete="nickname"
+          placeholder="Your name"
           required
           aria-describedby={error ? errorId : undefined}
           readOnly={pending}
         />
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending} className="button-primary">
           {props.roomId ? "Join room" : "Create room"}
+          {props.roomId ? (
+            <ArrowRight size={16} aria-hidden="true" />
+          ) : (
+            <ArrowUpRight size={16} aria-hidden="true" />
+          )}
         </Button>
       </div>
       <div ref={challenge} />

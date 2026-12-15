@@ -21,6 +21,15 @@ function RouteMetadata() {
     document.title = Object.hasOwn(publicPages, path)
       ? publicPages[path].title
       : "Room | Streamlocal";
+    const description = document.querySelector<HTMLMetaElement>(
+      'meta[name="description"]',
+    );
+    if (Object.hasOwn(publicPages, path)) {
+      const metadata = description ?? document.createElement("meta");
+      metadata.name = "description";
+      metadata.content = publicPages[path].description;
+      if (!description) document.head.append(metadata);
+    } else description?.remove();
     const existing = document.querySelector('meta[name="robots"]');
     if (pathname.startsWith("/room")) {
       if (existing) return;
@@ -45,7 +54,10 @@ export default function App({
   return (
     <ThemeProvider environment={theme}>
       <RouteMetadata />
-      <Toaster position="bottom-right" />
+      <Toaster
+        position="bottom-center"
+        toastOptions={{ className: "room-toast" }}
+      />
       <Routes>
         <Route element={<PublicLayout />}>
           <Route

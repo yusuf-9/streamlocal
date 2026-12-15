@@ -1,4 +1,6 @@
+import { Film } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import RoomConfirmation from "./RoomConfirmation";
 import Button from "@/common/components/Button";
 import type { PublicSettings } from "@/shared/config/settings";
 import type { RoomConnection } from "../services/room-connection";
@@ -155,13 +157,15 @@ export default function VideoUpload({ connected, settings, send }: Props) {
     >
       {video && upload ? (
         <>
-          <strong>{video.filename}</strong>
-          <p>
-            {video.width} × {video.height} · {video.videoCodec} ·{" "}
-            {video.audioCodec ?? "Silent"} ·{" "}
-            {video.fileSizeBytes.toLocaleString()} bytes
-          </p>
-          <p>{upload.status[0] + upload.status.slice(1).toLowerCase()}</p>
+          <div className="upload-media-heading">
+            <span className="upload-media-icon">
+              <Film size={20} aria-hidden="true" />
+            </span>
+            <div>
+              <strong>{video.filename}</strong>
+              <p>{upload.status[0] + upload.status.slice(1).toLowerCase()}</p>
+            </div>
+          </div>
           <progress
             aria-label="Video upload"
             value={upload.totalSegments ? upload.uploadedSegments : undefined}
@@ -171,6 +175,14 @@ export default function VideoUpload({ connected, settings, send }: Props) {
             {Math.floor(video.availableDurationSeconds)} of{" "}
             {Math.ceil(video.durationSeconds)} seconds available
           </p>
+          <details className="upload-details">
+            <summary>Technical details</summary>
+            <p>
+              {video.width} × {video.height} · {video.videoCodec} ·{" "}
+              {video.audioCodec ?? "Silent"} ·{" "}
+              {video.fileSizeBytes.toLocaleString()} bytes
+            </p>
+          </details>
         </>
       ) : (
         <p>Waiting for video</p>
@@ -263,20 +275,21 @@ export default function VideoUpload({ connected, settings, send }: Props) {
               Retry upload
             </Button>
           )}
-          {video &&
-            (confirm ? (
-              <>
-                <p>Discard this upload and stop video for everyone?</p>
-                <Button onClick={() => setConfirm(false)}>Keep video</Button>
-                <Button disabled={!connected} onClick={() => void discard()}>
-                  Confirm discard
-                </Button>
-              </>
-            ) : (
+          {video && (
+            <>
               <Button onClick={() => setConfirm(true)} disabled={!connected}>
                 Discard upload
               </Button>
-            ))}
+              {confirm && (
+                <RoomConfirmation
+                  action="discard"
+                  pending={!connected}
+                  cancel={() => setConfirm(false)}
+                  confirm={() => void discard()}
+                />
+              )}
+            </>
+          )}
           {message && <p role="status">{message}</p>}
         </>
       )}

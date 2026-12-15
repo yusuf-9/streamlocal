@@ -45,7 +45,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
       },
       tailwindcss(),
       {
-        name: "public-headers",
+        name: "public-client-metadata",
         apply: "build",
         generateBundle() {
           if (this.environment.name !== "client") return;
@@ -54,6 +54,16 @@ export default defineConfig(({ command, isPreview, mode }) => {
             fileName: "_headers",
             source: readFileSync(new URL("./public/_headers", import.meta.url)),
           });
+          for (const font of ["bricolage-grotesque", "dm-sans"]) {
+            const license = font + ".OFL.txt";
+            this.emitFile({
+              type: "asset",
+              fileName: "licenses/" + license,
+              source: readFileSync(
+                new URL("./src/assets/fonts/" + license, import.meta.url),
+              ),
+            });
+          }
         },
       },
       ...(browserTest

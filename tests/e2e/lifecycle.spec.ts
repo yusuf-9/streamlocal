@@ -101,6 +101,7 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
     );
     await admit(viewer, "Lin", "Join room");
     await expect(viewer).toHaveURL(invitation);
+    await viewer.getByRole("tab", { name: "Participants" }).click();
     await expect(
       viewer.getByRole("heading", { name: "Participants (2/20)" }),
     ).toBeVisible();
@@ -120,7 +121,7 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
 
     await fresh.goto(invitation);
     await expect(
-      fresh.getByRole("heading", { name: "Join a room" }),
+      fresh.getByRole("heading", { name: "Join a watch room" }),
     ).toBeVisible();
     await host.getByRole("button", { name: "Leave room" }).click();
     const leave = host.getByRole("dialog");
@@ -150,7 +151,7 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
       ]),
     ).toEqual([0, 0, ""]);
     await expect(
-      fresh.getByRole("heading", { name: "Join a room" }),
+      fresh.getByRole("heading", { name: "Join a watch room" }),
     ).toBeVisible();
     await admit(fresh, "Ada", "Join room");
     await expect(fresh.getByRole("alert")).toHaveText(

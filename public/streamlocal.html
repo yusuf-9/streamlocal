@@ -1,0 +1,971 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Streamlocal — Movie nights without the miles</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=DM+Sans:wght@400;500;600;700&display=swap');
+
+        :root {
+            --bg: #101713;
+            --panel: #19231d;
+            --raised: #233128;
+            --line: #324239;
+            --green: #72ce94;
+            --ink: #edf4e9;
+            --muted: #a3b5a8;
+            --amber: #e8bc77;
+            --red: #ef9393
+        }
+
+        * {
+            box-sizing: border-box
+        }
+
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--ink);
+            font: 15px 'DM Sans', system-ui, sans-serif
+        }
+
+        h1,
+        h2,
+        h3,
+        p {
+            margin: 0
+        }
+
+        h1,
+        h2,
+        h3,
+        .brand {
+            font-family: 'Bricolage Grotesque', system-ui, sans-serif
+        }
+
+        a {
+            color: inherit;
+            text-decoration: none
+        }
+
+        button,
+        input {
+            font: inherit
+        }
+
+        button,
+        a,
+        input,
+        summary {
+            outline-offset: 4px
+        }
+
+        button {
+            cursor: pointer;
+            border: 1px solid var(--line);
+            background: var(--raised);
+            color: var(--ink);
+            padding: 10px 15px;
+            border-radius: 8px;
+            font-weight: 600
+        }
+
+        button:hover {
+            background: #34483b
+        }
+
+        button.primary {
+            background: var(--green);
+            color: #102519;
+            border-color: transparent
+        }
+
+        button.primary:hover {
+            background: #98e4ae
+        }
+
+        button.ghost {
+            background: transparent
+        }
+
+        button.danger {
+            color: var(--red)
+        }
+
+        input:not([type=range]) {
+            min-width: 0;
+            background: #101a14;
+            border: 1px solid #405548;
+            color: var(--ink);
+            border-radius: 8px;
+            padding: 13px 14px;
+            width: 100%
+        }
+
+        input:focus {
+            outline: 2px solid var(--green)
+        }
+
+        input[type=range] {
+            accent-color: var(--green);
+            min-width: 0
+        }
+
+        small,
+        .muted {
+            color: var(--muted)
+        }
+
+        .wrap {
+            max-width: 1190px;
+            margin: auto;
+            padding: 0 40px
+        }
+
+        .nav {
+            height: 88px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 20px
+        }
+
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: 9px;
+            font-weight: 800;
+            font-size: 25px;
+            letter-spacing: -1.3px
+        }
+
+        .mark {
+            width: 35px;
+            height: 30px;
+            display: inline-grid;
+            place-items: center;
+            background: var(--green);
+            color: #12271b;
+            border-radius: 10px 10px 10px 3px;
+            transform: rotate(-7deg);
+            font-size: 19px
+        }
+
+        .navlinks {
+            display: flex;
+            align-items: center;
+            gap: 24px;
+            color: var(--muted);
+            font-size: 14px
+        }
+
+        .navlinks a:hover,
+        footer a:hover {
+            color: var(--green)
+        }
+
+        .hero {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            align-items: center;
+            gap: 24px;
+            padding: 38px 0 42px
+        }
+
+        .eyebrow {
+            font-size: 11px;
+            letter-spacing: 2px;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: var(--green);
+            margin-bottom: 20px
+        }
+
+        .hero h1 {
+            font-size: clamp(50px, 6.4vw, 91px);
+            line-height: .94;
+            letter-spacing: -.067em;
+            font-weight: 800
+        }
+
+        .hero h1 em {
+            font-style: normal;
+            color: var(--green)
+        }
+
+        .hero p {
+            font-size: 18px;
+            color: var(--muted);
+            max-width: 450px;
+            line-height: 1.6;
+            margin-top: 23px
+        }
+
+        .art {
+            width: 100%;
+            max-height: 420px;
+            overflow: visible
+        }
+
+        .entry {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 16px;
+            position: relative;
+            overflow: hidden
+        }
+
+        .entry article {
+            padding: 27px 30px 30px
+        }
+
+        .entry article+article {
+            border-left: 1px solid var(--line)
+        }
+
+        .entry h2 {
+            font-size: 27px;
+            letter-spacing: -.7px
+        }
+
+        .entry p {
+            color: var(--muted);
+            margin: 5px 0 18px
+        }
+
+        .entry form {
+            display: flex;
+            gap: 8px
+        }
+
+        .entry button {
+            white-space: nowrap
+        }
+
+        .footnote {
+            display: flex;
+            justify-content: center;
+            gap: 18px;
+            flex-wrap: wrap;
+            color: var(--muted);
+            font-size: 13px;
+            padding: 22px 0 35px
+        }
+
+        footer {
+            border-top: 1px solid var(--line);
+            padding: 22px 0 30px;
+            display: flex;
+            justify-content: space-between;
+            gap: 15px;
+            color: var(--muted);
+            font-size: 13px
+        }
+
+        footer div {
+            display: flex;
+            gap: 18px;
+            flex-wrap: wrap
+        }
+
+        .joinbox {
+            max-width: 440px;
+            margin: 65px auto 100px;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            padding: 32px;
+            border-radius: 16px
+        }
+
+        .joinbox h1 {
+            font-size: 38px;
+            line-height: 1.05;
+            margin: 12px 0
+        }
+
+        .joinbox p {
+            color: var(--muted);
+            margin-bottom: 24px
+        }
+
+        .joinbox form {
+            display: grid;
+            gap: 12px
+        }
+
+        .document {
+            max-width: 690px;
+            margin: 55px auto 100px;
+            line-height: 1.8
+        }
+
+        .document h1 {
+            font-size: 54px;
+            letter-spacing: -2px;
+            line-height: 1.1;
+            margin-bottom: 20px
+        }
+
+        .document h2 {
+            font-size: 25px;
+            margin: 30px 0 8px
+        }
+
+        .document p {
+            color: var(--muted);
+            margin: 10px 0
+        }
+
+        .room {
+            min-height: 100vh;
+            background: #111714
+        }
+
+        .roomtop {
+            display: flex;
+            align-items: center;
+            gap: 18px;
+            padding: 16px 26px;
+            border-bottom: 1px solid var(--line);
+            background: #19211c
+        }
+
+        .roomtop .brand {
+            font-size: 21px
+        }
+
+        .roomid {
+            border-left: 1px solid var(--line);
+            padding-left: 18px;
+            line-height: 1.5
+        }
+
+        .roomid strong {
+            display: block
+        }
+
+        .actions {
+            margin-left: auto;
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            flex-wrap: wrap
+        }
+
+        .workspace {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 340px;
+            gap: 20px;
+            padding: 24px 26px;
+            max-width: 1800px;
+            margin: auto;
+            align-items: start
+        }
+
+        .workspace.hide-side {
+            grid-template-columns: 1fr
+        }
+
+        .workspace.hide-side aside {
+            display: none
+        }
+
+        .maincol {
+            min-width: 0
+        }
+
+        .sectionhead {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 13px
+        }
+
+        .sectionhead h2 {
+            font-size: 21px;
+            letter-spacing: -.4px
+        }
+
+        .live {
+            color: var(--green);
+            font-size: 12px;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px
+        }
+
+        .dot {
+            display: inline-block;
+            background: var(--green);
+            width: 8px;
+            height: 8px;
+            border-radius: 50%
+        }
+
+        .player {
+            background: #080c09;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            overflow: hidden
+        }
+
+        .screen {
+            aspect-ratio: 16/9;
+            display: grid;
+            place-items: center;
+            position: relative;
+            background: #0b120e;
+            overflow: hidden
+        }
+
+        .screen svg {
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            inset: 0
+        }
+
+        .screen .screenlabel {
+            position: absolute;
+            bottom: 20px;
+            left: 23px;
+            color: #d7e2d5;
+            font-size: 12px;
+            letter-spacing: 2px;
+            text-transform: uppercase
+        }
+
+        .bigplay {
+            position: relative;
+            z-index: 1;
+            width: 62px;
+            height: 62px;
+            border-radius: 50%;
+            font-size: 24px;
+            background: #16231bd9;
+            border: 1px solid #a2c2a7;
+            color: white
+        }
+
+        .controls {
+            padding: 10px 14px;
+            background: #172019
+        }
+
+        .seek {
+            width: 100%;
+            display: block;
+            margin: 0 0 8px
+        }
+
+        .controlrow {
+            display: flex;
+            align-items: center;
+            gap: 10px
+        }
+
+        .controlrow button {
+            background: transparent;
+            border: 0;
+            padding: 6px 8px
+        }
+
+        .controlrow .time {
+            font: 12px ui-monospace, monospace;
+            color: var(--muted)
+        }
+
+        .spacer {
+            flex: 1
+        }
+
+        .volume {
+            width: 70px
+        }
+
+        .statusbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 12px 0;
+            color: var(--muted);
+            font-size: 13px
+        }
+
+        .statusbar button {
+            font-size: 12px;
+            padding: 8px 12px
+        }
+
+        .media {
+            border: 1px solid var(--line);
+            background: var(--panel);
+            border-radius: 10px;
+            padding: 16px
+        }
+
+        .mediahead {
+            display: flex;
+            align-items: center;
+            gap: 12px
+        }
+
+        .fileicon {
+            background: var(--raised);
+            padding: 10px;
+            border-radius: 8px;
+            color: var(--green)
+        }
+
+        .mediahead strong {
+            display: block
+        }
+
+        .progress {
+            height: 6px;
+            border-radius: 4px;
+            background: #36453b;
+            overflow: hidden;
+            margin: 14px 0 6px
+        }
+
+        .progress i {
+            display: block;
+            width: 72%;
+            height: 100%;
+            background: var(--green)
+        }
+
+        .progresslabel {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            color: var(--muted)
+        }
+
+        details {
+            margin-top: 14px;
+            border-top: 1px solid var(--line);
+            padding-top: 12px
+        }
+
+        summary {
+            cursor: pointer;
+            color: var(--muted)
+        }
+
+        .meta {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            padding-top: 12px;
+            font-size: 13px
+        }
+
+        aside {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            min-width: 0;
+            min-height: 620px;
+            height: calc(100vh - 128px)
+        }
+
+        .panel {
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            background: var(--panel);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            min-height: 0
+        }
+
+        .panelheader {
+            padding: 15px 16px;
+            border-bottom: 1px solid var(--line);
+            display: flex;
+            align-items: center;
+            justify-content: space-between
+        }
+
+        .panelheader h3 {
+            font-size: 17px
+        }
+
+        .people {
+            max-height: 260px;
+            overflow: auto;
+            padding: 5px 10px 9px
+        }
+
+        .person {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            padding: 10px 5px;
+            border-bottom: 1px solid #29392f
+        }
+
+        .person:last-child {
+            border: 0
+        }
+
+        .avatar {
+            width: 33px;
+            height: 33px;
+            flex: none;
+            display: grid;
+            place-items: center;
+            border-radius: 12px;
+            font-weight: 700;
+            color: #19251d;
+            background: #91bba0
+        }
+
+        .avatar.speaking {
+            outline: 2px solid var(--green);
+            outline-offset: 2px
+        }
+
+        .person .name {
+            flex: 1;
+            min-width: 0;
+            font-size: 13px;
+            overflow: hidden;
+            text-overflow: ellipsis
+        }
+
+        .role {
+            color: var(--muted);
+            font-size: 10px;
+            display: block
+        }
+
+        .ptime {
+            font: 11px ui-monospace, monospace;
+            color: var(--muted)
+        }
+
+        .state {
+            font-size: 11px;
+            color: var(--muted);
+            width: 47px;
+            text-align: right
+        }
+
+        .chat {
+            flex: 1;
+            min-height: 260px
+        }
+
+        .messages {
+            padding: 15px;
+            overflow: auto;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 17px
+        }
+
+        .message {
+            display: flex;
+            gap: 10px
+        }
+
+        .message .avatar {
+            width: 30px;
+            height: 30px;
+            border-radius: 10px
+        }
+
+        .message strong {
+            font-size: 13px
+        }
+
+        .message time {
+            color: var(--muted);
+            font-size: 10px;
+            margin-left: 7px
+        }
+
+        .message p {
+            font-size: 14px;
+            line-height: 1.45;
+            margin-top: 4px;
+            overflow-wrap: anywhere
+        }
+
+        .composer {
+            display: flex;
+            padding: 12px;
+            gap: 8px;
+            border-top: 1px solid var(--line)
+        }
+
+        .composer input {
+            padding: 10px
+        }
+
+        .composer button {
+            padding: 8px 12px
+        }
+
+        .tabs {
+            display: none
+        }
+
+        .toast {
+            position: fixed;
+            bottom: 22px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 12px 20px;
+            background: #d9f4de;
+            color: #17301f;
+            border-radius: 9px;
+            z-index: 10;
+            box-shadow: 0 8px 30px #0006
+        }
+
+        .hidden,
+        [hidden] {
+            display: none !important
+        }
+
+        dialog {
+            background: var(--panel);
+            color: var(--ink);
+            border: 1px solid var(--line);
+            border-radius: 14px;
+            max-width: 420px;
+            width: 90%;
+            padding: 25px
+        }
+
+        dialog::backdrop {
+            background: #0009
+        }
+
+        dialog p {
+            margin: 12px 0;
+            color: var(--muted)
+        }
+
+        .dialogactions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+            margin-top: 20px
+        }
+
+        .icon {
+            width: 16px;
+            height: 16px;
+            vertical-align: -3px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.8;
+            stroke-linecap: round;
+            stroke-linejoin: round
+        }
+
+        @media(max-width:900px) {
+            .wrap {
+                padding: 0 24px
+            }
+
+            .workspace {
+                grid-template-columns: minmax(0, 1fr) 300px;
+                padding: 18px;
+                gap: 12px
+            }
+
+            .roomtop {
+                padding: 14px
+            }
+
+            .roomid {
+                display: none
+            }
+
+            .hero {
+                gap: 10px
+            }
+
+            .entry article {
+                padding: 20px
+            }
+
+            .entry form {
+                flex-direction: column
+            }
+        }
+
+        @media(max-width:700px) {
+            .nav {
+                height: 68px
+            }
+
+            .navlinks {
+                gap: 12px
+            }
+
+            .hero {
+                grid-template-columns: 1fr;
+                padding: 32px 0 20px
+            }
+
+            .hero h1 {
+                font-size: 64px
+            }
+
+            .art {
+                max-height: 290px
+            }
+
+            .entry {
+                grid-template-columns: 1fr
+            }
+
+            .entry article+article {
+                border-left: 0;
+                border-top: 1px solid var(--line)
+            }
+
+            footer {
+                flex-direction: column
+            }
+
+            .workspace {
+                display: flex;
+                flex-direction: column;
+                padding: 12px
+            }
+
+            .maincol,
+            aside {
+                width: 100%
+            }
+
+            aside {
+                height: 420px;
+                min-height: 0
+            }
+
+            .tabs {
+                display: flex;
+                gap: 8px
+            }
+
+            .tabs button {
+                flex: 1
+            }
+
+            .tabs .active {
+                background: var(--green);
+                color: #14251a
+            }
+
+            .mobile-hidden {
+                display: none
+            }
+
+            .roomtop {
+                flex-wrap: wrap;
+                gap: 8px
+            }
+
+            .actions {
+                margin-left: 0;
+                width: 100%
+            }
+
+            .actions button {
+                padding: 8px;
+                font-size: 12px
+            }
+
+            .roomtop .brand {
+                font-size: 23px
+            }
+
+            .roomid {
+                display: block;
+                margin-left: auto;
+                font-size: 11px
+            }
+
+            .sectionhead h2 {
+                font-size: 17px
+            }
+
+            .volume {
+                width: 45px
+            }
+
+            .controlrow {
+                gap: 3px
+            }
+
+            .controlrow button {
+                padding: 5px
+            }
+
+            .screen .screenlabel {
+                font-size: 9px
+            }
+
+            .mediahead button {
+                font-size: 12px
+            }
+
+            .workspace.hide-side aside {
+                display: none
+            }
+        }
+    </style>
+</head>
+
+<body><svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+        <symbol id="mic" viewBox="0 0 24 24">
+            <rect x="9" y="2" width="6" height="13" rx="3" />
+            <path d="M5 10v2a7 7 0 0014 0v-2M12 19v3M8 22h8" />
+        </symbol>
+        <symbol id="link" viewBox="0 0 24 24">
+            <path d="M10 13a5 5 0 007 0l4-4a5 5 0 00-7-7l-2 2M14 11a5 5 0 00-7 0l-4 4a5 5 0 007 7l2-2" />
+        </symbol>
+        <symbol id="send" viewBox="0 0 24 24">
+            <path d="m3 3 19 9-19 9 4-9-4-9m4 9h15" />
+        </symbol>
+        <symbol id="sync" viewBox="0 0 24 24">
+            <path d="M20 7a9 9 0 00-15-2L2 8m0-5v5h5m-3 9a9 9 0 0015 2l3-3m0 5v-5h-5" />
+        </symbol>
+    </svg>
+    <div id="app"></div>
+    <div id="toast" class="toast hidden" role="status"></div>
+    <dialog id="modal">
+        <h2 id="modalTitle"></h2>
+        <p id="modalBody"></p>
+        <div class="dialogactions"><button onclick="modal.close()">Close</button><button id="modalAction"
+                class="primary" hidden>Confirm</button></div>
+    </dialog>
+    <script>
+        const app = document.querySelector('#app'), modal = document.querySelector('#modal'); const icon = n => `<svg class="icon" aria-hidden="true"><use href="#${n}"/></svg>`; const brand = `<a class="brand" href="#home"><span class="mark">▶</span>streamlocal<span style="color:var(--green)">.</span></a>`; const nav = `<nav class="nav">${brand}<div class="navlinks"><a href="#about">About</a><a href="#room">Preview room ↗</a></div></nav>`; const footer = `<footer><span>Streamlocal · Made for movie nights.</span><div><a href="#about">About</a><a href="#privacy">Privacy</a><a href="#terms">Terms</a></div></footer>`; let user = 'You', host = false, mic = true, playing = true, secs = 754, tab = 'chat', timer, toastTimer; function toast(s) {let t = document.querySelector('#toast'); t.textContent = s; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 2500)} function safe(s) {return String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]))} function go(s) {location.hash = s} function info(title, body, action, label) {document.querySelector('#modalTitle').textContent = title; document.querySelector('#modalBody').textContent = body; let b = document.querySelector('#modalAction'); b.hidden = !action; b.textContent = label || 'Confirm'; b.onclick = () => {modal.close(); action?.()}; modal.showModal()}
+        const artwork = `<svg class="art" viewBox="0 0 540 410" role="img" aria-label="Illustration of friends sharing a movie night"><path d="M64 89Q127 7 259 36T480 107Q548 201 480 329T187 381Q22 346 30 210Z" fill="#253e2e"/><path d="M49 342Q249 303 502 345" stroke="#42684c" stroke-width="2" fill="none" stroke-dasharray="5 8"/><g transform="rotate(-5 270 138)"><rect x="119" y="55" width="306" height="177" rx="17" fill="#101b14" stroke="#85c89a" stroke-width="4"/><rect x="132" y="68" width="280" height="151" rx="9" fill="#416b4b"/><circle cx="337" cy="110" r="25" fill="#e5bb79"/><path d="M132 193 210 117 255 162 300 132 412 210V219H132Z" fill="#203d2a"/><path d="M132 209 225 164 283 202 350 158 412 200V219H132Z" fill="#15291d"/><path d="m264 130 29 17-29 17z" fill="#edf4e9"/><path d="M248 234h50l10 14h-70z" fill="#86a78a"/></g><g stroke="#101b14" stroke-width="4" stroke-linejoin="round"><rect x="64" y="260" width="413" height="92" rx="34" fill="#527b58"/><rect x="87" y="237" width="367" height="91" rx="30" fill="#6e9e73"/><rect x="64" y="288" width="413" height="76" rx="26" fill="#527b58"/><path d="M98 363v17m344-17v17" stroke="#75917a" stroke-width="9"/><g><path d="M128 299q-11-62 31-74 45-11 55 74" fill="#d6a66f"/><circle cx="172" cy="211" r="33" fill="#e9c09a"/><path d="M139 215q-15-47 28-48 39-6 40 33-22-15-39-10-7 23-29 25" fill="#282b25"/><path d="M151 213h4m25-2h4m-20 12q8 8 16 0" fill="none" stroke-width="3"/></g><g><path d="M219 305q-7-67 42-71 47-6 58 71" fill="#d98d72"/><circle cx="269" cy="219" r="34" fill="#b77e58"/><path d="M236 220q-20-42 13-48 12-16 32-4 31-3 28 38-17-5-26-16-20 22-47 30" fill="#292720"/><path d="M252 219h4m24-1h4m-20 12q8 7 15 0" fill="none" stroke-width="3"/></g><g><path d="M329 300q-5-61 40-69 48-9 56 69" fill="#a5c9aa"/><circle cx="377" cy="214" r="33" fill="#efc69d"/><path d="M343 217q-18-43 25-49 40-9 44 35-24-3-43-16-5 22-26 30" fill="#514438"/><path d="M360 214h4m24 1h4m-20 10q8 7 15 0" fill="none" stroke-width="3"/></g><path d="M228 301l7-36h41l7 36z" fill="#f0d29c"/><path d="M244 267v31m14-31v31m14-31v31" stroke="#d98d72"/><path d="M234 265q-8-17 8-14 5-16 17-6 15-7 19 9 12 0 4 11" fill="#f3e4b9"/></g><g fill="#b5d8b3"><path d="M47 141l5 13 13 5-13 5-5 13-5-13-13-5 13-5z"/><path d="M465 55l5 14 14 5-14 5-5 14-5-14-14-5 14-5z"/><circle cx="493" cy="218" r="4"/><circle cx="89" cy="54" r="5"/></g><g transform="rotate(8 445 145)"><rect x="425" y="130" width="85" height="39" rx="13" fill="#e4edda"/><path d="m439 165-4 12 20-11" fill="#e4edda"/><text x="468" y="154" text-anchor="middle" font-family="system-ui" font-size="13" font-weight="700" fill="#24402b">hey!</text></g></svg>`;
+        function home() {app.innerHTML = `<div class="wrap">${nav}<main><div class="hero"><div><div class="eyebrow">The internet's little living room</div><h1>Far apart.<br>Still <em>together.</em></h1><p>Pick a video, invite your people, and settle in. Watch in sync, talk over the good bits, and make a night of it.</p></div>${artwork}</div><div class="entry"><article><h2>Make it a movie night.</h2><p>Create a room and bring your friends.</p><form id="create"><input aria-label="Your name" placeholder="Your name" required maxlength="40"><button class="primary">Create room ↗</button></form></article><article><h2>Already invited?</h2><p>Drop in with your friend's invite link.</p><form id="join"><input aria-label="Room invite link" placeholder="Paste room invite link" required><button>Join room →</button></form></article></div><div class="footnote"><span>✓ No accounts</span><span>✓ Synchronized playback</span><span>✓ Voice & chat</span></div></main>${footer}</div>`; document.querySelector('#create').onsubmit = e => {e.preventDefault(); user = e.target.elements[0].value.trim() || 'You'; host = true; go('room')}; document.querySelector('#join').onsubmit = e => {e.preventDefault(); host = false; go('join')}}
+        function join() {app.innerHTML = `<div class="wrap">${nav}<main class="joinbox"><a class="muted" href="#home">← Back</a><div class="eyebrow" style="margin:26px 0 0">You're invited</div><h1>Come on in.</h1><p>What should everyone call you?</p><form id="nameform"><input placeholder="Your name" aria-label="Your name" required maxlength="40" autofocus><button class="primary">Join room →</button></form></main>${footer}</div>`; document.querySelector('#nameform').onsubmit = e => {e.preventDefault(); user = e.target.elements[0].value.trim() || 'You'; host = false; go('room')}}
+        const docs = {about: ['About Streamlocal', 'A little closer, wherever you are.', 'Streamlocal is designed for watching your own videos with friends. Create a temporary room, invite your people, and enjoy synchronized playback, voice and chat.', 'Built around movie nights', 'The idea is simple: less setup, more time together. No account is needed in this prototype.'], privacy: ['Privacy policy', 'Prototype notice', 'This is a local design demonstration. It does not connect to a backend, upload media, or transmit your chat messages to other people.', 'Production policy', 'A complete privacy policy must be written once the actual data collection, storage, retention and service providers are established.'], terms: ['Terms of service', 'Prototype notice', 'This demonstration is provided for evaluating the design and user experience. It is not a live watch-party service.', 'Responsible use', 'Only share media you have permission to share. Final terms, service limitations and room policies will need to be established before launch.']}; function documentPage(k) {let d = docs[k]; app.innerHTML = `<div class="wrap">${nav}<main class="document"><div class="eyebrow">Streamlocal / ${k}</div><h1>${d[0]}</h1><h2>${d[1]}</h2><p>${d[2]}</p><h2>${d[3]}</h2><p>${d[4]}</p></main>${footer}</div>`}
+        const fmt = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; function person(n, role, color, muted, state, time, speaking = false) {return `<div class="person"><span class="avatar ${speaking ? 'speaking' : ''}" style="background:${color}">${safe(n[0])}</span><div class="name" title="${safe(n)}">${safe(n)}<span class="role">${role}</span></div><span title="${muted ? 'Microphone muted' : 'Microphone on'}" style="color:${muted ? 'var(--muted)' : 'var(--green)'}">${icon('mic')}${muted ? '̸' : ''}</span><span class="ptime">${time}</span><span class="state">${state}</span></div>`} function msg(n, t, m, c) {return `<div class="message"><span class="avatar" style="background:${c}">${safe(n[0])}</span><div><strong>${safe(n)}</strong><time>${safe(t)}</time><p>${safe(m)}</p></div></div>`}
+        function room() {app.innerHTML = `<div class="room"><header class="roomtop">${brand}<div class="roomid"><strong>Movie night <span class="live"><i class="dot"></i> 4 online</span></strong><small>Room ABC123</small></div><div class="actions"><button onclick="invite()">${icon('link')} Invite</button><button id="micbtn" onclick="toggleMic()">${icon('mic')} Mic on</button><button onclick="info('Room information','Room ABC123 · Created today at 8:00 PM · Expires tomorrow at 8:00 PM. Demo timestamps.')">Room info</button><button onclick="document.querySelector('.workspace').classList.toggle('hide-side')" title="Toggle sidebar">Sidebar</button><button class="danger ghost" onclick="info('Leave room?','You can return to this demo whenever you like.',()=>go('home'),'Leave')">Leave</button>${host ? `<button class="danger" onclick="info('Terminate room?','This would end the room for everyone in the live product.',()=>go('home'),'Terminate')">End room</button>` : ''}</div></header><div class="workspace"><main class="maincol"><div class="sectionhead"><h2>Now watching</h2><span class="live"><i class="dot"></i> Room connected</span></div><div class="player" id="player"><div class="screen"><svg viewBox="0 0 800 450" preserveAspectRatio="xMidYMid slice"><rect width="800" height="450" fill="#14251e"/><circle cx="568" cy="115" r="56" fill="#d7c69a" opacity=".75"/><path d="M0 280 170 100 275 215 390 128 540 288 670 190 800 260V450H0Z" fill="#2b4738"/><path d="M0 334 130 260 240 305 370 230 510 328 690 245 800 320V450H0Z" fill="#1c342a"/><path d="M0 385Q200 300 400 380T800 360V450H0Z" fill="#0d2017"/><path d="M0 427Q210 390 400 430T800 418" stroke="#476452" stroke-width="2" fill="none"/></svg><button class="bigplay" id="bigplay" onclick="togglePlay()" aria-label="Pause">Ⅱ</button><div class="screenlabel">A quiet evening · demo artwork</div></div><div class="controls"><input class="seek" id="seek" type="range" min="0" max="2700" value="754" aria-label="Playback position" oninput="secs=+this.value;updateTime()"><div class="controlrow"><button id="playbtn" onclick="togglePlay()" aria-label="Pause">Ⅱ</button><span class="time" id="time">12:34 / 45:00</span><span class="spacer"></span><button onclick="let v=document.querySelector('.volume');v.value=v.value==0?75:0;toast(v.value==0?'Muted':'Volume restored')" aria-label="Mute audio">Vol</button><input class="volume" type="range" min="0" max="100" value="75" aria-label="Volume"><button onclick="this.classList.toggle('primary');toast('Subtitle setting toggled (demo)')" aria-label="Subtitles">CC</button><button onclick="document.fullscreenElement?document.exitFullscreen():document.querySelector('#player').requestFullscreen?.()" aria-label="Fullscreen">⛶</button></div></div></div><div class="statusbar"><span id="syncstatus"><i class="dot"></i> &nbsp;${host ? 'You are the host' : 'In sync with Alice'}</span><button onclick="sync()">${icon('sync')} Sync with host</button></div><div class="media"><div class="mediahead"><span class="fileicon">▤</span><div><strong id="filename">a-quiet-evening.mp4</strong><small id="uploadstate">Uploading video</small></div><span class="spacer"></span>${host ? '<button onclick="document.querySelector(\'#file\').click()">Change video</button><input hidden id="file" type="file" accept="video/*" onchange="chooseFile(this)">' : ''}</div><div class="progress" id="progress"><i></i></div><div class="progresslabel" id="progresslabel"><span>286 MB of 400 MB</span><span>72%</span></div><details><summary>Video details</summary><div class="meta"><span>Title: A quiet evening</span><span>Duration: 45:00</span><span>Size: 400 MB</span><span>Format: MP4</span></div></details></div></main><aside><div class="tabs"><button id="tabchat" onclick="switchTab('chat')">Chat</button><button id="tabpeople" onclick="switchTab('people')">Participants (4)</button></div><section class="panel" id="peoplepanel"><div class="panelheader"><h3>Participants <small>4</small></h3><small>Voice connected</small></div><div class="people">${person('Alice', host ? '' : 'Host', '#93bfa0', false, 'Playing', '12:34', true)}${person(user, host ? 'Host · You' : 'You', '#e5b77d', !mic, 'Playing', '12:34')}${person('Bob', '', '#b5a5d5', true, 'Playing', '12:33')}${person('Carol', '', '#df9c83', false, 'Paused', '12:34')}</div></section><section class="panel chat" id="chatpanel"><div class="panelheader"><h3>Room chat</h3><small>Movie night</small></div><div class="messages" id="messages"><small style="text-align:center">Today · Room created</small>${msg('Alice', '8:01 PM', 'Everyone ready?', '#93bfa0')}${msg('Bob', '8:02 PM', 'Yep! Just got my popcorn.', '#b5a5d5')}${msg('Carol', '8:03 PM', 'Let’s start!', '#df9c83')}${msg('Alice', '8:03 PM', 'No spoilers this time, please.', '#93bfa0')}</div><form class="composer" id="chatForm"><input placeholder="Say something…" aria-label="Chat message" required><button class="primary" aria-label="Send message">${icon('send')}</button></form></section></aside></div></div>`; document.querySelector('#chatForm').onsubmit = e => {e.preventDefault(); let input = e.target.elements[0], m = input.value.trim(); if (!m) return; let list = document.querySelector('#messages'); list.insertAdjacentHTML('beforeend', msg(user, 'Now', m, '#e5b77d')); input.value = ''; list.scrollTop = list.scrollHeight}; switchTab(tab); updateTime(); timer = setInterval(() => {if (playing && secs < 2700) {secs++; updateTime()} }, 1000)}
+        function updateTime() {let el = document.querySelector('#time'); if (el) {el.textContent = fmt(secs) + ' / 45:00'; document.querySelector('#seek').value = secs} } function togglePlay() {playing = !playing; for (let id of ['playbtn', 'bigplay']) {let b = document.querySelector('#' + id); b.textContent = playing ? 'Ⅱ' : '▶'; b.setAttribute('aria-label', playing ? 'Pause' : 'Play')} toast(playing ? 'Playback resumed' : 'Playback paused')} function toggleMic() {mic = !mic; document.querySelector('#micbtn').innerHTML = icon('mic') + (mic ? ' Mic on' : ' Mic off'); let p = document.querySelectorAll('.person')[1]; if (p) {let e = p.querySelector('span[title]'); e.title = mic ? 'Microphone on' : 'Microphone muted'; e.style.color = mic ? 'var(--green)' : 'var(--muted)'; e.innerHTML = icon('mic') + (mic ? '' : '̸')} toast(mic ? 'Microphone enabled (demo)' : 'Microphone muted (demo)')} function sync() {let el = document.querySelector('#syncstatus'); el.textContent = 'Synchronizing…'; setTimeout(() => {if (el.isConnected) {secs = 754; updateTime(); el.innerHTML = '<i class="dot"></i> &nbsp;In sync with host'; toast('Playback synchronized (demo)')} }, 600)} function invite() {let url = location.href.split('#')[0] + '#join'; if (navigator.clipboard?.writeText) {navigator.clipboard.writeText(url).then(() => toast('Demo invite link copied')).catch(() => info('Invite link', url))} else info('Invite link', url)} function switchTab(t) {tab = t; document.querySelector('#chatpanel')?.classList.toggle('mobile-hidden', t !== 'chat'); document.querySelector('#peoplepanel')?.classList.toggle('mobile-hidden', t !== 'people'); document.querySelector('#tabchat')?.classList.toggle('active', t === 'chat'); document.querySelector('#tabpeople')?.classList.toggle('active', t === 'people')} function chooseFile(i) {if (!i.files.length) return; document.querySelector('#filename').textContent = i.files[0].name; document.querySelector('#uploadstate').textContent = 'Selected locally · demo only'; document.querySelector('#progress').hidden = true; document.querySelector('#progresslabel').hidden = true; toast('Video selected; no upload performed')}
+        function render() {clearInterval(timer); let k = location.hash.slice(1) || 'home'; if (k === 'room') room(); else if (k === 'join') join(); else if (docs[k]) documentPage(k); else home(); window.scrollTo(0, 0)} window.addEventListener('hashchange', render); render();</script>
+</body>
+
+</html>

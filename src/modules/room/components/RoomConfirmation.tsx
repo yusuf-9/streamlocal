@@ -2,11 +2,35 @@ import { useLayoutEffect, useId, useRef } from "react";
 import Button from "@/common/components/Button";
 
 interface Props {
-  action: "leave" | "terminate";
+  action: "leave" | "terminate" | "discard";
   pending: boolean;
   cancel: () => void;
   confirm: () => void;
 }
+
+const prompts = {
+  leave: {
+    title: "Leave this room?",
+    description:
+      "Another connected participant will become the host if one is available.",
+    cancel: "Cancel",
+    accept: "Leave room",
+  },
+  terminate: {
+    title: "End this room?",
+    description:
+      "Everyone will be disconnected, and the invitation will stop working.",
+    cancel: "Cancel",
+    accept: "End room for everyone",
+  },
+  discard: {
+    title: "Discard this upload?",
+    description:
+      "This will stop the video for everyone and remove uploaded media.",
+    cancel: "Keep video",
+    accept: "Confirm discard",
+  },
+};
 
 /**
  * Uses a native modal dialog to contain focus and support Escape. The cancel
@@ -44,20 +68,14 @@ export default function RoomConfirmation({
         cancel();
       }}
     >
-      <h2 id={titleId}>
-        {action === "leave" ? "Leave this room?" : "End this room?"}
-      </h2>
-      <p id={descriptionId}>
-        {action === "leave"
-          ? "Another connected participant will become the host if one is available."
-          : "Everyone will be disconnected, and the invitation will stop working."}
-      </p>
+      <h2 id={titleId}>{prompts[action].title}</h2>
+      <p id={descriptionId}>{prompts[action].description}</p>
       <div className="room-actions">
         <Button ref={cancelButton} onClick={cancel}>
-          Cancel
+          {prompts[action].cancel}
         </Button>
-        <Button disabled={pending} onClick={confirm}>
-          {action === "leave" ? "Leave room" : "End room for everyone"}
+        <Button className="button-danger" disabled={pending} onClick={confirm}>
+          {prompts[action].accept}
         </Button>
       </div>
     </dialog>

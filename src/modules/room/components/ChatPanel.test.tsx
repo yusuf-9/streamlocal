@@ -147,6 +147,7 @@ test("sending is blocked while disconnected but the draft is kept", () => {
   });
   const composer = screen.getByLabelText("Message");
   fireEvent.change(composer, { target: { value: "Draft" } });
+  expect(composer).toHaveProperty("disabled", true);
   expect(screen.getByRole("button", { name: "Send" })).toHaveProperty(
     "disabled",
     true,
