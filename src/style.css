@@ -492,6 +492,8 @@ summary {
 }
 
 .room-main {
+  --room-workspace-height: max(620px, calc(100dvh - 128px));
+
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
   gap: 20px;
@@ -502,6 +504,8 @@ summary {
 }
 
 .room-stage {
+  --video-stage-height: calc(var(--room-workspace-height) - 40px);
+
   container-type: inline-size;
 }
 
@@ -608,8 +612,7 @@ summary {
   flex-direction: column;
   gap: 14px;
   min-width: 0;
-  min-height: 620px;
-  height: calc(100vh - 128px);
+  height: var(--room-workspace-height);
 }
 
 .room-sidebar-chat:not([hidden]) {
@@ -794,6 +797,7 @@ summary {
   display: flex;
   flex-direction: column;
   flex: 1;
+  min-width: 0;
   min-height: 260px;
 }
 
@@ -936,10 +940,11 @@ summary {
 
 .room-media-waiting .upload-stage {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   justify-items: center;
-  min-height: clamp(240px, 38cqw, 380px);
-  padding: clamp(14px, 4cqw, 36px);
+  min-height: var(--video-stage-height);
+  padding: clamp(12px, 2cqw, 24px) clamp(14px, 4cqw, 36px);
   border: 1px solid var(--border);
   border-radius: 12px;
   background-color: var(--waiting-background);
@@ -956,7 +961,6 @@ summary {
 
 .room-media-waiting .upload-panel {
   max-width: 29rem;
-  gap: 14px;
   padding: clamp(14px, 4cqw, 24px);
 }
 
@@ -1015,11 +1019,16 @@ summary {
 .upload-tracks,
 .upload-tracks label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   min-width: 0;
 }
 
 .upload-tracks select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: 40px;
   padding: 5px 8px;
   border: 1px solid var(--input-border);
@@ -1091,7 +1100,9 @@ summary {
 .video-player {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
   min-width: 0;
+  min-height: var(--video-stage-height);
   color-scheme: dark;
   accent-color: var(--accent);
   background: #0b120e;
@@ -1103,10 +1114,11 @@ summary {
   display: grid;
   min-height: 0;
   overflow: hidden;
-  aspect-ratio: 16 / 9;
 }
 
 .video-player video {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
@@ -1201,13 +1213,9 @@ summary {
   grid-template-rows: minmax(0, 1fr);
   width: 100%;
   height: 100%;
+  min-height: 0;
   border: 0;
   border-radius: 0;
-}
-
-.video-player:fullscreen .video-screen {
-  aspect-ratio: auto;
-  max-height: none;
 }
 
 .video-player:fullscreen .video-controls {
@@ -1394,8 +1402,11 @@ summary {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .room-stage {
+    --video-stage-height: max(240px, 56.25cqw);
+  }
+
   .room-sidebar {
-    min-height: 0;
     height: 420px;
   }
 }
@@ -1419,8 +1430,8 @@ summary {
     width: auto;
   }
 
-  .video-screen {
-    max-height: 60vh;
+  .room-stage {
+    --video-stage-height: min(56.25cqw, 60dvh);
   }
 }
 

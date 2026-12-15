@@ -169,6 +169,9 @@ export default function VideoUpload({ connected, settings, send }: Props) {
               <div>
                 <strong>{video.filename}</strong>
                 <p>{upload.status[0] + upload.status.slice(1).toLowerCase()}</p>
+                {snapshot?.playback.status === "IDLE" && !host && (
+                  <p>Playback starts as soon as enough video is available.</p>
+                )}
               </div>
             </div>
             <progress
@@ -203,6 +206,9 @@ export default function VideoUpload({ connected, settings, send }: Props) {
                   : "Waiting for video"}
               </h3>
               {!host && <p>Playback starts when the host’s video is ready.</p>}
+              {host && !source && !starting && (
+                <p>Choose an MP4, MOV, MKV or WebM video to get started.</p>
+              )}
             </div>
           </div>
         )}
@@ -278,7 +284,7 @@ export default function VideoUpload({ connected, settings, send }: Props) {
                       })}
                     </div>
                     <p>
-                      Confirm your tracks before processing. A completed video
+                      Confirm your tracks before starting. A completed video
                       cannot be replaced.
                     </p>
                     <Button
@@ -294,8 +300,8 @@ export default function VideoUpload({ connected, settings, send }: Props) {
             )}
             {(source || starting) && (
               <p className="upload-note">
-                Keep this tab open and in the foreground. Refreshing prevents
-                recovery.
+                Keep this tab open and in the foreground during upload. If you
+                refresh or close the tab, the upload can’t resume.
               </p>
             )}
             <div className="room-actions upload-actions">
