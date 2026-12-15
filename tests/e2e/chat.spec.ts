@@ -252,7 +252,10 @@ test("mobile tabs retain drafts and count only new chat until opened", async ({
   baseURL,
 }) => {
   if (!baseURL) throw new Error("Expected loopback");
-  const host = await browser.newPage({ baseURL });
+  const host = await browser.newPage({
+    baseURL,
+    viewport: { width: 1280, height: 800 },
+  });
   const guest = await browser.newPage({
     baseURL,
     viewport: { width: 390, height: 844 },
@@ -267,8 +270,11 @@ test("mobile tabs retain drafts and count only new chat until opened", async ({
     const people = await host.locator(".participant-list").boundingBox();
     const chat = await host.locator(".chat-panel").boundingBox();
     if (!video || !people || !chat) throw new Error("Missing desktop panels");
-    expect(chat.x).toBeGreaterThan(video.x + video.width);
+    expect(video.x).toBe(26);
+    expect(chat.x - (video.x + video.width)).toBe(20);
+    expect(chat.width).toBe(340);
     expect(chat.y).toBeGreaterThan(people.y);
+    await expect(host.locator(".room-sidebar")).toHaveCSS("height", "672px");
     await guest.goto(host.url());
     await admit(guest, "Lin", "Join room");
     const draft = guest.getByLabel("Message");
@@ -289,6 +295,7 @@ test("mobile tabs retain drafts and count only new chat until opened", async ({
     ]) {
       await guest.setViewportSize(viewport);
       await expect(tab).toHaveAttribute("aria-selected", "true");
+      await expect(guest.locator(".room-sidebar")).toHaveCSS("height", "420px");
       expect(
         await guest.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(viewport.width);

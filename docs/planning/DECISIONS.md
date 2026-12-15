@@ -47,3 +47,7 @@ The owner approved C-01 through C-06 and the foundation-only cutover on 2026-12-
 The owner directed removal of `If-Match` from browser uploads on 2026-12-15. Per-object presigned PUTs are unconditional. Grants carry object URLs and expiration, and authorization does not create R2 placeholders. This supersedes the conditional-write mechanism in VIDEO and the earlier OQ-02 evidence.
 
 Discard and termination still revoke application access, delete the affected R2 prefix and schedule a durable sweep for five minutes after the latest grant expires. An already issued PUT can recreate an object after deletion, including user media that commits after the delayed sweep. A deployed bucket's `rooms/` lifecycle rule is the backstop for those objects. See OQ-02 for the remaining deployment verification.
+
+## M6 room toolbar refinement
+
+The owner directed removal of the Room information action and popover on 2026-12-15. Show creation and expiry timestamps inline below the room media, with the explanation that expiry applies even when the room is empty. This supersedes the popover requirement in UX §2 while preserving the timestamps and expiry rule in the PRD.

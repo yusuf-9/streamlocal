@@ -1,3 +1,4 @@
+import { Mic, MicOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { participantTime, videoTime } from "@/shared/media/playback";
 import Button from "@/common/components/Button";
@@ -68,12 +69,23 @@ export default function RoomOverview({
             active ? "room-media-stack" : "room-media-stack room-media-waiting"
           }
         >
-          {active ? (
-            <section className="room-player" aria-label="Video">
-              {video}
-            </section>
-          ) : null}
+          {active ? video : null}
           {upload}
+        </div>
+        <div className="room-lifecycle">
+          <dl className="room-dates">
+            <div>
+              <dt>Created</dt>
+              <dd>{timestamp(room.createdAt)}</dd>
+            </div>
+            <div>
+              <dt>Expires</dt>
+              <dd>{timestamp(room.expiresAt)}</dd>
+            </div>
+          </dl>
+          <p>
+            The room expires at the time shown above, even when it is empty.
+          </p>
         </div>
       </div>
       <div>
@@ -127,14 +139,23 @@ export default function RoomOverview({
                     </span>
                     <div className="participant-name">
                       <strong>{participant.displayName}</strong>
-                      {participant.id === room.hostParticipantId && (
-                        <span className="participant-label">Host</span>
-                      )}
-                      {participant.id === selfParticipantId && (
-                        <span className="participant-label">You</span>
-                      )}
+                      <div className="participant-labels">
+                        {participant.id === room.hostParticipantId && (
+                          <span>Host</span>
+                        )}
+                        {participant.id === selfParticipantId && (
+                          <span>You</span>
+                        )}
+                      </div>
                     </div>
-                    <span className="participant-status">
+                    <span
+                      className="participant-status"
+                      title={
+                        participant.status === "DISCONNECTED"
+                          ? "Disconnected. Waiting to reconnect."
+                          : undefined
+                      }
+                    >
                       {participant.status === "CONNECTED"
                         ? "Connected"
                         : "Reconnecting"}
@@ -223,35 +244,21 @@ function VoiceIndicator({
         ? "UNAVAILABLE"
         : session?.micStatus;
 
+  const micLabel = microphoneStatusLabel[micStatus ?? "UNAVAILABLE"];
+  const MicIcon = micStatus === "UNMUTED" ? Mic : MicOff;
+
   return (
     <div className="participant-voice">
-      <span>{microphoneStatusLabel[micStatus ?? "UNAVAILABLE"]}</span>
+      <span
+        className="participant-mic"
+        data-active={micStatus === "UNMUTED"}
+        title={micLabel}
+      >
+        <MicIcon size={15} aria-hidden="true" />
+        <span className="sr-only">{micLabel}</span>
+      </span>
       {status && <span>{voiceStatusLabel[status]}</span>}
       {speaking && <span>Speaking</span>}
     </div>
-  );
-}
-
-/**
- * Shows the authoritative room dates in the room toolbar.
- */
-export function RoomInformation({ room }: { room: RoomSnapshot["room"] }) {
-  return (
-    <details className="room-information">
-      <summary>Room information</summary>
-      <div className="room-panel">
-        <dl className="room-dates">
-          <div>
-            <dt>Created</dt>
-            <dd>{timestamp(room.createdAt)}</dd>
-          </div>
-          <div>
-            <dt>Expires</dt>
-            <dd>{timestamp(room.expiresAt)}</dd>
-          </div>
-        </dl>
-        <p>The room expires at the time shown above, even when it is empty.</p>
-      </div>
-    </details>
   );
 }

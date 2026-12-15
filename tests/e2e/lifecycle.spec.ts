@@ -72,8 +72,28 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
     );
     expect(invitation).toBe(host.url());
     expect(new URL(invitation).search).toBe("");
-    await host.getByText("Room information").click();
+    await expect(
+      host.locator(".room-header").getByText("Room information"),
+    ).toHaveCount(0);
     await expect(host.getByText("Expires", { exact: true })).toBeVisible();
+    const theme = host.getByRole("button", { name: /^Theme:/ });
+    await expect(theme).toHaveAccessibleName(/Theme: System/);
+    await theme.press("Space");
+    await expect(host.locator("html")).toHaveCSS("color-scheme", "light");
+    const waiting = host.locator(".room-media-waiting .upload-panel");
+    await expect(waiting).toHaveCSS("background-color", "rgb(229, 238, 225)");
+    await expect(theme).toBeFocused();
+    await theme.press("Enter");
+    await expect(host.locator("html")).toHaveCSS("color-scheme", "dark");
+    await expect(waiting).toHaveCSS("background-color", "rgb(17, 27, 20)");
+    await theme.press("Enter");
+    await expect(theme).toHaveAccessibleName(/Theme: System/);
+    const hostRow = host.getByRole("listitem").filter({
+      has: host.getByText("Ada", { exact: true }),
+    });
+    await expect(hostRow.getByText("Host", { exact: true })).toBeVisible();
+    await expect(hostRow.getByText("You", { exact: true })).toBeVisible();
+    await expect(hostRow.getByText("Connected", { exact: true })).toBeVisible();
 
     let admissions = 0;
     viewer.on("request", (request) => {
@@ -123,15 +143,23 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
     await expect(
       fresh.getByRole("heading", { name: "Join a watch room" }),
     ).toBeVisible();
+    await host.setViewportSize({ width: 390, height: 844 });
     await host.getByRole("button", { name: "Leave room" }).click();
     const leave = host.getByRole("dialog");
     await expect(leave).toBeVisible();
     await expect(leave.getByRole("button", { name: "Cancel" })).toBeFocused();
+    const leaveSize = await leave.boundingBox();
     await host.keyboard.press("Escape");
     await expect(
       host.getByRole("button", { name: "Leave room" }),
     ).toBeFocused();
     await expect(host).toHaveURL(invitation);
+    await host.getByRole("button", { name: "End room", exact: true }).click();
+    const end = host.getByRole("dialog", { name: "End this room?" });
+    await expect(end.getByRole("button", { name: "Cancel" })).toBeFocused();
+    const endSize = await end.boundingBox();
+    expect(endSize).toEqual(leaveSize);
+    await host.keyboard.press("Escape");
     await host.getByRole("button", { name: "Leave room" }).click();
     await leave.getByRole("button", { name: "Leave room" }).click();
     await expect(host).toHaveURL(baseURL + "/");

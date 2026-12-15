@@ -10,13 +10,13 @@ import Button from "@/common/components/Button";
 import type { PublicSettings } from "@/shared/config/settings";
 import { uuidSchema } from "@/shared/contracts/domain";
 import type { AdmissionResponse } from "@/shared/contracts/http";
-import ThemeSelect from "@/modules/theme/ThemeSelect";
+import ThemeButton from "@/modules/theme/ThemeButton";
 import RoomStoreProvider from "./contexts/store.provider";
 import { useRoomStore } from "./contexts/store.context";
 import { useRoomConnection } from "./hooks/use-room-connection";
 import { useVoiceConnection } from "./hooks/use-voice-connection";
 import RoomConfirmation from "./components/RoomConfirmation";
-import RoomOverview, { RoomInformation } from "./components/RoomOverview";
+import RoomOverview from "./components/RoomOverview";
 
 interface RoomScope {
   roomId: string;
@@ -33,7 +33,7 @@ export default function Room({ settings }: { settings: PublicSettings }) {
   if (!id.success)
     return (
       <main className="room-shell">
-        <ThemeSelect />
+        <ThemeButton />
         <RoomUnavailable text="This room link is invalid." />
       </main>
     );
@@ -61,7 +61,7 @@ function RoomEntry({ roomId, settings }: RoomScope) {
     <main className="room-admission">
       <header className="room-admission-header">
         <Brand />
-        <ThemeSelect />
+        <ThemeButton />
       </header>
       <section className="join-card">
         <Link to="/" className="join-back">
@@ -119,7 +119,7 @@ function ConnectedRoom({
   if (terminal) {
     return (
       <main className="room-shell">
-        <ThemeSelect />
+        <ThemeButton />
         {controller.state === "closed" ? (
           <>
             <h1>Room closed</h1>
@@ -159,27 +159,45 @@ function ConnectedRoom({
             </small>
           )}
         </div>
+        <ThemeButton />
         <div className="room-actions">
-          <ThemeSelect />
-          <Button disabled={!snapshot} onClick={controller.copyInvitation}>
-            <Link2 size={16} aria-hidden="true" /> Copy invitation
+          <Button
+            aria-label="Copy invitation"
+            title="Copy invitation"
+            disabled={!snapshot}
+            onClick={controller.copyInvitation}
+          >
+            <Link2 size={16} aria-hidden="true" /> Invite
           </Button>
           {voice.view?.capture === "available" && (
-            <Button aria-pressed={voice.view.muted} onClick={voice.toggleMute}>
+            <Button
+              aria-label={
+                voice.view.muted ? "Unmute microphone" : "Mute microphone"
+              }
+              title={voice.view.muted ? "Unmute microphone" : "Mute microphone"}
+              aria-pressed={voice.view.muted}
+              onClick={voice.toggleMute}
+            >
               {voice.view.muted ? (
-                <MicOff size={16} aria-hidden="true" />
-              ) : (
                 <Mic size={16} aria-hidden="true" />
+              ) : (
+                <MicOff size={16} aria-hidden="true" />
               )}
-              {voice.view.muted ? "Unmute microphone" : "Mute microphone"}
+              {voice.view.muted ? "Unmute" : "Mute"}
             </Button>
           )}
           {voice.view?.capture === "unavailable" && (
-            <Button onClick={voice.capture}>Enable microphone</Button>
+            <Button
+              aria-label="Enable microphone"
+              title="Enable microphone"
+              onClick={voice.capture}
+            >
+              Enable mic
+            </Button>
           )}
-          {snapshot && <RoomInformation room={snapshot.room} />}
           <Button
             className="button-danger button-ghost"
+            aria-label="Leave room"
             disabled={busy}
             onClick={() =>
               host
@@ -187,7 +205,8 @@ function ConnectedRoom({
                 : void controller.request("room.leave")
             }
           >
-            <LogOut size={16} aria-hidden="true" /> Leave room
+            <LogOut className="room-leave-icon" size={16} aria-hidden="true" />
+            Leave
           </Button>
           {host && (
             <Button

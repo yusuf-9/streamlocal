@@ -16,7 +16,11 @@ interface Props {
  * repeated snapshots from the count.
  */
 export default function RoomSidebar({ snapshot, participants, chat }: Props) {
-  const [query] = useState(() => window.matchMedia("(max-width: 60rem)"));
+  const [query] = useState(() =>
+    window.matchMedia(
+      "(max-width: 700px), (max-width: 60rem) and (max-height: 500px)",
+    ),
+  );
   const [compact, setCompact] = useState(query.matches);
   const [hiddenSince, setHiddenSince] = useState<number | null>(null);
   useEffect(() => {
@@ -85,6 +89,7 @@ export default function RoomSidebar({ snapshot, participants, chat }: Props) {
               }}
             >
               {tab}
+              {tab === "Participants" && ` (${snapshot.participants.length})`}
               {tab === "Chat" && unread > 0 && (
                 <span aria-live="polite"> ({unread} unread)</span>
               )}
@@ -93,7 +98,9 @@ export default function RoomSidebar({ snapshot, participants, chat }: Props) {
         </div>
       )}
       <div {...panelProps("Participants")}>{participants}</div>
-      <div {...panelProps("Chat")}>{chat(selected === "Chat")}</div>
+      <div className="room-sidebar-chat" {...panelProps("Chat")}>
+        {chat(selected === "Chat")}
+      </div>
     </div>
   );
 }

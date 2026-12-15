@@ -171,7 +171,7 @@ export default function VideoUpload({ connected, settings, send }: Props) {
             value={upload.totalSegments ? upload.uploadedSegments : undefined}
             max={upload.totalSegments ?? 1}
           />
-          <p>
+          <p className="upload-progress-label">
             {Math.floor(video.availableDurationSeconds)} of{" "}
             {Math.ceil(video.durationSeconds)} seconds available
           </p>

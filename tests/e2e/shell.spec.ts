@@ -93,7 +93,9 @@ test("persists only theme and keeps distinct browser contexts independent", asyn
   try {
     const separate = await other.newPage();
     await separate.goto(room);
-    await expect(separate.getByLabel("Theme")).toHaveValue("system");
+    await expect(
+      separate.getByRole("button", { name: /^Theme: System/ }),
+    ).toBeVisible();
     expect(
       await separate.evaluate(() => [
         localStorage.length,

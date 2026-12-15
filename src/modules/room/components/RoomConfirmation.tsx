@@ -74,7 +74,11 @@ export default function RoomConfirmation({
         <Button ref={cancelButton} onClick={cancel}>
           {prompts[action].cancel}
         </Button>
-        <Button className="button-danger" disabled={pending} onClick={confirm}>
+        <Button
+          className="button-danger room-dialog-confirm"
+          disabled={pending}
+          onClick={confirm}
+        >
           {prompts[action].accept}
         </Button>
       </div>

@@ -314,7 +314,13 @@ test("a listener enables the microphone later and keeps mute after voice replace
     await expect(
       guest.getByRole("button", { name: "Unmute microphone" }),
     ).toBeVisible();
+    await expect(
+      guest
+        .getByRole("button", { name: "Unmute microphone" })
+        .locator(".lucide-mic"),
+    ).toBeVisible();
     await expect(host.getByText("Mic muted", { exact: true })).toBeVisible();
+    await expect(guestRow.locator(".lucide-mic-off")).toBeVisible();
     rejectReplacements = true;
     await guest.evaluate(() =>
       window.dispatchEvent(new Event("fixture-fail-voice")),
