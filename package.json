@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build && vite build --config vite.prerender.config.ts && node dist/prerender/prerender.js",
     "preview": "vite preview",
     "deploy": "CLOUDFLARE_ENV=development npm run build && wrangler deploy",
+    "deploy:load-envs": "node scripts/deploy-load-envs.mjs",
     "deploy:production": "CLOUDFLARE_ENV=production npm run build && wrangler deploy",
     "typecheck": "tsc -b",
     "lint": "eslint . --max-warnings=0",

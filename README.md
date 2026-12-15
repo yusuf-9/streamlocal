@@ -74,9 +74,15 @@ For local development copy `.dev.vars.example` to ignored `.dev.vars` and fill i
 
 ## Deploying and updating
 
-Sign in with `npx wrangler login`. For each name in `.dev.vars.example`, use the interactive [Worker Secrets](https://developers.cloudflare.com/workers/configuration/secrets/) command, for example `npx wrangler secret put JWT_SECRET --config wrangler.jsonc --env production`. Supply only production values. Review the target account, bindings, hostname, widget and bucket before deployment.
+Sign in with `npx wrangler login` and confirm the account with `npx wrangler whoami`. Put the production values for every key in `.dev.vars.example` in your ignored `.env.production`. Then run:
 
-Run the local gates above, then `CLOUDFLARE_ENV=production npm run build`. Inspect the configuration referenced by `.wrangler/deploy/config.json` for the production name, variables and bindings. Run `npm run deploy:production` to rebuild and deploy manually. The plain `npm run deploy` targets development. Verify direct public navigation and room admission on HTTPS. Test two browsers, microphone access, upload, playback, CORS and termination. Check SFU closure and bucket cleanup after outstanding writes.
+- `npm run deploy:load-envs -- --first-deploy` to validate the file, build for production and upload the code and secrets together.
+- `npm run deploy:load-envs` for an existing Worker when you want to upload every listed secret before deploying the build. [Each secret upload deploys a new Worker version immediately](https://developers.cloudflare.com/workers/configuration/secrets/#via-wrangler).
+- `npm run deploy:production` for code updates that use the Worker Secrets already installed.
+
+Review the target account, bindings, hostname, widget and bucket before deployment.
+
+Run the local gates above, then `CLOUDFLARE_ENV=production npm run build`. Inspect the configuration referenced by `.wrangler/deploy/config.json` for the production name, variables and bindings. The plain `npm run deploy` targets development. The build command only builds. Verify direct public navigation and room admission on HTTPS. Test two browsers, microphone access, upload, playback, CORS and termination. Check SFU closure and bucket cleanup after outstanding writes.
 
 For updates, review configuration, dependencies and migrations, run `npm ci`, repeat the gates, rebuild and redeploy. Preserve the Durable Object namespace and migration history. Before replacing an incompatible prototype, drain old rooms and outstanding media writes or use an approved migration per [ADR 0002](docs/adr/0002-m0-foundation-layout.md).
 
