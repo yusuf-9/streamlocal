@@ -1,51 +1,64 @@
 import { expect, test, vi } from "vitest";
-import { publicDefines } from "./compiler-settings";
+import { unstable_readConfig } from "wrangler";
+import { workerDefines, publicDefines } from "./compiler-settings";
 
-function decode(defines: Record<string, string>): Record<string, unknown> {
-  return JSON.parse(defines.__STREAMLOCAL_PUBLIC_CONFIG__);
-}
-
-test("local builds compile the Wrangler vars and .dev.vars that wrangler dev provides", () => {
-  const defines = publicDefines(
-    {},
-    {
-      readConfig: () => ({
-        vars: { APP_ENV: "development", ROOM_MAX_PARTICIPANTS: 4 },
-      }),
-      readEnvFile: () => ({ TURNSTILE_SITE_KEY: "local-site-key" }),
-    },
+test("the selected environment overrides the default values in Wrangler", () => {
+  const options = { environment: "production" };
+  const production = unstable_readConfig({
+    config: "wrangler.jsonc",
+    env: options.environment,
+  });
+  const mediaBucket = production.r2_buckets.find(
+    ({ binding }) => binding === "MEDIA",
+  )?.bucket_name;
+  expect(mediaBucket).toBeTruthy();
+  const worker = JSON.parse(
+    workerDefines(options).__STREAMLOCAL_WORKER_CONFIG__,
   );
-  expect(decode(defines)).toMatchObject({
-    maxParticipants: 4,
-    turnstileSiteKey: "local-site-key",
+  const browser = JSON.parse(
+    publicDefines(options).__STREAMLOCAL_PUBLIC_CONFIG__,
+  );
+
+  expect(worker).toMatchObject({
+    settings: {
+      environment: "production",
+      maxParticipants: 20,
+      signedMediaUrlTtlSeconds: 90,
+    },
+    mediaBucket,
+  });
+  expect(browser).toMatchObject({ maxParticipants: 20 });
+  expect(browser).not.toHaveProperty("signedMediaUrlTtlSeconds");
+  expect(browser).not.toHaveProperty("mediaBucket");
+});
+
+test("browser fixtures use their own site key and R2 binding", () => {
+  const options = { config: "tests/e2e/wrangler.jsonc" };
+  expect(
+    JSON.parse(publicDefines(options).__STREAMLOCAL_PUBLIC_CONFIG__),
+  ).toMatchObject({
+    turnstileSiteKey: "local-browser-fixture",
+  });
+  expect(
+    JSON.parse(workerDefines(options).__STREAMLOCAL_WORKER_CONFIG__),
+  ).toMatchObject({
+    mediaBucket: "streamlocal-browser-test",
   });
 });
 
-test("named deployments ignore .dev.vars because Wrangler does not upload it", () => {
-  const readEnvFile = vi.fn(() => ({ TURNSTILE_SITE_KEY: "local-site-key" }));
-  const readConfig = vi.fn((options: { env?: string }) => {
-    expect(options.env).toBe("production");
-    return { vars: { APP_ENV: "production", ROOM_MAX_PARTICIPANTS: 6 } };
-  });
-  const defines = publicDefines(
-    { CLOUDFLARE_ENV: "production" },
-    { readConfig, readEnvFile },
-  );
-  expect(readEnvFile).not.toHaveBeenCalled();
-  expect(decode(defines)).toMatchObject({
-    maxParticipants: 6,
-    turnstileSiteKey: null,
-  });
-});
-
-test("only allowlisted public settings reach the browser bundle", () => {
-  const defines = publicDefines(
-    { JWT_SECRET: "fixture-jwt", TURNSTILE_SECRET_KEY: "fixture-secret" },
-    {
-      readConfig: () => ({ vars: {} }),
-      readEnvFile: () => ({ JWT_SECRET: "fixture-jwt" }),
-    },
-  );
-  expect(defines.__STREAMLOCAL_PUBLIC_CONFIG__).not.toContain("fixture-jwt");
-  expect(defines.__STREAMLOCAL_PUBLIC_CONFIG__).not.toContain("fixture-secret");
+test("shell settings do not override Wrangler defaults or select a fixture environment", () => {
+  vi.stubEnv("ROOM_MAX_PARTICIPANTS", "99");
+  vi.stubEnv("CLOUDFLARE_ENV", "production");
+  try {
+    const options = { config: "tests/integration/wrangler.jsonc" };
+    const worker = JSON.parse(
+      workerDefines(options).__STREAMLOCAL_WORKER_CONFIG__,
+    );
+    expect(worker).toMatchObject({
+      settings: { environment: "development", maxParticipants: 3 },
+      mediaBucket: "streamlocal-test-local",
+    });
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

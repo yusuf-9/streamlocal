@@ -1,11 +1,11 @@
 import { fileURLToPath, URL } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-import { publicDefines } from "./scripts/compiler-settings";
+import { buildTarget, publicDefines } from "./scripts/compiler-settings";
 
 export default defineConfig(({ mode }) => ({
   plugins: [react()],
-  define: publicDefines(),
+  define: publicDefines(buildTarget(mode)),
   envPrefix: [],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   build: {

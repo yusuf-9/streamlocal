@@ -17,7 +17,31 @@
       "/playlists/*",
     ],
   },
-  "vars": { "APP_ENV": "development" },
+  // Shared defaults. Named builds apply their own vars over these values.
+  "vars": {
+    "APP_SETTINGS": {
+      "APP_ENV": "development",
+      "ROOM_MAX_PARTICIPANTS": 20,
+      "ROOM_TTL_SECONDS": 86400,
+      "PARTICIPANT_RECONNECT_GRACE_SECONDS": 120,
+      "CHAT_MAX_MESSAGE_LENGTH": 2000,
+      "WS_REQUEST_TIMEOUT_MS": 15000,
+      "VIDEO_MAX_FILE_SIZE_BYTES": 2000000000,
+      "VIDEO_INITIAL_BUFFER_SECONDS": 60,
+      "VIDEO_SEGMENT_DURATION_SECONDS": 6,
+      "VIDEO_UPLOAD_CONCURRENCY": 4,
+      "VIDEO_UPLOAD_MAX_RETRIES": 3,
+      "PLAYBACK_REPORT_INTERVAL_SECONDS": 5,
+      "VOICE_TURN_CREDENTIAL_TTL_SECONDS": 86400,
+      "VOICE_MAX_RECOVERY_ATTEMPTS": 3,
+      "VOICE_RECOVERY_INTERVAL_MS": 2000,
+      "VOICE_ACTIVITY_SAMPLE_INTERVAL_MS": 100,
+      "VOICE_ACTIVITY_HOLD_DURATION_MS": 300,
+      "VOICE_ACTIVITY_RMS_THRESHOLD": 0.02,
+      "R2_UPLOAD_URL_TTL_SECONDS": 300,
+      "R2_MEDIA_URL_TTL_SECONDS": 90,
+    },
+  },
   "durable_objects": {
     "bindings": [{ "name": "ROOMS", "class_name": "Room" }],
   },
@@ -26,7 +50,11 @@
   "env": {
     "development": {
       "name": "streamlocal-development",
-      "vars": { "APP_ENV": "development" },
+      "vars": {
+        "APP_SETTINGS": {
+          "TURNSTILE_SITE_KEY": "0x4AAAAAAGpfCTERCByMIkJk",
+        },
+      },
       "durable_objects": {
         "bindings": [{ "name": "ROOMS", "class_name": "Room" }],
       },
@@ -34,7 +62,7 @@
     },
     "production": {
       "name": "streamlocal-production",
-      "vars": { "APP_ENV": "production" },
+      "vars": { "APP_SETTINGS": { "APP_ENV": "production" } },
       "durable_objects": {
         "bindings": [{ "name": "ROOMS", "class_name": "Room" }],
       },

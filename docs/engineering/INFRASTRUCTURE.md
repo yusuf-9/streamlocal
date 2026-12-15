@@ -8,7 +8,7 @@ Maintain local development and production only. Manually provision Cloudflare Re
 
 Use separate local and production credentials. Store local secrets in gitignored `.dev.vars`; provide `.dev.vars.example` with placeholders. Configure production secrets with `wrangler secret put`. Never expose infrastructure credentials in client configuration. Deploy manually with `wrangler deploy` (or the npm deploy script). No GitHub Actions or CI/CD pipeline in V1.
 
-For a deployed bucket, allow the exact browser origin, methods `GET` and `PUT`, and request headers `Content-Type`, `Cache-Control`, and `Range` in R2 CORS. Use the same bucket for the Worker's `MEDIA` binding and S3 signing settings. A private bucket does not need an R2 public URL or custom domain. Configure a bucket lifecycle expiry rule for the `rooms/` prefix with an age longer than the configured room lifetime as a backstop for media that arrives after the delayed cleanup sweep. Room alarms still perform normal deletion. See [R2 lifecycle rules](https://developers.cloudflare.com/r2/buckets/object-lifecycles/).
+For a deployed bucket, allow the exact browser origin, methods `GET` and `PUT`, and request headers `Content-Type`, `Cache-Control`, and `Range` in R2 CORS. Set the bucket name on the Worker's `MEDIA` binding. The S3 signer takes its bucket name from that binding's configuration. A private bucket does not need an R2 public URL or custom domain. Configure a bucket lifecycle expiry rule for the `rooms/` prefix with an age longer than the configured room lifetime as a backstop for media that arrives after the delayed cleanup sweep. Room alarms still perform normal deletion. See [R2 lifecycle rules](https://developers.cloudflare.com/r2/buckets/object-lifecycles/).
 
 ## Local quality gates
 
@@ -42,7 +42,7 @@ Hooks invoke the scripts instead of duplicating commands.
 | CHAT_MAX_MESSAGE_LENGTH             |    2000 |
 | WS_REQUEST_TIMEOUT_MS               |   15000 |
 
-All values are deployment-configurable; validate at initialization. Participant capacity includes disconnected participants within their grace period. No global room limit or application-level rate limiting. Other video, voice and security configuration remains governed by the corresponding specifications. The default video source limit is 2 GB (2,000,000,000 bytes).
+Define the application defaults under top-level `vars.APP_SETTINGS` in `wrangler.jsonc`. The application build merges them with the selected environment’s `vars.APP_SETTINGS` and validates the result before compiling the Worker and the public browser settings. Participant capacity includes disconnected participants within their grace period. No global room limit or application-level rate limiting. Other video, voice and security configuration remains governed by the corresponding specifications. The default video source limit is 2 GB (2,000,000,000 bytes).
 
 ## Self-hosting documentation
 

@@ -1,10 +1,15 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
+import { workerDefines } from "./scripts/compiler-settings";
+
+const config = "tests/integration/wrangler.jsonc";
+
 export default defineConfig({
+  define: workerDefines({ config }),
   plugins: [
     cloudflareTest({
-      wrangler: { configPath: "./tests/integration/wrangler.jsonc" },
+      wrangler: { configPath: config },
       remoteBindings: false,
     }),
   ],

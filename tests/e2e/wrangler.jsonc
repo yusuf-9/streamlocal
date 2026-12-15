@@ -17,8 +17,7 @@
     ],
   },
   "vars": {
-    "APP_ENV": "development",
-    "TURNSTILE_SITE_KEY": "local-browser-fixture",
+    "APP_SETTINGS": { "TURNSTILE_SITE_KEY": "local-browser-fixture" },
   },
   "durable_objects": {
     "bindings": [{ "name": "ROOMS", "class_name": "Room" }],

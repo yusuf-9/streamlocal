@@ -1,3 +1,4 @@
+import { workerDeployment } from "../../worker/core/config/deployment";
 import { Room } from "../../worker/core/rooms";
 import { SessionService } from "../../worker/core/auth";
 import { roomTransport } from "../../worker/core/rooms/service";
@@ -36,7 +37,6 @@ export class TestRoom extends Room {
       {
         ...env,
         JWT_SECRET: FIXTURE_SECRET,
-        R2_BUCKET_NAME: "fixture",
         R2_ACCESS_KEY_ID: "fixture",
         R2_ACCOUNT_ID: "fixture",
         R2_SECRET_ACCESS_KEY: "fixture",
@@ -103,7 +103,7 @@ export default {
       sessions: new SessionService(FIXTURE_SECRET, () => NOW),
       rooms: roomTransport(env.ROOMS),
       signMedia: async (key, ttl) => `https://media.invalid/${key}?ttl=${ttl}`,
-      mediaTtlSeconds: 90,
+      mediaTtlSeconds: workerDeployment().settings.signedMediaUrlTtlSeconds,
       clock: () => NOW,
       randomId: () => crypto.randomUUID(),
       turnstile: {

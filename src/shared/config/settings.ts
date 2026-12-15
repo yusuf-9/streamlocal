@@ -1,47 +1,40 @@
 import { z } from "zod";
 
-const numberValue = (schema: z.ZodNumber, fallback: number) =>
+const numberValue = (schema: z.ZodNumber) =>
   z.preprocess(
     (input) =>
       typeof input === "string" && input.trim() !== "" ? Number(input) : input,
-    schema.default(fallback),
+    schema,
   );
-const positive = (fallback: number) =>
-  numberValue(z.number().int().positive(), fallback);
-const nonnegative = (fallback: number) =>
-  numberValue(z.number().int().nonnegative(), fallback);
+const positive = numberValue(z.number().int().positive());
+const nonnegative = numberValue(z.number().int().nonnegative());
 
 const settingsSchema = z
   .object({
-    APP_ENV: z.enum(["development", "production"]).default("development"),
-    ROOM_MAX_PARTICIPANTS: positive(20),
-    ROOM_TTL_SECONDS: positive(86_400),
-    PARTICIPANT_RECONNECT_GRACE_SECONDS: positive(120),
-    CHAT_MAX_MESSAGE_LENGTH: positive(2_000),
-    WS_REQUEST_TIMEOUT_MS: positive(15_000),
-    VIDEO_MAX_FILE_SIZE_BYTES: positive(2_000_000_000),
-    VIDEO_INITIAL_BUFFER_SECONDS: positive(60),
-    VIDEO_SEGMENT_DURATION_SECONDS: positive(6),
-    VIDEO_UPLOAD_CONCURRENCY: positive(4),
-    VIDEO_UPLOAD_MAX_RETRIES: nonnegative(3),
-    PLAYBACK_REPORT_INTERVAL_SECONDS: positive(5),
+    APP_ENV: z.enum(["development", "production"]),
+    ROOM_MAX_PARTICIPANTS: positive,
+    ROOM_TTL_SECONDS: positive,
+    PARTICIPANT_RECONNECT_GRACE_SECONDS: positive,
+    CHAT_MAX_MESSAGE_LENGTH: positive,
+    WS_REQUEST_TIMEOUT_MS: positive,
+    VIDEO_MAX_FILE_SIZE_BYTES: positive,
+    VIDEO_INITIAL_BUFFER_SECONDS: positive,
+    VIDEO_SEGMENT_DURATION_SECONDS: positive,
+    VIDEO_UPLOAD_CONCURRENCY: positive,
+    VIDEO_UPLOAD_MAX_RETRIES: nonnegative,
+    PLAYBACK_REPORT_INTERVAL_SECONDS: positive,
     VOICE_TURN_CREDENTIAL_TTL_SECONDS: numberValue(
       z.number().int().min(1).max(172_800),
-      86_400,
     ),
-    VOICE_MAX_RECOVERY_ATTEMPTS: nonnegative(3),
-    VOICE_RECOVERY_INTERVAL_MS: positive(2_000),
-    VOICE_ACTIVITY_SAMPLE_INTERVAL_MS: positive(100),
-    VOICE_ACTIVITY_HOLD_DURATION_MS: nonnegative(300),
-    VOICE_ACTIVITY_RMS_THRESHOLD: numberValue(z.number().min(0).max(1), 0.02),
+    VOICE_MAX_RECOVERY_ATTEMPTS: nonnegative,
+    VOICE_RECOVERY_INTERVAL_MS: positive,
+    VOICE_ACTIVITY_SAMPLE_INTERVAL_MS: positive,
+    VOICE_ACTIVITY_HOLD_DURATION_MS: nonnegative,
+    VOICE_ACTIVITY_RMS_THRESHOLD: numberValue(z.number().min(0).max(1)),
     R2_UPLOAD_URL_TTL_SECONDS: numberValue(
       z.number().int().min(1).max(604_800),
-      300,
     ),
-    R2_MEDIA_URL_TTL_SECONDS: numberValue(
-      z.number().int().min(1).max(604_800),
-      90,
-    ),
+    R2_MEDIA_URL_TTL_SECONDS: numberValue(z.number().int().min(1).max(604_800)),
     TURNSTILE_SITE_KEY: z.string().trim().min(1).optional(),
   })
   .refine(
@@ -52,7 +45,7 @@ const settingsSchema = z
 export type Settings = ReturnType<typeof parseSettings>;
 
 /**
- * Validates deployment settings with the defaults shared by Worker and build.
+ * Validates deployment settings supplied through the Wrangler configuration.
  */
 export function parseSettings(input: unknown) {
   const parsed = settingsSchema.safeParse(input);
@@ -108,18 +101,4 @@ export function publicSettings(settings: Settings) {
     activityHoldDurationMs: settings.activityHoldDurationMs,
     activityRmsThreshold: settings.activityRmsThreshold,
   } as const;
-}
-
-/**
- * Rejects a Worker configuration whose public values differ from the compiled settings.
- */
-export function assertSettingsAgreement(
-  settings: Settings,
-  compiled: PublicSettings,
-): void {
-  const projected = publicSettings(settings);
-  for (const key of Object.keys(projected) as (keyof PublicSettings)[]) {
-    if (projected[key] !== compiled[key])
-      throw new Error("Public deployment settings disagree with the build.");
-  }
 }

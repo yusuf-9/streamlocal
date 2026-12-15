@@ -1,7 +1,4 @@
-import {
-  compiledPublicSettings,
-  developmentAssetFallback,
-} from "../src/shared/config/build-settings";
+import { developmentAssetFallback } from "../src/shared/config/build-settings";
 import { SessionService } from "./core/auth";
 import Config from "./core/config";
 import { Room } from "./core/rooms";
@@ -18,7 +15,7 @@ export default {
       return publicResponse(request, env.ASSETS, developmentAssetFallback());
     try {
       const clock = Date.now;
-      const config = new Config(env, compiledPublicSettings());
+      const config = new Config(env);
       const storage = new R2PrivateStorage(config, clock);
       const sessions = new SessionService(config.jwt.secret, clock);
       return new Server({

@@ -21,7 +21,9 @@ Use `npm run preview` to check the generated public HTML and room shell after a 
 
 ## Configuration
 
-Use `vars` in **the selected Wrangler environment** for non-secret settings. The Vite build exposes only the approved public projection, and the Worker rejects a mismatch before serving its API. Rebuild after changing public values. `APP_ENV` defaults to development, and `TURNSTILE_SITE_KEY` must match the widget used for admission.
+The top-level `vars.APP_SETTINGS` in [wrangler.jsonc](wrangler.jsonc) define the application defaults. To change a setting for one environment, add that key to `env.development.vars.APP_SETTINGS` or `env.production.vars.APP_SETTINGS`. For example, add `"ROOM_MAX_PARTICIPANTS": 10` to `env.development.vars.APP_SETTINGS` to allow 10 participants locally. Use `TURNSTILE_SITE_KEY` from the widget for each environment.
+
+The application build merges the selected environment's overrides with the defaults. The browser receives the public settings it uses, and the Worker and Room Durable Object use the same validated configuration. Rebuild and redeploy after changes. Use `.dev.vars` for local credentials and Worker Secrets for production credentials.
 
 | Setting                               |    Default |
 | ------------------------------------- | ---------: |
@@ -50,9 +52,9 @@ Use `vars` in **the selected Wrangler environment** for non-secret settings. The
 Use a Cloudflare account with access to Workers, SQLite Durable Objects, R2, Turnstile and Realtime. Keep local and production credentials and resources separate.
 
 1. Choose the application hostname. Set the Worker name in `wrangler.jsonc` under `env.production`. Keep the `ROOMS` binding to `Room`, the SQLite migration and the `ASSETS` routing rules. The build produces the client assets and a generated Wrangler configuration.
-2. Create a [Turnstile widget](https://developers.cloudflare.com/turnstile/get-started/widget-management/) for that hostname. Put the public `TURNSTILE_SITE_KEY` in `env.production.vars` and store the paired `TURNSTILE_SECRET_KEY` privately.
+2. Create a [Turnstile widget](https://developers.cloudflare.com/turnstile/get-started/widget-management/) for that hostname. Put the public `TURNSTILE_SITE_KEY` in `env.production.vars.APP_SETTINGS` and store the paired `TURNSTILE_SECRET_KEY` privately.
 3. Create a [Realtime SFU application](https://developers.cloudflare.com/realtime/sfu/) and a [TURN key](https://developers.cloudflare.com/realtime/turn/). Save the pairs as `REALTIME_SFU_APP_ID`, `REALTIME_SFU_APP_SECRET`, `REALTIME_TURN_KEY_ID` and `REALTIME_TURN_KEY_SECRET`.
-4. Create a private R2 bucket. Match `env.production.r2_buckets` binding `MEDIA` and `R2_BUCKET_NAME` exactly. Create [S3 credentials](https://developers.cloudflare.com/r2/api/tokens/) scoped to object read/write in that bucket. Save `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`. Leave public access disabled.
+4. Create a private R2 bucket and set its name on the `MEDIA` binding in `env.production.r2_buckets`. The signer uses that same bucket name. Create [S3 credentials](https://developers.cloudflare.com/r2/api/tokens/) scoped to object read/write in that bucket. Save `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`. Leave public access disabled.
 5. Set [bucket CORS](https://developers.cloudflare.com/r2/buckets/cors/) with the exact deployed origin including scheme and any nonstandard port. Replace the example origin below. Configure the separate development bucket for the actual local origin. A browser PUT is unconditional. Do not add an If-Match or If-None-Match header.
 
 ```json
@@ -68,7 +70,7 @@ Use a Cloudflare account with access to Workers, SQLite Durable Objects, R2, Tur
 6. Set an [object lifecycle rule](https://developers.cloudflare.com/r2/buckets/object-lifecycles/) to expire the `rooms/` prefix after **longer than the maximum room lifetime** (for example two days for the one-day default). Verify the deployed rule. A signed PUT can recreate an object after immediate deletion and the delayed sweep. The lifecycle rule covers late writes.
 7. Generate a separate random `JWT_SECRET` with at least 256 bits of entropy for each environment. Changing it invalidates active credentials. Keep secrets out of logs, source control and client configuration.
 
-For local development copy `.dev.vars.example` to ignored `.dev.vars` and fill in every listed key using development values. Set the local site key in top-level `vars`. Local Wrangler emulates Worker bindings including R2, while browser requests signed for R2 reach the configured remote bucket. Check remote storage after manual tests. Automated tests use provider fixtures.
+For local development copy `.dev.vars.example` to ignored `.dev.vars` and fill in every listed key using development values. Set the local site key in `env.development.vars.APP_SETTINGS` and the development bucket on its `MEDIA` binding. `npm run dev` selects the development environment. Local Wrangler emulates Worker bindings including R2, while browser requests signed for R2 reach the configured remote bucket. Check remote storage after manual tests. Automated tests use provider fixtures.
 
 ## Deploying and updating
 

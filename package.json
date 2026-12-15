@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "CLOUDFLARE_ENV=development vite",
     "build": "tsc -b && vite build && vite build --config vite.prerender.config.ts && node dist/prerender/prerender.js",
     "preview": "vite preview",
     "deploy": "CLOUDFLARE_ENV=development npm run build && wrangler deploy",

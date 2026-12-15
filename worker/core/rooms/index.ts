@@ -11,7 +11,7 @@ import {
   parseClientFrame,
   type ServerMessage,
 } from "../../../src/shared/contracts/realtime";
-import { parseSettings } from "../../../src/shared/config/settings";
+import { workerDeployment } from "../config/deployment";
 import { deleteR2Prefix } from "../../services/r2-storage";
 import type { WorkerBindings } from "../../types";
 import { errorPayload, errorResponse } from "../server/errors";
@@ -73,7 +73,7 @@ export class Room extends DurableObject<WorkerBindings> {
     },
   ) {
     super(context, env);
-    const settings = parseSettings(env);
+    const { settings } = workerDeployment();
     const graceMs = settings.reconnectGraceSeconds * 1000;
     this.lifetimeMs = settings.roomTtlSeconds * 1000;
     this.repository = new RoomRepository(context.storage);

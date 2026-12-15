@@ -7,7 +7,7 @@
     "bindings": [{ "name": "ROOMS", "class_name": "TestRoom" }],
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TestRoom"] }],
-  "vars": { "ROOM_MAX_PARTICIPANTS": 3 },
+  "vars": { "APP_SETTINGS": { "ROOM_MAX_PARTICIPANTS": 3 } },
   "r2_buckets": [
     { "binding": "MEDIA", "bucket_name": "streamlocal-test-local" },
   ],

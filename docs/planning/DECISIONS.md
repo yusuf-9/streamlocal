@@ -51,3 +51,7 @@ Discard and termination still revoke application access, delete the affected R2 
 ## M6 room toolbar refinement
 
 The owner directed removal of the Room information action and popover on 2026-12-15. Show creation and expiry timestamps inline below the room media, with the explanation that expiry applies even when the room is empty. This supersedes the popover requirement in UX §2 while preserving the timestamps and expiry rule in the PRD.
+
+## Deployment configuration source
+
+The owner approved moving deployment defaults to top-level `vars.APP_SETTINGS` in `wrangler.jsonc` and using named environment `vars.APP_SETTINGS` for overrides. The build derives the Worker and browser settings from these values. Local `.dev.vars` and production Worker Secrets supply credentials. The R2 signer derives its bucket name from the selected `MEDIA` binding configuration. This supersedes the local dotenv merge recorded in the M1 acceptance evidence.

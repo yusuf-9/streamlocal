@@ -5,7 +5,11 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
-import { publicDefines } from "./scripts/compiler-settings";
+import {
+  buildTarget,
+  publicDefines,
+  workerDefines,
+} from "./scripts/compiler-settings";
 
 function excludePreviewSecrets(): Plugin {
   return {
@@ -25,6 +29,7 @@ function excludePreviewSecrets(): Plugin {
 
 export default defineConfig(({ command, isPreview, mode }) => {
   const browserTest = mode === "e2e";
+  const target = buildTarget(mode);
   return {
     plugins: [
       react(),
@@ -68,12 +73,21 @@ export default defineConfig(({ command, isPreview, mode }) => {
       },
       ...(browserTest
         ? []
-        : [cloudflare({ remoteBindings: false }), excludePreviewSecrets()]),
+        : [
+            cloudflare({
+              remoteBindings: false,
+              viteEnvironment: { name: "streamlocal" },
+            }),
+            excludePreviewSecrets(),
+          ]),
     ],
     define: {
-      ...publicDefines(),
+      ...publicDefines(target),
       __STREAMLOCAL_DEV__: JSON.stringify(command === "serve" && !isPreview),
     },
+    environments: browserTest
+      ? undefined
+      : { streamlocal: { define: workerDefines(target) } },
     envPrefix: [],
     optimizeDeps: {
       // Keep FFmpeg's relative module worker beside its unbundled entry point.

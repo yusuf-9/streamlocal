@@ -1,10 +1,5 @@
 import { z } from "zod";
-import {
-  assertSettingsAgreement,
-  parseSettings,
-  type PublicSettings,
-  type Settings,
-} from "../../../src/shared/config/settings";
+import { workerDeployment } from "./deployment";
 
 const RequiredSecret = z.string().trim().min(1);
 const JwtSecret = z
@@ -23,7 +18,6 @@ interface PrivateConfigBindings extends Record<string, unknown> {
   REALTIME_TURN_KEY_SECRET?: string;
   TURNSTILE_SECRET_KEY?: string;
   R2_ACCOUNT_ID?: string;
-  R2_BUCKET_NAME?: string;
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;
 }
@@ -56,15 +50,10 @@ export interface R2SignerConfig {
 
 /** Validates Worker bindings once, then exposes grouped app and service configuration. */
 export default class Config {
-  public readonly app: Settings;
+  public readonly app = workerDeployment().settings;
   public readonly jwt: JwtConfig;
 
-  constructor(
-    private readonly env: PrivateConfigBindings,
-    expected?: PublicSettings,
-  ) {
-    this.app = parseSettings(env);
-    if (expected) assertSettingsAgreement(this.app, expected);
+  constructor(private readonly env: PrivateConfigBindings) {
     this.jwt = this.validateJwtConfig();
   }
 
@@ -108,7 +97,7 @@ export default class Config {
       }),
       {
         accountId: this.env.R2_ACCOUNT_ID,
-        bucketName: this.env.R2_BUCKET_NAME,
+        bucketName: workerDeployment().mediaBucket,
         accessKeyId: this.env.R2_ACCESS_KEY_ID,
         secretAccessKey: this.env.R2_SECRET_ACCESS_KEY,
       },

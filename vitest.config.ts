@@ -1,7 +1,10 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
+import { workerDefines } from "./scripts/compiler-settings";
+
 export default defineConfig({
+  define: workerDefines({}),
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
