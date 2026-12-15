@@ -251,20 +251,6 @@ summary {
   color: var(--accent);
 }
 
-.theme-field {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.theme-field select {
-  min-height: 36px;
-  padding: 5px 8px;
-  border-color: var(--border);
-}
-
 .landing-hero {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1331,15 +1317,6 @@ summary {
   .public-header nav {
     gap: 10px;
     justify-content: flex-end;
-  }
-
-  .public-header .theme-field label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 
   .landing-hero {

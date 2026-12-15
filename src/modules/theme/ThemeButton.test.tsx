@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import ThemeProvider from "./ThemeProvider";
-import ThemeSelect from "./ThemeSelect";
+import ThemeButton from "./ThemeButton";
 
 afterEach(cleanup);
 
@@ -13,12 +13,18 @@ test("allows an accessible theme change when storage access is blocked", () => {
   };
   render(
     <ThemeProvider environment={{ read: blocked, write: blocked, apply }}>
-      <ThemeSelect />
+      <ThemeButton />
     </ThemeProvider>,
   );
-  const input = screen.getByLabelText("Theme") as HTMLSelectElement;
-  expect(input.value).toBe("system");
-  fireEvent.change(input, { target: { value: "dark" } });
-  expect(input.value).toBe("dark");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Theme: System. Switch to light" }),
+  );
+  expect(apply).toHaveBeenCalledWith("light");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Theme: Light. Switch to dark" }),
+  );
+  expect(
+    screen.getByRole("button", { name: "Theme: Dark. Switch to system" }),
+  ).toBeTruthy();
   expect(apply).toHaveBeenCalledWith("dark");
 });

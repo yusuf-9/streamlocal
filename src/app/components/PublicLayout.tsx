@@ -1,6 +1,6 @@
 import { Link, Outlet } from "react-router";
 import Brand from "@/common/components/Brand";
-import ThemeSelect from "@/modules/theme/ThemeSelect";
+import ThemeButton from "@/modules/theme/ThemeButton";
 
 export default function PublicLayout() {
   return (
@@ -9,7 +9,7 @@ export default function PublicLayout() {
         <Brand />
         <nav aria-label="Main navigation">
           <Link to="/about">About</Link>
-          <ThemeSelect />
+          <ThemeButton />
         </nav>
       </header>
       <main className="public-content">

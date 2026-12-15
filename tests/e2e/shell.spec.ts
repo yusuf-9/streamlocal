@@ -35,6 +35,15 @@ test("public pages are prerendered and hydrate, and the room shell renders clien
     expect(renderedHeading?.replace(/<[^>]+>/g, "").trim()).toBe(heading);
     await page.goto(path);
     await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+    const navigation = page.getByRole("navigation", {
+      name: "Main navigation",
+    });
+    await expect(
+      navigation.getByRole("button", {
+        name: "Theme: System. Switch to light",
+      }),
+    ).toBeVisible();
+    await expect(navigation.getByRole("combobox")).toHaveCount(0);
   }
 
   const initial = await request.get(room);
@@ -79,9 +88,19 @@ test("persists only theme and keeps distinct browser contexts independent", asyn
   baseURL,
 }) => {
   await page.goto("/");
-  await page.getByLabel("Theme").selectOption("dark");
+  const theme = page.getByRole("button", { name: /^Theme:/ });
+  await theme.press("Space");
+  await expect(theme).toHaveAccessibleName("Theme: Light. Switch to dark");
+  await expect(theme).toBeFocused();
+  await theme.press("Enter");
+  await expect(theme).toHaveAccessibleName("Theme: Dark. Switch to system");
+  await page
+    .getByRole("navigation", { name: "Main navigation" })
+    .getByRole("link", { name: "About" })
+    .click();
+  await expect(page).toHaveURL("/about");
   await page.reload();
-  await expect(page.getByLabel("Theme")).toHaveValue("dark");
+  await expect(theme).toHaveAccessibleName("Theme: Dark. Switch to system");
   expect(
     await page.evaluate(() => ({
       local: Object.keys(window.localStorage),
@@ -105,6 +124,8 @@ test("persists only theme and keeps distinct browser contexts independent", asyn
   } finally {
     await other.close();
   }
+  await theme.press("Enter");
+  await expect(theme).toHaveAccessibleName("Theme: System. Switch to light");
 });
 
 test("browser strips the Authorization header after a cross-origin media redirect", async ({
@@ -218,6 +239,8 @@ test("landing adapts the reference composition across screen sizes and themes", 
     "grid-template-columns",
     "340px",
   );
-  await page.getByLabel("Theme").selectOption("light");
+  await page
+    .getByRole("button", { name: "Theme: System. Switch to light" })
+    .click();
   await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
 });

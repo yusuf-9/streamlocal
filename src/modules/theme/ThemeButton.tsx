@@ -6,7 +6,7 @@ const themeIcons = { system: Monitor, light: Sun, dark: Moon };
 const themeNames = { system: "System", light: "Light", dark: "Dark" };
 
 /**
- * Cycles the room theme while keeping the active and next choices available
+ * Cycles the app theme while keeping the active and next choices available
  * to keyboard and assistive technology users.
  */
 export default function ThemeButton() {
