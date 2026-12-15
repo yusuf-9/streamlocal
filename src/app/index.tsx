@@ -7,6 +7,7 @@ import {
   type PublicPath,
 } from "@/shared/contracts/paths";
 import type { PublicSettings } from "@/shared/config/settings";
+import AppVersion from "@/common/components/AppVersion";
 import ThemeProvider from "@/modules/theme/ThemeProvider";
 import type { ThemeEnvironment } from "@/modules/theme/theme";
 import Room from "@/modules/room";
@@ -80,6 +81,7 @@ export default function App({
           }
         />
       </Routes>
+      <AppVersion />
     </ThemeProvider>
   );
 }

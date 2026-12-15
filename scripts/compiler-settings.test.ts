@@ -1,6 +1,12 @@
+import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
 import { unstable_readConfig } from "wrangler";
-import { workerDefines, publicDefines } from "./compiler-settings";
+import {
+  applicationVersion,
+  workerDefines,
+  publicDefines,
+  versionDefines,
+} from "./compiler-settings";
 
 test("the selected environment overrides the default values in Wrangler", () => {
   const options = { environment: "production" };
@@ -44,6 +50,14 @@ test("browser fixtures use their own site key and R2 binding", () => {
   ).toMatchObject({
     mediaBucket: "streamlocal-browser-test",
   });
+});
+
+test("builds expose the version declared in package.json", () => {
+  const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+  expect(applicationVersion()).toBe(manifest.version);
+  expect(JSON.parse(versionDefines().__STREAMLOCAL_VERSION__)).toBe(
+    manifest.version,
+  );
 });
 
 test("shell settings do not override Wrangler defaults or select a fixture environment", () => {

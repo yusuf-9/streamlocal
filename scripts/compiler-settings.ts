@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { unstable_readConfig } from "wrangler";
 import { z } from "zod";
 import { parseSettings, publicSettings } from "../src/shared/config/settings";
@@ -54,6 +55,27 @@ export function publicDefines(target: DeploymentTarget) {
       publicSettings(deploymentSettings(target).settings),
     ),
   };
+}
+
+/**
+ * Reads the application version from the package manifest so every browser
+ * and prerender build reports the same released version.
+ */
+export function applicationVersion(): string {
+  const manifest = JSON.parse(
+    readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+  ) as { version?: unknown };
+  if (typeof manifest.version !== "string" || manifest.version.length === 0) {
+    throw new Error("package.json requires a version string.");
+  }
+  return manifest.version;
+}
+
+/**
+ * Exposes only the package version to browser and prerender builds.
+ */
+export function versionDefines() {
+  return { __STREAMLOCAL_VERSION__: JSON.stringify(applicationVersion()) };
 }
 
 /**

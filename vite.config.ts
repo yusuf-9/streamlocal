@@ -8,6 +8,7 @@ import { defineConfig, type Plugin } from "vite";
 import {
   buildTarget,
   publicDefines,
+  versionDefines,
   workerDefines,
 } from "./scripts/compiler-settings";
 
@@ -83,6 +84,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
     ],
     define: {
       ...publicDefines(target),
+      ...versionDefines(),
       __STREAMLOCAL_DEV__: JSON.stringify(command === "serve" && !isPreview),
     },
     environments: browserTest

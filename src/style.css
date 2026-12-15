@@ -222,6 +222,20 @@ summary {
   font-size: 13px;
 }
 
+.app-version {
+  position: fixed;
+  inset-block-end: max(8px, env(safe-area-inset-bottom));
+  inset-inline-start: 12px;
+  z-index: 1;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+  pointer-events: none;
+  user-select: none;
+}
+
 .brand {
   color: var(--foreground);
   display: inline-flex;
