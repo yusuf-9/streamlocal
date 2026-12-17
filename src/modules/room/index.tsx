@@ -1,6 +1,6 @@
 import VideoPlayer from "./components/VideoPlayer";
 import VideoUpload from "./components/VideoUpload";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
 import { Link2, LogOut, Mic, MicOff } from "lucide-react";
@@ -46,18 +46,94 @@ export default function Room({ settings }: { settings: PublicSettings }) {
   );
 }
 
+type RoomEntryState =
+  | { kind: "checking"; admission: Readonly<AdmissionResponse> }
+  | { kind: "admitted"; admission: Readonly<AdmissionResponse> }
+  | { kind: "join"; unavailable: boolean; notice: string | null };
+
+const REJOIN_REJECTED_NOTICE =
+  "Your previous room session could not be restored. Join again to continue.";
+
 function RoomEntry({ roomId, settings }: RoomScope) {
-  const { identity } = useDependencies();
-  const [admission, setAdmission] = useState(() => identity.read(roomId));
-  const [unavailable, setUnavailable] = useState(false);
-  if (admission)
+  const { identity, roomsApi } = useDependencies();
+  const [entry, setEntry] = useState<RoomEntryState>(() => {
+    const stored = identity.read(roomId);
+    return stored
+      ? { kind: "checking", admission: stored }
+      : { kind: "join", unavailable: false, notice: null };
+  });
+
+  useEffect(() => {
+    if (entry.kind !== "checking") return;
+    const controller = new AbortController();
+    const { admission } = entry;
+    void roomsApi
+      .verifyMembership(roomId, admission.token, controller.signal)
+      .then(([membership, error]) => {
+        if (controller.signal.aborted) return;
+        if (
+          membership &&
+          membership.roomId === admission.roomId &&
+          membership.participantId === admission.participantId
+        ) {
+          setEntry({ kind: "admitted", admission });
+          return;
+        }
+        if (
+          membership ||
+          error === "FORBIDDEN" ||
+          error === "UNAUTHORIZED" ||
+          error === "INVALID_INPUT"
+        ) {
+          identity.clear(roomId);
+          setEntry({
+            kind: "join",
+            unavailable: false,
+            notice: REJOIN_REJECTED_NOTICE,
+          });
+          return;
+        }
+        if (error === "ROOM_UNAVAILABLE") {
+          identity.clear(roomId);
+          setEntry({ kind: "join", unavailable: true, notice: null });
+          return;
+        }
+        setEntry({ kind: "admitted", admission });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        console.warn("Room session could not be revalidated.");
+        setEntry({ kind: "admitted", admission });
+      });
+    return () => controller.abort();
+  }, [entry, identity, roomId, roomsApi]);
+
+  const handleUnavailable = useCallback(() => {
+    identity.clear(roomId);
+    setEntry({
+      kind: "join",
+      unavailable: false,
+      notice: REJOIN_REJECTED_NOTICE,
+    });
+  }, [identity, roomId]);
+
+  if (entry.kind === "checking")
+    return (
+      <main className="room-shell">
+        <ThemeButton />
+        <p role="status">Reconnecting to the room…</p>
+      </main>
+    );
+
+  if (entry.kind === "admitted")
     return (
       <ConnectedRoom
-        admission={admission}
+        admission={entry.admission}
         settings={settings}
-        readmit={() => setAdmission(null)}
+        onUnavailable={handleUnavailable}
       />
     );
+
   return (
     <main className="room-admission">
       <header className="room-admission-header">
@@ -68,18 +144,31 @@ function RoomEntry({ roomId, settings }: RoomScope) {
         <Link to="/" className="join-back">
           ← Home
         </Link>
-        {unavailable ? (
+        {entry.unavailable ? (
           <RoomUnavailable text="The room could not be found or has already closed." />
         ) : (
           <>
             <p className="eyebrow">Room invitation</p>
             <h1>Join a watch room</h1>
-            <p>Choose the display name others will see in this room.</p>
+            <p>
+              Choose the display name others will see in this room. The host
+              streams a local video without re-encoding, so you’ll watch it
+              without any quality loss.
+            </p>
+            {entry.notice && <p role="status">{entry.notice}</p>}
             <AdmissionForm
               roomId={roomId}
               siteKey={settings.turnstileSiteKey}
-              admitted={setAdmission}
-              unavailable={() => setUnavailable(true)}
+              admitted={(admission) =>
+                setEntry({ kind: "admitted", admission })
+              }
+              unavailable={() =>
+                setEntry({
+                  kind: "join",
+                  unavailable: true,
+                  notice: null,
+                })
+              }
             />
           </>
         )}
@@ -91,11 +180,11 @@ function RoomEntry({ roomId, settings }: RoomScope) {
 function ConnectedRoom({
   admission,
   settings,
-  readmit,
+  onUnavailable,
 }: {
   admission: Readonly<AdmissionResponse>;
   settings: PublicSettings;
-  readmit: () => void;
+  onUnavailable: () => void;
 }) {
   const controller = useRoomConnection(admission, settings);
   const snapshot = useRoomStore((state) => state.snapshot);
@@ -109,6 +198,9 @@ function ConnectedRoom({
     controller.state === "closed" ||
     controller.state === "unavailable" ||
     controller.state === "left";
+  useEffect(() => {
+    if (controller.state === "unavailable") onUnavailable();
+  }, [controller.state, onUnavailable]);
   const voice = useVoiceConnection(
     snapshot && !terminal ? admission.participantId : null,
     settings,
@@ -152,10 +244,7 @@ function ConnectedRoom({
             <Link to="/">Back to Streamlocal</Link>
           </>
         ) : controller.state === "unavailable" ? (
-          <>
-            <RoomUnavailable text="Your room connection could not be restored." />
-            <Button onClick={readmit}>Join again</Button>
-          </>
+          <p role="status">Returning to the join form…</p>
         ) : (
           <p role="status">Returning to Streamlocal…</p>
         )}

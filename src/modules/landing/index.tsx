@@ -15,14 +15,16 @@ export default function Landing({ siteKey }: { siteKey: string | null }) {
     <>
       <section className="landing-hero">
         <div>
-          <p className="eyebrow">Watch parties in your browser</p>
+          <p className="eyebrow">Local video streaming · No quality loss</p>
           <h1>
             Play your video
             <br /> <em>together.</em>
           </h1>
           <p className="landing-intro">
-            Share a video from your device in a private room. Your friends can
-            watch along and chat by voice or text.
+            Stream a video from your device in a private watch room — with its
+            original quality intact. Streamlocal stream-copies your video and
+            audio without transcoding, so everyone watches without any quality
+            loss. No account, no public upload and no permanent library.
           </p>
         </div>
         <img
@@ -36,7 +38,10 @@ export default function Landing({ siteKey }: { siteKey: string | null }) {
       <div className="landing-entry">
         <section aria-labelledby="create-room-heading">
           <h2 id="create-room-heading">Host a watch party</h2>
-          <p>Choose a display name to start a room and get a shareable link.</p>
+          <p>
+            Pick a display name to open a temporary room, then choose a local
+            video to stream in its original quality.
+          </p>
           <AdmissionForm
             siteKey={siteKey}
             admitted={({ roomId }) => navigate(roomPath(roomId))}
@@ -44,7 +49,11 @@ export default function Landing({ siteKey }: { siteKey: string | null }) {
         </section>
         <section aria-labelledby="invited-heading">
           <h2 id="invited-heading">Join with a link</h2>
-          <p>Use the invitation you received from someone in the room.</p>
+          <p>
+            Paste the invitation you received from someone in the room. You’ll
+            choose a display name next, then watch the host’s video without any
+            quality loss.
+          </p>
           <form
             className="room-link-form"
             onSubmit={(event) => {
@@ -91,13 +100,19 @@ export default function Landing({ siteKey }: { siteKey: string | null }) {
       </div>
       <ul className="landing-features">
         <li>
-          <span aria-hidden="true">✓ </span>Join without signing up
+          <span aria-hidden="true">✓ </span>Stream local video with no quality
+          loss
         </li>
         <li>
-          <span aria-hidden="true">✓ </span>Sync playback with the host
+          <span aria-hidden="true">✓ </span>Host controls playback; everyone
+          stays in sync
         </li>
         <li>
-          <span aria-hidden="true">✓ </span>Talk or type before the video starts
+          <span aria-hidden="true">✓ </span>Private, temporary rooms — no
+          sign-up
+        </li>
+        <li>
+          <span aria-hidden="true">✓ </span>Chat and voice built in
         </li>
       </ul>
     </>

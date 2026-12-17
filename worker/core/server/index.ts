@@ -1,6 +1,7 @@
 import type {
   AdmissionMetadata,
   ErrorCode,
+  MembershipResponse,
   Result,
 } from "../../../src/shared/contracts/http";
 import type { TurnstileVerifier } from "../../services/turnstile";
@@ -10,6 +11,7 @@ import {
   ROOM_SHELL_ASSET,
   JOIN_PATH_PATTERN,
   MEDIA_PATH_PATTERN,
+  MEMBERSHIP_PATH_PATTERN,
   SOCKET_PATH_PATTERN,
   ROOM_PATH_PATTERN,
   publicPages,
@@ -31,6 +33,7 @@ export interface RoomTransport {
     participantId: string,
     displayName: string,
   ): Promise<Result<AdmissionMetadata, ErrorCode>>;
+  checkMembership(principal: Principal): Promise<ErrorCode | null>;
   upgrade(principal: Principal): Promise<Response>;
   authorizeMedia(
     principal: Principal,
@@ -72,6 +75,8 @@ export class Server {
     const path = url.pathname;
     const socket = SOCKET_PATH_PATTERN.exec(path);
     if (socket) return this.socket(request, socket[1]);
+    const membership = MEMBERSHIP_PATH_PATTERN.exec(path);
+    if (membership) return this.membership(request, membership[1]);
     const media = MEDIA_PATH_PATTERN.exec(path);
     if (media) return this.media(request, media[1], media[2], media[3]);
 
@@ -135,6 +140,29 @@ export class Server {
       : errorResponse("UNAUTHORIZED");
   }
 
+  private async membership(
+    request: Request,
+    roomId: string,
+  ): Promise<Response> {
+    if (request.method !== "GET") return errorResponse("INVALID_INPUT", 405);
+    if (!uuidSchema.safeParse(roomId).success)
+      return errorResponse("INVALID_INPUT");
+    const token = readBearer(request);
+    const principal =
+      token &&
+      (await this.dependencies.sessions.verify(token, roomId.toLowerCase()));
+    if (!principal) return errorResponse("UNAUTHORIZED");
+    const error = await this.dependencies.rooms.checkMembership(principal);
+    if (error) return errorResponse(error);
+    const membership: MembershipResponse = {
+      roomId: principal.roomId,
+      participantId: principal.participantId,
+    };
+    return Response.json(membership, {
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+
   private async media(
     request: Request,
     roomId: string,
@@ -188,6 +216,7 @@ export function isApiEndpoint(path: string): boolean {
   return (
     path === CREATE_AND_JOIN_PATH ||
     JOIN_PATH_PATTERN.test(path) ||
+    MEMBERSHIP_PATH_PATTERN.test(path) ||
     SOCKET_PATH_PATTERN.test(path) ||
     MEDIA_PATH_PATTERN.test(path)
   );

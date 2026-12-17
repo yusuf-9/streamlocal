@@ -6,18 +6,23 @@ Status: confirmed decisions 96–107 with implementation details for M1, M2, M3 
 
 Same-origin, unversioned API. JSON except upgrades and redirects.
 
-| Method | Route                                              | Contract                                                                |
-| ------ | -------------------------------------------------- | ----------------------------------------------------------------------- |
-| POST   | /api/rooms/create-and-join                         | `{displayName, turnstileToken}` returns 201 with the admission response |
-| POST   | /api/rooms/:roomId/join                            | `{displayName, turnstileToken}` returns 201 with the admission response |
-| GET    | /api/rooms/:roomId/ws                              | Authenticated WebSocket upgrade                                         |
-| GET    | /api/rooms/:roomId/videos/:videoId/media/:filename | Authorized 307 redirect to short-lived signed R2 GET URL                |
+| Method | Route                                              | Contract                                                                         |
+| ------ | -------------------------------------------------- | -------------------------------------------------------------------------------- |
+| POST   | /api/rooms/create-and-join                         | `{displayName, turnstileToken}` returns 201 with the admission response          |
+| POST   | /api/rooms/:roomId/join                            | `{displayName, turnstileToken}` returns 201 with the admission response          |
+| GET    | /api/rooms/:roomId/membership                      | Bearer-authenticated read-only `{roomId, participantId}` membership revalidation |
+| GET    | /api/rooms/:roomId/ws                              | Authenticated WebSocket upgrade                                                  |
+| GET    | /api/rooms/:roomId/videos/:videoId/media/:filename | Authorized 307 redirect to short-lived signed R2 GET URL                         |
 
 Both admission endpoints limit the JSON body to 16,384 bytes, including whitespace and escapes. A streamed body exceeding the limit is cancelled and rejected with HTTP 413 and INVALID_INPUT before verification. Malformed UTF-8, JSON and invalid fields return HTTP 400 and INVALID_INPUT.
 
 Both operations verify Turnstile once and return `{roomId, createdAt, expiresAt, participantId, token, isHost}` with `Cache-Control: no-store`. The creator becomes the initial host in the transaction that writes the room, initial playback and disconnected participant. Room lifetime begins at creation. A later admission to a vacant room gets the host role only on connection. No standalone creation route exists. Admission validates 1–30 trimmed Unicode code points and reserves names through disconnect grace.
 
-The browser offers `room-v1` and the JWT as separate WebSocket subprotocols. Only `room-v1` is negotiated. The Worker verifies the origin and room-bound HS256 JWT. The room verifies membership and deadlines. The first frame is a snapshot. Identity and credentials remain in memory.
+`GET /api/rooms/:roomId/membership` requires `Authorization: Bearer <JWT>` and returns `{roomId, participantId}` with `Cache-Control: no-store` when the verified JWT matches a currently authorized member of an ACTIVE room. Invalid or expired tokens return 401 `UNAUTHORIZED`; a missing, departed, grace-expired or non-active membership returns 403 `FORBIDDEN`; a missing, expired or terminated room returns 404 `ROOM_UNAVAILABLE`. The check is read-only: it does not reconcile lifecycle state, remove participants or schedule alarms.
+
+The browser persists a validated admission in the current tab's `sessionStorage` under `streamlocal.room.<roomId>` (with a page-memory fallback when storage is unavailable) so a refresh can call the membership endpoint before reconnecting. It is never stored in `localStorage`, cookies or URLs, and is cleared on leave, terminal room state, rejection or expiry. A new tab requires a new admission. Server membership and grace remain authoritative; definitive preflight rejection falls back to the join form or unavailable state, while transient failure leaves normal socket recovery with the configured settings.
+
+The browser offers `room-v1` and the JWT as separate WebSocket subprotocols. Only `room-v1` is negotiated. The Worker verifies the origin and room-bound HS256 JWT. The room verifies membership and deadlines. The first frame is a snapshot. Identity and credentials are held only in page memory and the current tab's admission sessionStorage.
 
 ## Envelope and errors (98–99)
 
@@ -88,7 +93,7 @@ Events: `voice.track.published`, `voice.track.removed`, and `voice.participant.u
 
 ## Connection lifecycle (106)
 
-One WS per application instance per room. Reconnect once per second within the configured grace period with the existing JWT. A stalled handshake or missing first snapshot exhausts the one-second attempt budget. Close and detach that attempt before starting another. Application command timeouts are independent. Wait for snapshot before sending room requests. Configurable request timeout; reject pending requests on disconnect; no automatic replay, feature-specific recovery. Chat retry retains clientMessageId. Process messages in arrival order per connection. Malformed messages receive structured errors without closing. No application heartbeat in v1; silent failures may delay detection and grace period start.
+One WS per application instance per room. Reconnect once per second within the configured grace period with the existing JWT. On a page refresh, revalidate a stored admission with `GET /api/rooms/:roomId/membership` before reconnecting; definitive rejection clears it and transient failure keeps normal recovery. A stalled handshake or missing first snapshot exhausts the one-second attempt budget. Close and detach that attempt before starting another. Application command timeouts are independent. Wait for snapshot before sending room requests. Configurable request timeout; reject pending requests on disconnect; no automatic replay, feature-specific recovery. Chat retry retains clientMessageId. Process messages in arrival order per connection. Malformed messages receive structured errors without closing. No application heartbeat in v1; silent failures may delay detection and grace period start.
 
 ## Shared definitions (107)
 

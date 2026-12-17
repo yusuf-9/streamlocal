@@ -12,7 +12,7 @@ Status: Approved requirements (decisions 70–76). This specification defines in
 | `/terms`        | Terms of use                                                 |
 | `/room/:roomId` | Admission and watch party interface                          |
 
-Public pages are statically generated and share a header and footer. The room route is client-side rendered and uses a dedicated layout without the public header or footer. Creation and admission require a display name and Turnstile. Successful admission replaces the join form without changing the room URL. Explicit leave redirects to the landing page. Nonexistent, expired or terminated rooms show an unavailable state with a link home. No dashboard, settings page or dedicated creation page.
+Public pages are statically generated and share a header and footer. The room route is client-side rendered and uses a dedicated layout without the public header or footer. Creation and admission require a display name and Turnstile. Successful admission replaces the join form without changing the room URL. Refreshing a room tab automatically revalidates the stored session and returns to the room without a rejoin prompt while server membership permits; a definitive rejection clears the stored session and shows the join form with a notice, and a missing, expired or terminated room shows the unavailable state. Explicit leave redirects to the landing page. Nonexistent, expired or terminated rooms show an unavailable state with a link home. No dashboard, settings page or dedicated creation page.
 
 ## 2. Room layout
 
@@ -63,7 +63,7 @@ Require confirmation before host leaves, host terminates room, or host discards 
 ## 7. Accessibility and preferences
 
 - Light and dark themes, defaulting to system preference, with manual switching.
-- Theme preference may persist in localStorage; this is an explicit exception to the client storage restriction. Authentication tokens, participant identity and room state remain in memory only.
+- Theme preference persists in localStorage. The room admission JWT and participant identity are kept only in the current tab's sessionStorage (with a page-memory fallback when storage is unavailable) for refresh revalidation and are cleared on leave, terminal room state, rejection or tab close; they are never stored in localStorage, cookies or URLs. Other room state remains in memory.
 - Keyboard accessibility required for forms and video playback controls. Full WCAG 2.2 AA compliance is not a v1 requirement.
 - Visible focus indicators, accessible labels, status cues beyond colour, tooltips for ambiguous icon-only controls, and respect for reduced-motion preference.
 - English only; no internationalisation infrastructure in v1.

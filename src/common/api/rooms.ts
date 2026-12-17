@@ -3,15 +3,23 @@ import type { RoomIdentity } from "@/common/services/identity";
 import {
   admissionRequestSchema,
   admissionResponseSchema,
+  jwtSchema,
+  membershipResponseSchema,
   type AdmissionResponse,
   type ErrorCode,
+  type MembershipResponse,
   type Result,
 } from "@/shared/contracts/http";
-import { CREATE_AND_JOIN_PATH, joinPath } from "@/shared/contracts/paths";
+import {
+  CREATE_AND_JOIN_PATH,
+  joinPath,
+  membershipPath,
+} from "@/shared/contracts/paths";
 import { uuidSchema } from "@/shared/contracts/domain";
 
 /**
- * Handles the admission wire contract and records validated identities in memory.
+ * Handles the admission wire contract and records validated identities in
+ * sessionStorage so the current tab can revalidate a refresh.
  * Only the current, uncancelled admission can publish a validated response.
  */
 export class RoomsApi {
@@ -34,6 +42,25 @@ export class RoomsApi {
   ): Promise<Result<AdmissionResponse, ErrorCode>> {
     if (!uuidSchema.safeParse(roomId).success) return [null, "INVALID_INPUT"];
     return this.admit(joinPath(roomId), input, signal, roomId);
+  }
+
+  /**
+   * Revalidates a stored admission with the server before a page reload
+   * reconnects. Only current room membership authorizes the result.
+   */
+  verifyMembership(
+    roomId: string,
+    token: string,
+    signal?: AbortSignal,
+  ): Promise<Result<MembershipResponse, ErrorCode>> {
+    if (!uuidSchema.safeParse(roomId).success)
+      return Promise.resolve([null, "INVALID_INPUT"]);
+    if (!jwtSchema.safeParse(token).success)
+      return Promise.resolve([null, "UNAUTHORIZED"]);
+    return this.http.json(membershipPath(roomId), membershipResponseSchema, {
+      token,
+      signal,
+    });
   }
 
   private async admit(

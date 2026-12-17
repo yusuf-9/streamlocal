@@ -15,7 +15,16 @@ import "./style.css";
 const root = document.getElementById("root");
 const settings = compiledPublicSettings();
 if (!root || !settings) throw new Error("Missing application configuration.");
-const identity = createRoomIdentity();
+let roomStorage: Storage | null = null;
+try {
+  roomStorage = window.sessionStorage;
+} catch (error: unknown) {
+  console.warn(
+    "Browser sessionStorage is unavailable; room sessions last until reload.",
+    error instanceof Error ? error.name : "Unknown error",
+  );
+}
+const identity = createRoomIdentity(roomStorage);
 const roomsApi = new RoomsApi(
   new FetchAdapter(window.fetch.bind(window), window.location.origin),
   identity,

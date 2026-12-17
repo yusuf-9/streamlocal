@@ -28,29 +28,30 @@ Feature modules: Room, Realtime, Chat, Participants, Video Upload, Video Playbac
 
 ## 5. Communication boundaries (81)
 
-- HTTP: room creation and admission, static assets, media upload and retrieval.
+- HTTP: room creation and admission, read-only membership revalidation, static assets, media upload and retrieval.
 - One authenticated WebSocket per running application instance per room: snapshots, lifecycle, chat and acknowledgements, membership, host changes, playback commands and positions, upload authorization/progress/lifecycle, SFU session and track management, SDP negotiation and renegotiation, TURN credential retrieval and voice state.
 - DO handles SFU/TURN signaling requests and invokes Cloudflare service APIs through server integration modules.
 - Voice media uses WebRTC through SFU/TURN; no participant-to-participant media connections.
-- No media bytes over application WebSocket; no polling of authoritative room state. HLS playlist reloads are media retrieval, not room-state polling.
+- No media bytes over application WebSocket; no polling of authoritative room state. HLS playlist reloads are media retrieval, not room-state polling. Refresh revalidation is a single read-only membership check, not polling, and does not reconcile lifecycle state, mutate participants or schedule alarms.
 
 ## 6. State ownership (82)
 
-| State                                      | Owner/storage                |
-| ------------------------------------------ | ---------------------------- |
-| Room metadata, lifecycle, membership, host | DO SQLite                    |
-| Chat history                               | DO SQLite                    |
-| Video metadata and upload progress         | DO SQLite                    |
-| Authoritative room playback                | DO SQLite                    |
-| Voice session and published track metadata | DO SQLite                    |
-| Individual playback positions              | Transient server state       |
-| Speaking indicators                        | Transient client state       |
-| WebSocket connections                      | DO WebSocket Hibernation API |
-| HLS playlists and media                    | R2                           |
-| JWT and local session state                | Client memory                |
-| Theme preference                           | localStorage                 |
+| State                                      | Owner/storage                                   |
+| ------------------------------------------ | ----------------------------------------------- |
+| Room metadata, lifecycle, membership, host | DO SQLite                                       |
+| Chat history                               | DO SQLite                                       |
+| Video metadata and upload progress         | DO SQLite                                       |
+| Authoritative room playback                | DO SQLite                                       |
+| Voice session and published track metadata | DO SQLite                                       |
+| Individual playback positions              | Transient server state                          |
+| Speaking indicators                        | Transient client state                          |
+| WebSocket connections                      | DO WebSocket Hibernation API                    |
+| HLS playlists and media                    | R2                                              |
+| Room admission JWT                         | Client sessionStorage per tab (memory fallback) |
+| Other local session/UI state               | Client memory                                   |
+| Theme preference                           | localStorage                                    |
 
-Correctness cannot depend on DO memory surviving hibernation or eviction. Transient positions can be reconstructed from subsequent updates. Zustand is a client representation, not the authority. Each client detects speaking from local and subscribed remote audio via Web Audio API; no server-side speaking events, processing or storage. Mic mute status is server-managed and broadcast. Persistent room data is removed upon termination. No Redis, KV, D1 or external database.
+Correctness cannot depend on DO memory surviving hibernation or eviction. Transient positions can be reconstructed from subsequent updates. Zustand is a client representation, not the authority. A stored admission only supplies a credential for the DO to revalidate; DO membership and grace rules remain authoritative. Each client detects speaking from local and subscribed remote audio via Web Audio API; no server-side speaking events, processing or storage. Mic mute status is server-managed and broadcast. Persistent room data is removed upon termination. No Redis, KV, D1 or external database.
 
 ## 7. Media transfer (83)
 

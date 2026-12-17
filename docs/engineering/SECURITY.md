@@ -4,11 +4,11 @@ Status: confirmed, decisions 134–143. This document supersedes conflicting ear
 
 ## 134 — JWT authentication
 
-Use jose and HS256 with a deployment secret of at least 256 bits. Issue JWTs only on successful admission. Claims: sub (participant ID), roomId, iat, exp (room expiry), iss, aud. Keep tokens exclusively in client memory. No refresh or renewal. Host privileges are not claims. Verify signature, algorithm, claims, expiry and current membership. Never log tokens or secrets.
+Use jose and HS256 with a deployment secret of at least 256 bits. Issue JWTs only on successful admission. Claims: sub (participant ID), roomId, iat, exp (room expiry), iss, aud. Keep the admission JWT in the current tab's `sessionStorage` under `streamlocal.room.<roomId>` (with page-memory fallback when storage is unavailable) so a refresh can revalidate and reconnect; never store it in `localStorage`, cookies or URLs. Clear stored admission on explicit leave, terminal room state, rejection or expiry. No token refresh or renewal. Host privileges are not claims. Verify signature, algorithm, claims, expiry and current membership. Never log tokens or secrets.
 
 ## 135 — WebSocket authentication
 
-Pass `room-v1` and the JWT as WebSocket subprotocol offers. Verify before upgrade; negotiate only `room-v1`. Validate membership in the Room DO. Associate participant identity with the socket using hibernation-compatible attachments. Reconnect using the same token. Reject invalid or expired credentials before upgrade. Do not log authentication headers.
+Pass `room-v1` and the JWT as WebSocket subprotocol offers. Verify before upgrade; negotiate only `room-v1`. Validate membership in the Room DO. Associate participant identity with the socket using hibernation-compatible attachments. Reconnect using the same token, including after a refresh that revalidates the stored per-tab admission. Reject invalid or expired credentials before upgrade. Do not log authentication headers.
 
 ## 136 — Media authentication
 
@@ -42,7 +42,7 @@ Structured operational logging is deferred to v2. Sensitive credentials, JWTs an
 
 ## 143 — Revocation
 
-Explicit departure immediately invalidates application authorization. Unexpected disconnect retains membership and authorization during the two-minute grace period. Grace expiry permanently invalidates membership. Termination immediately invalidates all participant authorization. Host reassignment immediately revokes previous host privileges. Existing signed GETs can retrieve objects until URL expiry or object deletion. Existing signed PUTs can recreate deleted objects until URL expiry, and an in-flight write may commit after expiry. No blacklist, separate revocation store, refresh or renewal. DO membership is authoritative.
+Explicit departure immediately invalidates application authorization. Unexpected disconnect retains membership and authorization during the two-minute grace period. Grace expiry permanently invalidates membership. Termination immediately invalidates all participant authorization. Host reassignment immediately revokes previous host privileges. Existing signed GETs can retrieve objects until URL expiry or object deletion. Existing signed PUTs can recreate deleted objects until URL expiry, and an in-flight write may commit after expiry. No blacklist, separate revocation store, refresh or renewal. A stored client admission is only a credential; DO membership remains authoritative and a rejected, departed or expired token cannot restore membership.
 
 ## Outstanding implementation details
 

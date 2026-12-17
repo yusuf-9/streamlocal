@@ -60,6 +60,9 @@ test("public pages are prerendered and hydrate, and the room shell renders clien
   await expect(
     page.getByRole("heading", { name: "Join a watch room" }),
   ).toBeVisible();
+  await expect(
+    page.getByText(/without re-encoding, so you’ll watch it/),
+  ).toBeVisible();
   await expect(page.getByRole("navigation")).toHaveCount(0);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
     "content",
@@ -192,6 +195,12 @@ test("public copy, metadata and focus follow navigation under reduced motion", a
     "form-action 'self'",
   );
   await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+  await expect(
+    page.getByText("Stream local video with no quality loss"),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/without transcoding, so everyone watches without any/),
+  ).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(
     page.getByRole("link", { name: "Streamlocal", exact: true }),

@@ -185,7 +185,11 @@ export default function VideoUpload({ connected, settings, send }: Props) {
                 <strong>{video.filename}</strong>
                 <p>{upload.status[0] + upload.status.slice(1).toLowerCase()}</p>
                 {snapshot?.playback.status === "IDLE" && !host && (
-                  <p>Playback starts as soon as enough video is available.</p>
+                  <p>
+                    Playback starts as soon as enough video is available. The
+                    host’s file is stream-copied without re-encoding, so you see
+                    it without any quality loss.
+                  </p>
                 )}
               </div>
             </div>
@@ -207,23 +211,44 @@ export default function VideoUpload({ connected, settings, send }: Props) {
               </p>
             </details>
           </>
+        ) : !source && !starting ? (
+          <div
+            className={`upload-intro ${
+              host ? "upload-intro-host" : "upload-intro-guest"
+            }`}
+          >
+            <span
+              className="upload-media-icon upload-intro-icon"
+              aria-hidden="true"
+            >
+              {host ? <Upload size={26} /> : <Film size={26} />}
+            </span>
+            <p className="upload-eyebrow">
+              {host ? "Start the watch party" : "Video player"}
+            </p>
+            <h3 className="upload-intro-title">
+              {host
+                ? "Upload a video to stream"
+                : "Waiting for the host’s video"}
+            </h3>
+            <p className="upload-intro-lead">
+              {host
+                ? "Upload a video file from your device to stream it here."
+                : "The host has not chosen a file to stream yet."}
+            </p>
+            <p className="upload-intro-support">
+              {host
+                ? "MP4, MOV, MKV or WebM — copied without re-encoding, with no quality loss."
+                : "The host’s video plays here without re-encoding, so you’ll see it with no quality loss."}
+            </p>
+          </div>
         ) : (
           <div className="upload-media-heading">
             <span className="upload-media-icon" aria-hidden="true">
-              {host && !starting ? <Upload size={20} /> : <Film size={20} />}
+              {starting ? <Film size={20} /> : <Upload size={20} />}
             </span>
             <div>
-              <h3>
-                {host
-                  ? starting
-                    ? "Preparing video"
-                    : "Add a video"
-                  : "Waiting for video"}
-              </h3>
-              {!host && <p>Playback starts when the host’s video is ready.</p>}
-              {host && !source && !starting && (
-                <p>Choose an MP4, MOV, MKV or WebM video to get started.</p>
-              )}
+              <h3>{starting ? "Preparing video" : "Add a video"}</h3>
             </div>
           </div>
         )}
@@ -299,7 +324,8 @@ export default function VideoUpload({ connected, settings, send }: Props) {
                       })}
                     </div>
                     <p>
-                      Confirm your tracks before starting. A completed video
+                      Stream-copy keeps the selected tracks’ original quality.
+                      Confirm your tracks before starting; a completed video
                       cannot be replaced.
                     </p>
                     <Button

@@ -37,9 +37,14 @@ export const admissionResponseSchema = z.strictObject({
   token: jwtSchema,
   isHost: z.boolean(),
 });
+export const membershipResponseSchema = z.strictObject({
+  roomId: uuidSchema,
+  participantId: uuidSchema,
+});
 export const admissionMetadataSchema = admissionResponseSchema.omit({
   token: true,
 });
+export type MembershipResponse = z.infer<typeof membershipResponseSchema>;
 export type AdmissionMetadata = z.infer<typeof admissionMetadataSchema>;
 export type AdmissionResponse = z.infer<typeof admissionResponseSchema>;
 export type AdmissionRequest = z.infer<typeof admissionRequestSchema>;

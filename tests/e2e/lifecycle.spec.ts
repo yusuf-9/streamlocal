@@ -65,6 +65,12 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
     await expect(
       host.getByRole("heading", { name: "Participants (1/20)" }),
     ).toBeVisible();
+    await expect(
+      host.getByRole("heading", { name: "Upload a video to stream" }),
+    ).toBeVisible();
+    await expect(
+      host.getByText("Upload a video file from your device to stream it here."),
+    ).toBeVisible();
     await host.getByRole("button", { name: "Copy invitation" }).click();
     await expect(host.getByText("Invitation copied")).toBeVisible();
     const invitation = await host.evaluate(() =>
@@ -94,6 +100,16 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
     await expect(hostRow.getByText("Host", { exact: true })).toBeVisible();
     await expect(hostRow.getByText("You", { exact: true })).toBeVisible();
     await expect(hostRow.getByText("Connected", { exact: true })).toBeVisible();
+
+    await host.reload();
+    await expect(
+      host.getByRole("heading", { name: "Participants (1/20)" }),
+    ).toBeVisible();
+    await expect(hostRow.getByText("Host", { exact: true })).toBeVisible();
+    await expect(hostRow.getByText("You", { exact: true })).toBeVisible();
+    await expect(
+      host.getByRole("button", { name: "End room", exact: true }),
+    ).toBeVisible();
 
     let admissions = 0;
     viewer.on("request", (request) => {
@@ -125,6 +141,12 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
     await expect(
       viewer.getByRole("heading", { name: "Participants (2/20)" }),
     ).toBeVisible();
+    await expect(
+      viewer.getByRole("heading", { name: "Waiting for the host’s video" }),
+    ).toBeVisible();
+    await expect(
+      viewer.getByText("The host has not chosen a file to stream yet."),
+    ).toBeVisible();
     await expect(host.getByText("Lin joined the room")).toBeVisible();
     await expect(viewer.getByRole("listitem").first()).toContainText("Ada");
     await expect(viewer.getByRole("listitem").last()).toContainText("You");
@@ -139,10 +161,24 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
     ).toBeEnabled();
     expect(admissions).toBe(2);
 
+    let freshAdmissions = 0;
+    fresh.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/join"))
+        freshAdmissions++;
+    });
     await fresh.goto(invitation);
     await expect(
       fresh.getByRole("heading", { name: "Join a watch room" }),
     ).toBeVisible();
+    const hostSession = await host.evaluate(() =>
+      Object.fromEntries(
+        Object.keys(sessionStorage).map((key) => [
+          key,
+          sessionStorage.getItem(key),
+        ]),
+      ),
+    );
+    const roomId = new URL(invitation).pathname.split("/").at(-1);
     await host.setViewportSize({ width: 390, height: 844 });
     await host.getByRole("button", { name: "Leave room" }).click();
     const leave = host.getByRole("dialog");
@@ -163,42 +199,72 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
     await host.getByRole("button", { name: "Leave room" }).click();
     await leave.getByRole("button", { name: "Leave room" }).click();
     await expect(host).toHaveURL(baseURL + "/");
+    expect(await host.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
     await expect(viewer.getByText("Lin is now the host")).toBeVisible();
     await expect(viewer.getByText("Ada left the room")).toBeVisible();
+
+    await host.evaluate((snapshot) => {
+      for (const [key, value] of Object.entries(snapshot))
+        if (value !== null) sessionStorage.setItem(key, value);
+    }, hostSession);
+    await host.goto(invitation);
+    await expect(
+      host.getByRole("heading", { name: "Join a watch room" }),
+    ).toBeVisible();
+    await expect(host.getByRole("status")).toHaveText(
+      "Your previous room session could not be restored. Join again to continue.",
+    );
+    expect(await host.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
 
     await admit(fresh, "Ada", "Join room");
     await expect(
       fresh.getByRole("heading", { name: "Participants (2/20)" }),
     ).toBeVisible();
-    await fresh.reload();
+    expect(freshAdmissions).toBe(1);
     expect(
       await fresh.evaluate(() => [
         localStorage.length,
-        sessionStorage.length,
+        Object.keys(sessionStorage),
         document.cookie,
       ]),
-    ).toEqual([0, 0, ""]);
+    ).toEqual([0, [`streamlocal.room.${roomId}`], ""]);
+    const anotherTab = await freshContext.newPage();
+    try {
+      await anotherTab.goto(invitation);
+      await expect(
+        anotherTab.getByRole("heading", { name: "Join a watch room" }),
+      ).toBeVisible();
+      expect(await anotherTab.evaluate(() => sessionStorage.length)).toBe(0);
+    } finally {
+      await anotherTab.close();
+    }
+    await fresh.reload();
     await expect(
-      fresh.getByRole("heading", { name: "Join a watch room" }),
+      fresh.getByRole("heading", { name: "Participants (2/20)" }),
     ).toBeVisible();
-    await admit(fresh, "Ada", "Join room");
-    await expect(fresh.getByRole("alert")).toHaveText(
-      "This display name is already in use.",
-    );
-    await admit(fresh, "Ada again", "Join room");
-    await expect(
-      fresh.getByRole("heading", { name: "Participants (3/20)" }),
-    ).toBeVisible();
+    await expect(fresh.getByRole("listitem").last()).toContainText("You");
+    expect(freshAdmissions).toBe(1);
+    expect(
+      await fresh.evaluate(() => [
+        localStorage.length,
+        Object.keys(sessionStorage),
+        document.cookie,
+      ]),
+    ).toEqual([0, [`streamlocal.room.${roomId}`], ""]);
 
     await viewer.getByRole("button", { name: "End room", exact: true }).click();
     await viewer
       .getByRole("dialog")
       .getByRole("button", { name: "End room for everyone" })
       .click();
-    for (const page of [viewer, fresh])
+    for (const page of [viewer, fresh]) {
       await expect(
         page.getByRole("heading", { name: "Room closed" }),
       ).toBeVisible();
+      expect(await page.evaluate(() => Object.keys(sessionStorage))).toEqual(
+        [],
+      );
+    }
     await host.goto(invitation);
     await admit(host, "After", "Join room");
     await expect(

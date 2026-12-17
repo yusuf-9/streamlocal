@@ -17,6 +17,7 @@ interface Props {
  */
 export default function AdmissionForm(props: Props) {
   const labelId = useId();
+  const hintId = useId();
   const errorId = useId();
   const { challenge, pending, error, submit } = useAdmission(props);
   return (
@@ -31,7 +32,7 @@ export default function AdmissionForm(props: Props) {
           autoComplete="nickname"
           placeholder="Your name"
           required
-          aria-describedby={error ? errorId : undefined}
+          aria-describedby={`${hintId}${error ? ` ${errorId}` : ""}`}
           readOnly={pending}
         />
         <Button type="submit" disabled={pending} className="button-primary">
@@ -43,6 +44,9 @@ export default function AdmissionForm(props: Props) {
           )}
         </Button>
       </div>
+      <p className="form-hint" id={hintId}>
+        Shown to others in this room. No account needed.
+      </p>
       <div ref={challenge} />
       {pending && <p role="status">Verifying and opening the room…</p>}
       {error && (

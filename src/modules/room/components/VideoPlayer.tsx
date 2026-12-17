@@ -430,6 +430,7 @@ export default function VideoPlayer({
           <div className="video-controls">
             <input
               aria-label="Seek"
+              aria-valuetext={`${videoTime(position)} of ${videoTime(limit)}`}
               type="range"
               min="0"
               max={limit}
@@ -472,6 +473,7 @@ export default function VideoPlayer({
               <input
                 className="video-volume"
                 aria-label="Video volume"
+                aria-valuetext={`${Math.round(volume * 100)}%`}
                 type="range"
                 min="0"
                 max="1"
@@ -516,6 +518,18 @@ export default function VideoPlayer({
             <span className="room-connected">You are the host</span>
           )}
         </div>
+      )}
+      {!error && (
+        <details className="video-help">
+          <summary>Keyboard shortcuts</summary>
+          <ul>
+            <li>Space or K: play or pause</li>
+            <li>Left/Right arrows: seek 5 seconds</li>
+            <li>Up/Down arrows: adjust volume</li>
+            <li>M: mute or unmute video</li>
+            <li>F: toggle fullscreen</li>
+          </ul>
+        </details>
       )}
     </section>
   );

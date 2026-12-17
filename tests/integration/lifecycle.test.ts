@@ -5,12 +5,14 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import { expect, test } from "vitest";
-import { NOW } from "./worker";
+import { NOW, FIXTURE_SECRET } from "./worker";
+import { SessionService } from "../../worker/core/auth";
 import {
   admissionResponseSchema,
+  membershipResponseSchema,
   type AdmissionResponse,
 } from "../../src/shared/contracts/http";
-import { socketPath } from "../../src/shared/contracts/paths";
+import { membershipPath, socketPath } from "../../src/shared/contracts/paths";
 import {
   parseServerFrame,
   type ServerMessage,
@@ -102,6 +104,76 @@ test("a host receives a snapshot before a correlated leave and cannot reuse the 
   } finally {
     socket.close();
   }
+});
+
+test("membership revalidation reports current eligibility without changing reservations", async () => {
+  const host = await identity("Host");
+  const viewer = await identity("Viewer", host.roomId);
+  const stub = env.ROOMS.getByName(host.roomId);
+  const check = (roomId: string, token: string) =>
+    exports.default.fetch(origin + membershipPath(roomId), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+  const current = await check(host.roomId, host.token);
+  expect(current.status).toBe(200);
+  expect(current.headers.get("Cache-Control")).toBe("no-store");
+  expect(membershipResponseSchema.parse(await current.json())).toEqual({
+    roomId: host.roomId,
+    participantId: host.participantId,
+  });
+  expect((await check(host.roomId, "not-a-jwt")).status).toBe(401);
+  const missingParticipant = await new SessionService(
+    FIXTURE_SECRET,
+    () => NOW,
+  ).issue(
+    { roomId: host.roomId, participantId: crypto.randomUUID() },
+    host.expiresAt,
+  );
+  expect((await check(host.roomId, missingParticipant)).status).toBe(403);
+  const unknownRoom = crypto.randomUUID();
+  const unknownRoomToken = await new SessionService(
+    FIXTURE_SECRET,
+    () => NOW,
+  ).issue(
+    { roomId: unknownRoom, participantId: crypto.randomUUID() },
+    NOW + 60_000,
+  );
+  const missingRoom = await check(unknownRoom, unknownRoomToken);
+  expect(missingRoom.status).toBe(404);
+  expect(await missingRoom.json()).toMatchObject({
+    code: "ROOM_UNAVAILABLE",
+  });
+
+  const live = await connect(host);
+  try {
+    live.socket.send(
+      JSON.stringify({ type: "room.leave", requestId: "leave", payload: {} }),
+    );
+    await expect
+      .poll(() => live.frames.at(-1))
+      .toMatchObject({ type: "room.left", requestId: "leave" });
+  } finally {
+    live.socket.close();
+  }
+  expect((await check(host.roomId, host.token)).status).toBe(403);
+  await stub.setTime(NOW + 119_999);
+  expect((await check(host.roomId, viewer.token)).status).toBe(200);
+  await stub.setTime(NOW + 120_000);
+  const expired = await check(host.roomId, viewer.token);
+  expect(expired.status).toBe(403);
+  expect(await expired.json()).toMatchObject({ code: "FORBIDDEN" });
+  const statuses = await runInDurableObject(stub, (_room, context) =>
+    context.storage.sql
+      .exec("SELECT id, status FROM participants ORDER BY id")
+      .toArray(),
+  );
+  expect(statuses).toEqual(
+    [
+      { id: host.participantId, status: "LEFT" },
+      { id: viewer.participantId, status: "DISCONNECTED" },
+    ].sort((a, b) => a.id.localeCompare(b.id)),
+  );
 });
 
 test("termination removes the room and its R2 prefix", async () => {

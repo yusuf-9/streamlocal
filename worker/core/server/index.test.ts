@@ -25,6 +25,7 @@ test.each(["error", "primitive"])(
         rooms: {
           create: vi.fn(),
           join: vi.fn(),
+          checkMembership: vi.fn(),
           upgrade: vi.fn(),
           authorizeMedia: async () => ({ key: "fixture", expiresAt: 200_000 }),
         },

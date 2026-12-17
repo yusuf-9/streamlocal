@@ -16,7 +16,9 @@ export default function PublicLayout() {
         <Outlet />
       </main>
       <footer className="public-footer">
-        <span>Streamlocal is open source.</span>
+        <span>
+          Lossless local video watch parties. Open source under the MIT License.
+        </span>
         <div>
           <Link to="/about">About</Link>
           <Link to="/privacy">Privacy</Link>

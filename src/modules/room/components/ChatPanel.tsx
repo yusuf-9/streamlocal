@@ -74,6 +74,7 @@ export default function ChatPanel({
   }, [outbox, snapshot]);
 
   const length = countCodePoints(draft);
+  const overLimit = length > maxLength;
   const sendable = connected && isChatBodyValid(draft, maxLength);
 
   useEffect(() => {
@@ -207,6 +208,9 @@ export default function ChatPanel({
           {unread} new {unread === 1 ? "message" : "messages"}
         </button>
       )}
+      <p className="chat-help" id="chat-help">
+        Press Enter to send. Shift+Enter adds a new line.
+      </p>
       <form
         className="chat-composer"
         onSubmit={(event) => {
@@ -226,16 +230,18 @@ export default function ChatPanel({
           placeholder={
             connected ? "Write a message…" : "Reconnecting — sending is paused"
           }
+          aria-describedby="chat-help chat-count"
+          aria-invalid={overLimit}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={keyDown}
         />
         <div className="chat-composer-actions">
           <span
+            id="chat-count"
             className={
-              length > maxLength
-                ? "chat-counter chat-counter-invalid"
-                : "chat-counter"
+              overLimit ? "chat-counter chat-counter-invalid" : "chat-counter"
             }
+            aria-label={`${length} of ${maxLength} characters used`}
             aria-live="polite"
           >
             {length}/{maxLength}

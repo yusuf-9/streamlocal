@@ -352,6 +352,12 @@ summary {
   white-space: nowrap;
 }
 
+.form-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .landing-features {
   display: flex;
   justify-content: center;
@@ -384,6 +390,28 @@ summary {
 
 .public-document p + p {
   margin-top: 10px;
+}
+
+.public-lead {
+  font-size: 18px;
+  line-height: 1.7;
+}
+
+.public-updated {
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.public-list {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+  padding-inline-start: 1.25rem;
+  list-style: disc;
+}
+
+.public-list strong {
+  color: var(--foreground);
 }
 
 .join-card {
@@ -913,6 +941,19 @@ summary {
   cursor: pointer;
 }
 
+.chat-help {
+  margin: 0;
+  padding: 8px 12px 0;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.chat-help + .chat-composer {
+  padding-top: 6px;
+  border-top: 0;
+}
+
 .chat-composer {
   display: flex;
   align-items: flex-end;
@@ -983,8 +1024,13 @@ summary {
 }
 
 .room-media-waiting .upload-panel {
-  max-width: 29rem;
-  padding: clamp(14px, 4cqw, 24px);
+  max-width: 32rem;
+  padding: clamp(18px, 4cqw, 30px);
+}
+
+.room-media-waiting .upload-panel:has(.upload-intro) {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+  box-shadow: 0 16px 48px color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .upload-panel p,
@@ -996,6 +1042,70 @@ summary {
 .upload-media-heading h3 {
   font-size: 18px;
   line-height: 1.2;
+}
+
+.upload-intro {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 4px 0 8px;
+  text-align: center;
+}
+
+.upload-intro-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.upload-intro .upload-eyebrow {
+  margin-top: 4px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.upload-intro .upload-intro-title {
+  max-width: 24ch;
+  color: var(--foreground);
+  font-size: clamp(1.6rem, 3.2cqw, 2.15rem);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.upload-intro .upload-intro-lead {
+  max-width: 34ch;
+  color: var(--foreground);
+  font-size: 15px;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+
+.upload-intro .upload-intro-support {
+  max-width: 40ch;
+  font-size: 13px;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+
+.upload-intro + .upload-file {
+  min-height: 56px;
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--waiting-background));
+  font-size: 14px;
+}
+
+.upload-intro + .upload-file strong {
+  color: var(--accent);
 }
 
 .upload-file {
@@ -1201,6 +1311,21 @@ summary {
 .video-status {
   padding-top: 8px;
   font-size: 13px;
+}
+
+.video-help {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.video-help ul {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+  padding-inline-start: 1.1rem;
+  list-style: disc;
 }
 
 .video-feedback,

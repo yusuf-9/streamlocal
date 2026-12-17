@@ -211,6 +211,16 @@ test("a stalled buffering state becomes an actionable playback error", () => {
   expect(screen.getByText("Retry playback")).toBeTruthy();
 });
 
+test("exposes readable slider values and keyboard shortcut help", () => {
+  setup();
+  const seek = screen.getByRole("slider", { name: "Seek" });
+  expect(seek.getAttribute("aria-valuetext")).toBe("00:00 of 01:00");
+  const volume = screen.getByRole("slider", { name: "Video volume" });
+  expect(volume.getAttribute("aria-valuetext")).toBe("100%");
+  expect(screen.getByText("Keyboard shortcuts")).toBeTruthy();
+  expect(screen.getByText(/Left\/Right arrows: seek 5 seconds/)).toBeTruthy();
+});
+
 test("succession leaves independent playback alone and sync uses the successor's intent", () => {
   const { media, props, rerender, pause } = setup();
   fireEvent.loadedMetadata(media);

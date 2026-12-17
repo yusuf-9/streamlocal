@@ -61,7 +61,10 @@ export default function RoomOverview({
       <div className="room-stage">
         <div className="room-stage-heading">
           <h2>Now watching</h2>
-          <span className={connected ? "room-connected" : undefined}>
+          <span
+            className={connected ? "room-connected" : undefined}
+            role="status"
+          >
             {connected ? "Room connected" : "Room reconnecting"}
           </span>
         </div>
@@ -85,7 +88,8 @@ export default function RoomOverview({
             </div>
           </dl>
           <p>
-            The room expires at the time shown above, even when it is empty.
+            The room closes automatically at the time shown above, even when it
+            is empty. The host can also end it early.
           </p>
         </div>
       </div>
@@ -104,8 +108,20 @@ export default function RoomOverview({
               </Button>
             </>
           )}
+          {voice.view?.status === "FAILED" && (
+            <p className="room-notice">
+              Video and chat are still available while the voice connection is
+              unavailable.
+            </p>
+          )}
           {voice.view?.audioBlocked && (
-            <Button onClick={voice.enableAudio}>Enable audio</Button>
+            <>
+              <p className="room-notice">
+                Your browser blocked room audio. Select Enable audio to hear
+                other participants.
+              </p>
+              <Button onClick={voice.enableAudio}>Enable audio</Button>
+            </>
           )}
           {voice.view?.capture === "unavailable" && (
             <p className="room-notice" role="status">

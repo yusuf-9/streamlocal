@@ -26,6 +26,9 @@ export function roomTransport(
         ? [null, result.error]
         : [result.admission, null];
     },
+    checkMembership(principal) {
+      return namespace.getByName(principal.roomId).checkMembership(principal);
+    },
     upgrade(principal) {
       return namespace
         .getByName(principal.roomId)

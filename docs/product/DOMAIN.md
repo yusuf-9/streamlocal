@@ -39,7 +39,7 @@ Host is a participant role, not an entity. There is no User entity or persistent
 
 CONNECTED and DISCONNECTED reserve capacity and display name. The grace period applies even if the initial connection never occurs. LEFT is irreversible; old credentials cannot restore membership. Rejoining requires new identity. Room termination overrides all states and deletes records.
 
-Identity is scoped to the running application instance; JWT is memory-only. Refresh, new tab or reopening creates a new identity; same-instance network recovery within grace restores identity. Names are immutable, trimmed, 1–30 characters, Unicode, case-insensitively unique among non-departed participants. Historical attribution remains unchanged.
+Identity is scoped to the current browser tab's stored admission. The JWT lives in that tab's sessionStorage (or page memory if storage is unavailable) and is cleared on tab close, explicit leave, terminal room state or rejection; a new tab or reopening creates a new identity. Refresh revalidates the stored admission against current server membership and automatically restores the same identity within grace; same-instance network recovery within grace restores identity. Names are immutable, trimmed, 1–30 characters, Unicode, case-insensitively unique among non-departed participants. Historical attribution remains unchanged.
 
 ## 4. Host ownership
 

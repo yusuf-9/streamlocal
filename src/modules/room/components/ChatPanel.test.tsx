@@ -175,8 +175,15 @@ test("sending is blocked while disconnected but the draft is kept", () => {
 test("rejects an over-limit draft before it reaches the transport", () => {
   const { sendChat } = setup({ maxLength: 5, withHistory: false });
   const composer = screen.getByLabelText("Message");
+  expect(composer.getAttribute("aria-describedby")).toContain("chat-help");
+  expect(composer.getAttribute("aria-describedby")).toContain("chat-count");
+  expect(screen.getByText(/Press Enter to send/)).toBeTruthy();
   fireEvent.change(composer, { target: { value: "sixsix" } });
   expect(screen.getByText("6/5")).toBeTruthy();
+  expect(screen.getByText("6/5").getAttribute("aria-label")).toBe(
+    "6 of 5 characters used",
+  );
+  expect(composer.getAttribute("aria-invalid")).toBe("true");
   expect(screen.getByRole("button", { name: "Send" })).toHaveProperty(
     "disabled",
     true,

@@ -517,6 +517,36 @@ export class Room extends DurableObject<WorkerBindings> {
   }
 
   /**
+   * Reports whether a verified principal still has authorized room
+   * membership without reconciling or scheduling alarms. A stored token
+   * cannot restore a departed or expired identity.
+   */
+  checkMembership(principal: Principal): ErrorCode | null {
+    const parsed = principalSchema.safeParse(principal);
+    if (!parsed.success) return "FORBIDDEN";
+    const identity = parsed.data;
+    const room = this.repository.findRoom();
+    const now = this.clock();
+    if (
+      !room ||
+      room.id !== identity.roomId ||
+      room.status !== "ACTIVE" ||
+      room.expiresAt <= now
+    )
+      return "ROOM_UNAVAILABLE";
+    const participant = this.repository.findMembership(
+      room.id,
+      identity.participantId,
+    );
+    if (
+      !participant ||
+      !this.authorization.member(identity, { room, participant }, now)
+    )
+      return "FORBIDDEN";
+    return null;
+  }
+
+  /**
    * Grants access to a currently published media object for a verified room
    * member. The edge signs the derived key after this authorization check.
    */
