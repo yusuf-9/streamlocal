@@ -196,7 +196,7 @@ function ConnectedRoom({
             </Button>
           )}
           <Button
-            className="button-danger button-ghost"
+            className="button-danger"
             aria-label="Leave room"
             disabled={busy}
             onClick={() =>

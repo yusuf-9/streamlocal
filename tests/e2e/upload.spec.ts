@@ -1,5 +1,11 @@
 import { createServer } from "node:http";
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import {
+  devices,
+  expect,
+  test,
+  type BrowserContext,
+  type Page,
+} from "@playwright/test";
 
 async function mockChallenge(
   context: BrowserContext,
@@ -464,6 +470,84 @@ test.describe("local media origin", () => {
       expect(leaked).toBe(false);
     } finally {
       await viewer.close();
+      server.close();
+    }
+  });
+});
+
+test.describe("touch fullscreen", () => {
+  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } =
+    devices["Pixel 7"];
+  test.use({
+    viewport,
+    userAgent,
+    deviceScaleFactor,
+    isMobile,
+    hasTouch,
+    bypassCSP: true,
+  });
+  test("idle controls hide on touch devices", async ({
+    context,
+    page,
+    baseURL,
+  }) => {
+    if (!baseURL) throw new Error("Missing origin");
+    const objects = new Map<string, Buffer>();
+    const server = createServer((req, res) => {
+      const name = req.url!.split("/").at(-1)!;
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader(
+        "Content-Type",
+        name.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp4",
+      );
+      res.end(objects.get(name));
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(4174, "127.0.0.1", resolve),
+    );
+    try {
+      await mockChallenge(context, baseURL);
+      await context.route("http://127.0.0.1:4174/**", (route) =>
+        route.continue(),
+      );
+      await page.route(
+        "https://fixture.r2.cloudflarestorage.com/**",
+        async (route) => {
+          const req = route.request();
+          objects.set(
+            new URL(req.url()).pathname.split("/").at(-1)!,
+            req.postDataBuffer()!,
+          );
+          await route.fulfill({
+            status: 200,
+            headers: { "Access-Control-Allow-Origin": "*" },
+          });
+        },
+      );
+      await page.goto("/");
+      await admit(page, "Ada", "Create room");
+      await page
+        .getByLabel("Choose video")
+        .setInputFiles("tests/e2e/fixtures/silent.mp4");
+      await page.getByRole("button", { name: "Start upload" }).click();
+      await expect(page.getByText("Completed", { exact: true })).toBeVisible({
+        timeout: 15000,
+      });
+      await expect
+        .poll(() =>
+          page.locator("video").evaluate((v: HTMLVideoElement) => v.videoWidth),
+        )
+        .toBe(160);
+      await page.getByRole("button", { name: "Fullscreen" }).tap();
+      await expect(
+        page.getByRole("button", { name: "Exit fullscreen" }),
+      ).toBeVisible();
+      const controls = page.locator(":fullscreen .video-controls");
+      await expect(controls).toHaveCSS("opacity", "0", { timeout: 5000 });
+      await page.locator(":fullscreen video").tap();
+      await expect(controls).toHaveCSS("opacity", "1");
+    } finally {
       server.close();
     }
   });

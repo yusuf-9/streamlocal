@@ -1263,6 +1263,18 @@ summary {
   }
 }
 
+/* Touch devices keep inline controls visible, but fullscreen needs an
+   unobstructed video surface, so idle controls fade out there as well. */
+@media (hover: none), (pointer: coarse) {
+  .video-player:fullscreen[data-controls-idle="true"]:not(
+      :has(:focus-visible, :active)
+    )
+    .video-controls {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
 .video-exit {
   text-align: end;
 }
