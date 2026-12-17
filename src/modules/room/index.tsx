@@ -1,7 +1,8 @@
 import VideoPlayer from "./components/VideoPlayer";
 import VideoUpload from "./components/VideoUpload";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
+import { toast } from "sonner";
 import { Link2, LogOut, Mic, MicOff } from "lucide-react";
 import { useDependencies } from "@/app/contexts/dependency.context";
 import AdmissionForm from "@/common/components/AdmissionForm";
@@ -115,6 +116,26 @@ function ConnectedRoom({
     connected,
     snapshot?.voiceSessions,
   );
+  const lastVoiceStatus = useRef(voice.view?.status ?? null);
+  useEffect(() => {
+    const status = voice.view?.status ?? null;
+    if (status === "FAILED" && lastVoiceStatus.current !== "FAILED")
+      toast.error(
+        "Voice connection failed. Retry voice or continue listening.",
+      );
+    lastVoiceStatus.current = status;
+  }, [voice.view?.status]);
+  const lastCapture = useRef(voice.view?.capture ?? "pending");
+  useEffect(() => {
+    const capture = voice.view?.capture ?? "pending";
+    if (
+      capture === "unavailable" &&
+      lastCapture.current !== "unavailable" &&
+      voice.view
+    )
+      toast.error("Microphone unavailable. You can still listen to others.");
+    lastCapture.current = capture;
+  }, [voice.view]);
 
   if (terminal) {
     return (

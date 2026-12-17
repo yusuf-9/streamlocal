@@ -180,6 +180,37 @@ test("autoplay denial offers local play and an unexpected rejection offers initi
   expect(screen.queryByText(/private details/)).toBeNull();
 });
 
+test("host playback controls pause and explain why while reconnecting", () => {
+  const { media, props, rerender, send } = setup();
+  const hostSnapshot: RoomSnapshot = {
+    ...props.snapshot,
+    selfParticipantId: "host",
+  };
+  rerender(<VideoPlayer {...props} snapshot={hostSnapshot} connected={true} />);
+  fireEvent.loadedMetadata(media);
+  send.mockClear();
+  rerender(
+    <VideoPlayer {...props} snapshot={hostSnapshot} connected={false} />,
+  );
+  expect(
+    screen.getByText("Reconnecting — playback controls are paused."),
+  ).toBeTruthy();
+  expect(
+    (screen.getByRole("slider", { name: "Seek" }) as HTMLInputElement).disabled,
+  ).toBe(true);
+  fireEvent.click(screen.getByTitle(/^(Play|Pause)$/));
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("a stalled buffering state becomes an actionable playback error", () => {
+  const { media } = setup();
+  fireEvent.loadedMetadata(media);
+  fireEvent.waiting(media);
+  act(() => vi.advanceTimersByTime(20_000));
+  expect(screen.getByText(/Video could not load in time/)).toBeTruthy();
+  expect(screen.getByText("Retry playback")).toBeTruthy();
+});
+
 test("succession leaves independent playback alone and sync uses the successor's intent", () => {
   const { media, props, rerender, pause } = setup();
   fireEvent.loadedMetadata(media);

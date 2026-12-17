@@ -1,9 +1,16 @@
 import type { RoomSnapshot } from "@/shared/contracts/domain";
 import type { PublicSettings } from "@/shared/config/settings";
+import { ERROR_MESSAGES, type ErrorCode } from "@/shared/contracts/http";
 import type { UploadStart } from "@/shared/contracts/upload";
 import type { RoomConnection } from "./room-connection";
 import FfmpegProcessor from "./ffmpeg-processor";
 import { UploadScheduler } from "./upload-scheduler";
+
+class UploadRequestError extends Error {
+  constructor(readonly code: ErrorCode) {
+    super("Upload request failed.");
+  }
+}
 
 interface Options {
   file: File;
@@ -12,7 +19,7 @@ interface Options {
   snapshot: () => RoomSnapshot | null;
   send: RoomConnection["sendUpload"];
   status: (message: string) => void;
-  failed: () => void;
+  failed: (message: string) => void;
 }
 
 /**
@@ -51,9 +58,14 @@ export class UploadSession {
     if (!this.online || this.active || this.closed) return;
     const controller = (this.active = new AbortController());
     void this.run(controller.signal)
-      .catch(async () => {
+      .catch(async (error: unknown) => {
         if (controller.signal.aborted) return;
         const { snapshot, failed, send } = this.options;
+        if (error instanceof UploadRequestError)
+          console.warn("Video upload failed.", error.code);
+        else if (error instanceof Error)
+          console.warn("Video upload failed.", error.name || "Error");
+        else console.error("Video upload failed with an unexpected value.");
         const current = snapshot();
         if (
           current?.video &&
@@ -61,7 +73,7 @@ export class UploadSession {
           current.video.id === this.videoId &&
           current.upload.status !== "COMPLETED"
         ) {
-          await send({
+          const [, reportError] = await send({
             type: "upload.progress",
             payload: {
               videoId: current.video.id,
@@ -70,8 +82,15 @@ export class UploadSession {
               interrupted: true,
             },
           });
+          if (reportError)
+            console.warn("Upload interruption report failed.", reportError);
         }
-        if (!controller.signal.aborted) failed();
+        if (controller.signal.aborted) return;
+        failed(
+          error instanceof UploadRequestError
+            ? `Upload failed: ${ERROR_MESSAGES[error.code]} Retry or discard this video.`
+            : "Upload interrupted. Retry or discard this video.",
+        );
       })
       .finally(() => {
         this.active = null;
@@ -98,8 +117,12 @@ export class UploadSession {
     )
       return;
     if (!this.videoId) {
-      const [reply] = await send({ type: "upload.start", payload: start });
-      if (reply?.type !== "upload.started") throw new Error("Start failed");
+      const [reply, error] = await send({
+        type: "upload.start",
+        payload: start,
+      });
+      if (reply?.type !== "upload.started")
+        throw new UploadRequestError(error ?? "UNAVAILABLE");
       this.videoId = reply.payload.video.id;
     }
     signal.throwIfAborted();
@@ -127,13 +150,16 @@ export class UploadSession {
           concurrency: settings.uploadConcurrency,
           retries: settings.uploadMaxRetries,
           authorize: async (payload) => {
-            const [reply] = await send({ type: "upload.authorize", payload });
+            const [reply, error] = await send({
+              type: "upload.authorize",
+              payload,
+            });
             if (reply?.type !== "upload.authorized")
-              throw new Error("Authorization failed");
+              throw new UploadRequestError(error ?? "UNAVAILABLE");
             return reply.payload;
           },
           progress: async (uploadedSegments, availableDurationSeconds) => {
-            const [reply] = await send({
+            const [reply, error] = await send({
               type: "upload.progress",
               payload: {
                 videoId,
@@ -143,7 +169,7 @@ export class UploadSession {
               },
             });
             if (reply?.type !== "upload.progress.accepted")
-              throw new Error("Progress not confirmed");
+              throw new UploadRequestError(error ?? "UNAVAILABLE");
           },
         });
       } finally {
@@ -155,12 +181,12 @@ export class UploadSession {
     status("");
     await this.scheduler.run(signal);
     signal.throwIfAborted();
-    const [reply] = await send({
+    const [reply, error] = await send({
       type: "upload.complete",
       payload: { videoId },
     });
     if (reply?.type !== "upload.completed")
-      throw new Error("Completion not confirmed");
+      throw new UploadRequestError(error ?? "UNAVAILABLE");
     this.dispose();
   }
 }

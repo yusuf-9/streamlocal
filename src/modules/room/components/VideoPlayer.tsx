@@ -15,6 +15,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { toast } from "sonner";
 import Button from "@/common/components/Button";
 import type { RoomSnapshot } from "@/shared/contracts/domain";
 import type { PlaybackInput } from "@/shared/contracts/realtime";
@@ -28,6 +29,7 @@ import {
 import { attachCaptions, attachVideo } from "../services/video-engine";
 
 const CONTROLS_IDLE_MS = 2_500;
+const BUFFERING_TIMEOUT_MS = 20_000;
 
 interface Props {
   snapshot: RoomSnapshot;
@@ -55,6 +57,7 @@ export default function VideoPlayer({
   const frame = useRef<HTMLDivElement>(null);
   const fullscreenControl = useRef<HTMLButtonElement>(null);
   const host = snapshot.room.hostParticipantId === snapshot.selfParticipantId;
+  const hostOffline = host && !connected;
   const path = mediaPath(snapshot.room.id, video.id, "");
   const limit = video.availableDurationSeconds;
   const complete = video.availability === "FULLY_AVAILABLE";
@@ -208,6 +211,17 @@ export default function VideoPlayer({
     return () => clearInterval(timer);
   }, [intervalSeconds, sample]);
   useEffect(() => {
+    if (!buffering || error) return;
+    const timer = setTimeout(
+      () =>
+        setError(
+          "Video could not load in time. Check your connection and retry.",
+        ),
+      BUFFERING_TIMEOUT_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [buffering, error, attempt]);
+  useEffect(() => {
     if (!captions) return;
     return attachCaptions(ref.current!, path, token, () => {
       setCaptions(false);
@@ -218,6 +232,7 @@ export default function VideoPlayer({
     type: "playback.play" | "playback.pause" | "playback.seek",
     seconds: number,
   ) {
+    if (hostOffline) return;
     const positionSeconds = clamp(seconds);
     if (type === "playback.seek") setPosition(positionSeconds);
     if (host && !(blocked && type === "playback.play")) {
@@ -279,7 +294,12 @@ export default function VideoPlayer({
       document.fullscreenElement === player
         ? document.exitFullscreen()
         : player.requestFullscreen();
-    void operation.catch(() => console.warn("Fullscreen unavailable."));
+    void operation.catch((error: unknown) => {
+      if (error instanceof DOMException)
+        console.warn("Fullscreen unavailable.", error.name);
+      else console.error("Fullscreen unavailable.");
+      toast.error("Fullscreen could not be opened.");
+    });
   }
   const fullscreenLabel = isFullscreen ? "Exit fullscreen" : "Fullscreen";
   const FullscreenIcon = isFullscreen ? Minimize : Maximize;
@@ -415,12 +435,17 @@ export default function VideoPlayer({
               max={limit}
               step="0.01"
               value={position}
+              disabled={hostOffline}
               onChange={(e) =>
                 command("playback.seek", e.currentTarget.valueAsNumber)
               }
             />
             <div className="room-actions">
-              <Button onClick={toggle} title={playing ? "Pause" : "Play"}>
+              <Button
+                onClick={toggle}
+                title={playing ? "Pause" : "Play"}
+                disabled={hostOffline}
+              >
                 {playing ? (
                   <Pause size={16} aria-hidden="true" />
                 ) : (
@@ -483,9 +508,13 @@ export default function VideoPlayer({
       </div>
       {host && !error && (
         <div className="video-status">
-          <span className={connected ? "room-connected" : undefined}>
-            You are the host
-          </span>
+          {hostOffline ? (
+            <span role="status">
+              Reconnecting — playback controls are paused.
+            </span>
+          ) : (
+            <span className="room-connected">You are the host</span>
+          )}
         </div>
       )}
     </section>

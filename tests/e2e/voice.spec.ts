@@ -419,3 +419,66 @@ test("voice assignments recover a lost acknowledgement and socket without replac
     await context.close();
   }
 });
+
+test("a denied-microphone listener subscribes when another participant publishes later", async ({
+  browser,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("Expected a loopback test origin.");
+  const hostContext = await browser.newContext({ baseURL });
+  const guestContext = await browser.newContext({ baseURL });
+  try {
+    await Promise.all([
+      fixture(hostContext, baseURL, false),
+      fixture(guestContext, baseURL, true),
+    ]);
+    const host = await hostContext.newPage();
+    const guest = await guestContext.newPage();
+    const hostFrames: Array<{ type?: string }> = [];
+    await host.routeWebSocket("**/api/rooms/*/ws", (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => {
+        hostFrames.push(
+          JSON.parse(
+            typeof message === "string" ? message : message.toString("utf8"),
+          ),
+        );
+        server.send(message);
+      });
+    });
+
+    await host.goto("/");
+    await host.getByRole("textbox", { name: "Display name" }).fill("Host");
+    await host.getByRole("button", { name: "Create room" }).click();
+    await expect(host.getByText(/Microphone access was denied/)).toBeVisible();
+    await expect(
+      host.getByRole("button", { name: "Enable microphone" }),
+    ).toBeVisible();
+    await expect
+      .poll(() => hostFrames.some(({ type }) => type === "voice.connect"))
+      .toBe(true);
+    expect(hostFrames.some(({ type }) => type === "voice.publish")).toBe(false);
+
+    await guest.goto(host.url());
+    await guest.getByRole("textbox", { name: "Display name" }).fill("Guest");
+    await guest.getByRole("button", { name: "Join room" }).click();
+    await expect
+      .poll(() => hostFrames.some(({ type }) => type === "voice.subscribe"))
+      .toBe(true);
+    await expect
+      .poll(() => hostFrames.some(({ type }) => type === "voice.renegotiate"))
+      .toBe(true);
+    const guestRow = host
+      .getByRole("listitem")
+      .filter({ has: host.getByText("Guest", { exact: true }) });
+    await expect(
+      guestRow.getByText("Mic unmuted", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      guestRow.getByText("Voice connected", { exact: true }),
+    ).toBeVisible();
+    expect(hostFrames.some(({ type }) => type === "voice.publish")).toBe(false);
+  } finally {
+    await Promise.all([hostContext.close(), guestContext.close()]);
+  }
+});

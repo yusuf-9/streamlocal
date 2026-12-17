@@ -21,6 +21,7 @@ function fixture(randomId: () => string = () => "request") {
   const sockets: FixtureSocket[] = [];
   const update = vi.fn();
   const deliver = vi.fn();
+  const notice = vi.fn();
   const connection = new RoomConnection({
     origin: "https://room.invalid",
     admission: {
@@ -46,9 +47,10 @@ function fixture(randomId: () => string = () => "request") {
     },
     update,
     deliver,
+    notice,
   });
   connection.start();
-  return { connection, sockets, update, deliver };
+  return { connection, sockets, update, deliver, notice };
 }
 
 const snapshot: ServerMessage = {
@@ -284,6 +286,131 @@ test("chat and lifecycle submissions share the outstanding request budget", asyn
   expect(first).toEqual(chatMessage);
   connection.dispose();
   expect(await pending[15]).toEqual([null, "UNAVAILABLE"]);
+});
+
+test("surfaces an uncorrelated server error as a notice and logs its code", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const { connection, sockets, notice } = fixture();
+    sockets[0].deliver(snapshot);
+    sockets[0].deliver({
+      type: "error",
+      requestId: "unknown",
+      payload: { code: "FORBIDDEN", message: "Permission denied." },
+    });
+    expect(notice).toHaveBeenCalledWith({
+      type: "server-error",
+      code: "FORBIDDEN",
+    });
+    expect(warn).toHaveBeenCalledWith(
+      "Room server reported an uncorrelated error.",
+      "FORBIDDEN",
+    );
+    connection.dispose();
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("surfaces an uncorrelated server error that omits a request id", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const { connection, sockets, notice } = fixture();
+    sockets[0].deliver(snapshot);
+    sockets[0].deliver({
+      type: "error",
+      payload: { code: "UNAVAILABLE", message: "Try again later." },
+    });
+    expect(notice).toHaveBeenCalledWith({
+      type: "server-error",
+      code: "UNAVAILABLE",
+    });
+    connection.dispose();
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("rejects a mismatched first snapshot as a protocol error", () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const { connection, sockets, notice, update } = fixture();
+    if (snapshot.type !== "room.snapshot") throw new Error("Fixture drift");
+    sockets[0].deliver({
+      ...snapshot,
+      payload: {
+        ...snapshot.payload,
+        selfParticipantId: "2c309fe6-1d2a-4f0d-8a8a-8d8f6a5b4c3d",
+      },
+    });
+    expect(error).toHaveBeenCalledWith("Invalid room snapshot received.");
+    expect(notice).toHaveBeenCalledWith({ type: "protocol-error" });
+    expect(update).toHaveBeenLastCalledWith("reconnecting");
+    connection.dispose();
+  } finally {
+    error.mockRestore();
+    warn.mockRestore();
+  }
+});
+
+test("treats a policy close as unavailable instead of retrying until grace expires", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const { connection, sockets, update } = fixture();
+    sockets[0].deliver(snapshot);
+    sockets[0].dispatchEvent(
+      Object.assign(new Event("close"), {
+        code: 1008,
+        reason: "Room unavailable",
+      }),
+    );
+    expect(update).toHaveBeenLastCalledWith("unavailable");
+    expect(sockets).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(warn).toHaveBeenCalledWith("Room connection was rejected.", 1008);
+    connection.dispose();
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("logs invalid frames, notifies the UI and retries on a replacement socket", () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const { connection, sockets, notice, update } = fixture();
+    sockets[0].deliver(snapshot);
+    sockets[0].dispatchEvent(
+      new MessageEvent("message", { data: '{"type":"wrong","payload":{}}' }),
+    );
+    expect(notice).toHaveBeenCalledWith({ type: "protocol-error" });
+    expect(error).toHaveBeenCalledWith("Invalid room message received.");
+    expect(update).toHaveBeenLastCalledWith("reconnecting");
+    vi.advanceTimersByTime(1_000);
+    expect(sockets).toHaveLength(2);
+    sockets[1].deliver(snapshot);
+    expect(update).toHaveBeenLastCalledWith("connected");
+    connection.dispose();
+  } finally {
+    error.mockRestore();
+    warn.mockRestore();
+  }
+});
+
+test("listens for socket errors, logs them and releases the listener on dispose", () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const { connection, sockets } = fixture();
+    sockets[0].deliver(snapshot);
+    sockets[0].dispatchEvent(new Event("error"));
+    expect(error).toHaveBeenCalledWith("Room socket error.");
+    connection.dispose();
+    sockets[0].dispatchEvent(new Event("error"));
+    expect(error).toHaveBeenCalledTimes(1);
+  } finally {
+    error.mockRestore();
+  }
 });
 
 test("keeps local reports uncorrelated, never replaying a lost update", async () => {

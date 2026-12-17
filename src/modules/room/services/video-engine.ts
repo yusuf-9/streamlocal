@@ -76,6 +76,7 @@ export function attachVideo(
   });
   engine.on(Hls.Events.ERROR, (_, error) => {
     if (!error.fatal) return;
+    console.warn("Video playback failed.", error.type, error.details);
     failed(
       error.type === Hls.ErrorTypes.MEDIA_ERROR
         ? "This browser could not decode the video or audio."
@@ -112,6 +113,7 @@ export function attachCaptions(
         cache: "no-store",
       });
       if (!response.ok) {
+        console.warn("Subtitle request failed.", response.status);
         failed();
         return;
       }
@@ -123,8 +125,9 @@ export function attachCaptions(
       track.track.mode = "showing";
     } catch (error: unknown) {
       if (controller.signal.aborted) return;
-      if (!(error instanceof TypeError))
-        console.error("Unexpected subtitle failure.");
+      if (error instanceof TypeError)
+        console.warn("Subtitle request failed.", error.name);
+      else console.error("Unexpected subtitle failure.");
       failed();
     }
   }

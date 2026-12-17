@@ -22,9 +22,13 @@ interface SubscriptionRetry {
   nextAttempt: number;
 }
 
+export type CaptureIssue =
+  "denied" | "missing" | "in-use" | "unavailable" | "disconnected";
+
 export interface VoiceView {
   status: VoiceStatus;
   capture: Capture;
+  captureIssue: CaptureIssue | null;
   muted: boolean;
   audioBlocked: boolean;
   subscriptionUnavailable: boolean;
@@ -44,6 +48,35 @@ const MAX_ASSIGNMENT_BACKOFF_EXPONENT = 3;
 class VoiceSignalingError extends Error {
   constructor(readonly code: ErrorCode) {
     super("Voice signaling failed.");
+  }
+}
+
+function classifyCaptureFailure(error: unknown): CaptureIssue {
+  if (error instanceof DOMException) {
+    switch (error.name) {
+      case "NotAllowedError":
+      case "SecurityError":
+        return "denied";
+      case "NotFoundError":
+      case "DevicesNotFoundError":
+        return "missing";
+      case "NotReadableError":
+      case "TrackStartError":
+        return "in-use";
+    }
+  }
+  return "unavailable";
+}
+
+function logVoiceFailure(message: string, error: unknown): void {
+  if (error instanceof VoiceSignalingError) {
+    console.warn(message, error.code);
+  } else if (error instanceof DOMException) {
+    console.warn(message, error.name);
+  } else if (error instanceof Error) {
+    console.error(message);
+  } else {
+    console.error(message + " Unexpected value.");
   }
 }
 
@@ -110,9 +143,13 @@ export class VoiceConnection {
   private sessions: VoiceSession[] = [];
   private lastMic: MicStatus | null = null;
   private lastStatus: VoiceStatus | null = null;
-  private view: Pick<VoiceView, "status" | "capture" | "muted"> = {
+  private view: Pick<
+    VoiceView,
+    "status" | "capture" | "captureIssue" | "muted"
+  > = {
     status: "CONNECTING",
     capture: "pending",
+    captureIssue: null,
     muted: false,
   };
 
@@ -137,7 +174,7 @@ export class VoiceConnection {
 
   /** Requests microphone access without discarding the listening session. */
   capture(): void {
-    this.patch({ capture: "pending" });
+    this.patch({ capture: "pending", captureIssue: null });
     void this.microphone.requestAccess().then(
       (stream) => {
         if (this.stopped) return;
@@ -147,8 +184,12 @@ export class VoiceConnection {
             "ended",
             () => {
               if (this.stopped) return;
+              console.warn("Microphone capture ended.");
               this.removeAudio(this.dependencies.participantId);
-              this.patch({ capture: "unavailable" });
+              this.patch({
+                capture: "unavailable",
+                captureIssue: "disconnected",
+              });
               this.enqueue();
             },
             { once: true },
@@ -160,14 +201,19 @@ export class VoiceConnection {
           !this.monitors.has(this.dependencies.participantId)
         )
           this.connectionUncertain = true;
-        this.patch({ capture: "available" });
+        this.patch({ capture: "available", captureIssue: null });
         this.enqueue();
       },
       (error: unknown) => {
         if (this.stopped) return;
-        if (!(error instanceof Error))
+        const issue = classifyCaptureFailure(error);
+        if (error instanceof DOMException)
+          console.warn("Microphone capture failed.", error.name);
+        else if (error instanceof Error)
+          console.warn("Microphone capture failed.", error.name || "Error");
+        else
           console.error("Microphone capture failed with an unexpected value.");
-        this.patch({ capture: "unavailable" });
+        this.patch({ capture: "unavailable", captureIssue: issue });
         this.enqueue();
       },
     );
@@ -201,8 +247,9 @@ export class VoiceConnection {
     for (const audio of this.audio.values()) this.play(audio);
     for (const monitor of this.monitors.values())
       void monitor.resume().catch((error: unknown) => {
-        if (!(error instanceof DOMException))
-          console.error("Voice analysis could not resume.");
+        if (error instanceof DOMException)
+          console.warn("Voice analysis could not resume.", error.name);
+        else console.error("Voice analysis could not resume.");
       });
   }
 
@@ -256,8 +303,9 @@ export class VoiceConnection {
           await this.syncStatus("FAILED");
           this.failurePending = false;
         } catch (error: unknown) {
-          if (!(error instanceof VoiceSignalingError))
-            console.error("Voice status update failed.");
+          if (error instanceof VoiceSignalingError)
+            console.warn("Voice status update failed.", error.code);
+          else console.error("Voice status update failed.");
           if (this.stopped || !this.available) return;
           this.failureRetry = setTimeout(() => {
             this.failureRetry = null;
@@ -271,12 +319,7 @@ export class VoiceConnection {
         await this.synchronizePeer();
       } catch (error: unknown) {
         if (this.stopped) return;
-        if (!(
-          error instanceof VoiceSignalingError ||
-          error instanceof DOMException ||
-          error instanceof Error
-        ))
-          console.error("Voice negotiation failed with an unexpected value.");
+        logVoiceFailure("Voice negotiation failed.", error);
         this.connectionUncertain = true;
         this.scheduleRecovery();
       }
@@ -432,10 +475,12 @@ export class VoiceConnection {
       } catch (error: unknown) {
         if (!(error instanceof VoiceSignalingError)) throw error;
         if (error.code === "FORBIDDEN") {
+          console.warn("Voice subscription was rejected.", error.code);
           this.subscriptionRetries.delete(publicationId);
           continue;
         }
         if (error.code !== "NOT_FOUND") throw error;
+        console.warn("Voice subscription could not be restored.", error.code);
         const failures = (retry?.failures ?? 0) + 1;
         this.subscriptionRetries.set(publicationId, {
           failures,
@@ -516,8 +561,7 @@ export class VoiceConnection {
     let failed = false;
     const retryAssignment = (error: unknown) => {
       failed = true;
-      if (!(error instanceof VoiceSignalingError))
-        console.error("Voice state update failed.");
+      logVoiceFailure("Voice state update failed.", error);
     };
     await this.syncMute().catch(retryAssignment);
     if (!this.failurePending && this.available && !this.stopped)
@@ -637,8 +681,9 @@ export class VoiceConnection {
       },
       (error: unknown) => {
         if (this.stopped || audio.srcObject === null) return;
-        if (!(error instanceof DOMException))
-          console.error("Remote audio playback failed.");
+        if (error instanceof DOMException)
+          console.warn("Remote audio playback failed.", error.name);
+        else console.error("Remote audio playback failed.");
         this.blockedAudio.add(audio);
         this.emit();
       },
@@ -661,9 +706,9 @@ export class VoiceConnection {
       );
     } catch (error: unknown) {
       monitor.stop();
-      if (!(error instanceof DOMException)) {
-        console.error("Voice analysis could not start.");
-      }
+      if (error instanceof DOMException)
+        console.warn("Voice analysis could not start.", error.name);
+      else console.error("Voice analysis could not start.");
     }
     this.emit();
   }

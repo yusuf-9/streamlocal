@@ -42,6 +42,9 @@ export type ConnectionState =
   | "left"
   | "closed";
 
+export type ConnectionNotice =
+  { type: "server-error"; code: ErrorCode } | { type: "protocol-error" };
+
 interface Dependencies {
   origin: string;
   admission: Readonly<AdmissionResponse>;
@@ -53,6 +56,7 @@ interface Dependencies {
   createSocket: (url: string, protocols: string[]) => SocketPort;
   deliver: (frame: ServerMessage) => void;
   update: (state: ConnectionState) => void;
+  notice?: (notice: ConnectionNotice) => void;
 }
 
 interface Attempt {
@@ -99,6 +103,8 @@ export class RoomConnection {
   >();
   private deadline = 0;
   private running = false;
+  private lossLogged = false;
+  private openFailureLogged = false;
 
   constructor(private readonly dependencies: Dependencies) {}
 
@@ -202,7 +208,10 @@ export class RoomConnection {
         finish([null, "UNAVAILABLE"]);
         if (error instanceof DOMException && error.name === "InvalidStateError")
           this.lost(attempt);
-        else this.finish("unavailable");
+        else {
+          console.error("Room command could not be sent.");
+          this.finish("unavailable");
+        }
       }
     });
   }
@@ -256,7 +265,10 @@ export class RoomConnection {
         finish([null, "UNAVAILABLE"]);
         if (error instanceof DOMException && error.name === "InvalidStateError")
           this.lost(attempt);
-        else this.finish("unavailable");
+        else {
+          console.error("Chat request could not be sent.");
+          this.finish("unavailable");
+        }
       }
     });
   }
@@ -307,7 +319,10 @@ export class RoomConnection {
         finish([null, "UNAVAILABLE"]);
         if (error instanceof DOMException && error.name === "InvalidStateError")
           this.lost(attempt);
-        else this.finish("unavailable");
+        else {
+          console.error("Voice request could not be sent.");
+          this.finish("unavailable");
+        }
       }
     });
   }
@@ -358,6 +373,7 @@ export class RoomConnection {
         finish([null, "UNAVAILABLE"]);
         if (error instanceof DOMException && error.name === "InvalidStateError")
           this.lost(attempt);
+        else console.warn("Upload request could not be sent.");
       }
     });
   }
@@ -384,16 +400,27 @@ export class RoomConnection {
         token: admission.token,
         createSocket,
         deliver: (frame) => this.receive(attempt, frame),
-        invalid: () => this.lost(attempt),
+        invalid: () => {
+          console.error("Invalid room message received.");
+          this.dependencies.notice?.({ type: "protocol-error" });
+          this.lost(attempt);
+        },
       });
     } catch (error: unknown) {
       if (error instanceof DOMException && error.name === "NetworkError") {
+        if (!this.openFailureLogged) {
+          console.warn("Room connection could not be opened. Retrying.");
+          this.openFailureLogged = true;
+        }
         this.dependencies.update("reconnecting");
         this.retry = later(
           () => this.connect(),
           Math.min(ATTEMPT_MS, remaining),
         );
-      } else this.finish("unavailable");
+      } else {
+        console.error("Room connection could not be opened.");
+        this.finish("unavailable");
+      }
       return;
     }
 
@@ -407,8 +434,15 @@ export class RoomConnection {
         for (const id of attempt.leaveIds)
           this.pending.get(id)?.finish([true, null]);
         this.finish("left");
-      } else this.lost(attempt);
+      } else if (event.code === 1008) {
+        console.warn("Room connection was rejected.", event.code);
+        this.finish("unavailable");
+      } else {
+        console.warn("Room connection closed.", event.code);
+        this.lost(attempt);
+      }
     };
+    const socketError = () => console.error("Room socket error.");
     const attempt: Attempt = {
       socket: handle.socket,
       ready: false,
@@ -420,11 +454,13 @@ export class RoomConnection {
       ),
       release: () => {
         handle.socket.removeEventListener("close", close);
+        handle.socket.removeEventListener("error", socketError);
         handle.dispose();
       },
     };
     this.active = attempt;
     handle.socket.addEventListener("close", close);
+    handle.socket.addEventListener("error", socketError);
   }
 
   /**
@@ -440,11 +476,15 @@ export class RoomConnection {
         frame.payload.room.id !== admission.roomId ||
         frame.payload.selfParticipantId !== admission.participantId
       ) {
+        console.error("Invalid room snapshot received.");
+        this.dependencies.notice?.({ type: "protocol-error" });
         this.lost(attempt);
         return;
       }
       attempt.ready = true;
       attempt.cancelTimeout();
+      this.lossLogged = false;
+      this.openFailureLogged = false;
       deliver(frame);
       update("connected");
       return;
@@ -453,6 +493,17 @@ export class RoomConnection {
     if (frame.type === "room.closed") {
       deliver(frame);
       this.finish("closed");
+      return;
+    }
+    if (frame.type === "error" && frame.requestId === undefined) {
+      console.warn(
+        "Room server reported an uncorrelated error.",
+        frame.payload.code,
+      );
+      this.dependencies.notice?.({
+        type: "server-error",
+        code: frame.payload.code,
+      });
       return;
     }
     if ("requestId" in frame && frame.requestId !== undefined) {
@@ -490,13 +541,29 @@ export class RoomConnection {
         else this.dependencies.deliver(frame);
         return;
       }
-      case "error":
+      case "error": {
         attempt.leaveIds.delete(id);
-        this.pending.get(id)?.finish([null, frame.payload.code]);
-        this.chats.get(id)?.finish([null, frame.payload.code]);
-        this.uploads.get(id)?.finish([null, frame.payload.code]);
-        this.voices.get(id)?.finish([null, frame.payload.code]);
+        const command = this.pending.get(id);
+        const chat = this.chats.get(id);
+        const upload = this.uploads.get(id);
+        const voice = this.voices.get(id);
+        if (!command && !chat && !upload && !voice) {
+          console.warn(
+            "Room server reported an uncorrelated error.",
+            frame.payload.code,
+          );
+          this.dependencies.notice?.({
+            type: "server-error",
+            code: frame.payload.code,
+          });
+          return;
+        }
+        command?.finish([null, frame.payload.code]);
+        chat?.finish([null, frame.payload.code]);
+        upload?.finish([null, frame.payload.code]);
+        voice?.finish([null, frame.payload.code]);
         return;
+      }
       default: {
         if (
           frame.type === "upload.started" ||
@@ -535,6 +602,13 @@ export class RoomConnection {
     if (this.active !== attempt) return;
     const { admission, clock, graceMs, later, update } = this.dependencies;
     const now = clock();
+    if (!this.lossLogged) {
+      console.warn(
+        "Room connection lost.",
+        attempt.ready ? "established connection" : "connection attempt",
+      );
+      this.lossLogged = true;
+    }
     if (attempt.ready)
       this.deadline = Math.min(admission.expiresAt, now + graceMs);
     this.releaseAttempt();

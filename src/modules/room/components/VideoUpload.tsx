@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import RoomConfirmation from "./RoomConfirmation";
 import Button from "@/common/components/Button";
 import type { PublicSettings } from "@/shared/config/settings";
+import { ERROR_MESSAGES } from "@/shared/contracts/http";
 import { videoTime } from "@/shared/media/playback";
 import type { RoomConnection } from "../services/room-connection";
 import { useRoomStore, useRoomStoreApi } from "../contexts/store.context";
@@ -99,7 +100,12 @@ export default function VideoUpload({ connected, settings, send }: Props) {
         },
       });
       status("");
-    } catch {
+    } catch (error: unknown) {
+      if (error instanceof DOMException)
+        console.warn("Video inspection failed.", error.name);
+      else if (error instanceof Error)
+        console.warn("Video inspection failed.", error.name || "Error");
+      else console.error("Video inspection failed with an unexpected value.");
       if (processor.current === worker)
         status(
           "Could not inspect this file. Select it again to retry or choose another file.",
@@ -119,8 +125,8 @@ export default function VideoUpload({ connected, settings, send }: Props) {
         send,
         snapshot: () => store.getState().snapshot,
         status,
-        failed: () => {
-          status("Upload interrupted. Retry or discard this video.");
+        failed: (message) => {
+          status(message);
           setRetry(true);
         },
       });
@@ -128,6 +134,10 @@ export default function VideoUpload({ connected, settings, send }: Props) {
       setSource(null);
       job.current.resume();
     } catch (error: unknown) {
+      if (error instanceof Error)
+        console.warn("Video upload could not start.", error.name || "Error");
+      else
+        console.error("Video upload could not start with an unexpected value.");
       status(
         error instanceof Error ? error.message : "Choose a supported file.",
       );
@@ -138,11 +148,16 @@ export default function VideoUpload({ connected, settings, send }: Props) {
     job.current?.dispose();
     setRetry(false);
     setConfirm(false);
-    const [reply] = await send({
+    const [reply, error] = await send({
       type: "upload.discard",
       payload: { videoId: video.id },
     });
-    if (!reply) status("Discard not confirmed. Try again.");
+    if (!reply) {
+      if (error) {
+        console.warn("Video discard failed.", error);
+        status(`Could not discard video. ${ERROR_MESSAGES[error]}`);
+      } else status("Discard not confirmed. Try again.");
+    }
   }
   const streams = source ? classifyStreams(parseProbeLog(source.lines)) : [];
   return (
