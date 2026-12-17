@@ -50,6 +50,7 @@ export function useRoomConnection(
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
+    let previous: ConnectionState = "connecting";
     const connection = new RoomConnection({
       ...browser,
       admission,
@@ -60,12 +61,31 @@ export function useRoomConnection(
         else deliverRoomFrame(store.getState(), frame);
       },
       update(next) {
+        if (next === "reconnecting" && previous !== "reconnecting") {
+          toast.error(
+            previous === "connecting"
+              ? "Could not connect to the room. Retrying…"
+              : "Room connection lost. Trying to reconnect.",
+          );
+        } else if (next === "connected" && previous === "reconnecting") {
+          toast.success("Room connection restored.");
+        } else if (next === "unavailable" && previous !== "unavailable") {
+          toast.error("Room connection could not be restored.");
+        }
+        previous = next;
         setState(next);
         if (next === "left" || next === "closed" || next === "unavailable") {
           identity.clear(admission.roomId);
           store.getState().reset();
         }
         if (next === "left") void navigate("/", { replace: true });
+      },
+      notice(notice) {
+        if (notice.type === "server-error") {
+          toast.error(ERROR_MESSAGES[notice.code]);
+        } else {
+          toast.error("The room sent an invalid message. Reconnecting…");
+        }
       },
     });
     active.current = connection;
@@ -92,7 +112,10 @@ export function useRoomConnection(
     const [, error] = await connection.request(command);
     if (active.current !== connection) return;
     setPending(false);
-    if (error) toast.error(ERROR_MESSAGES[error]);
+    if (error) {
+      console.warn("Room command failed.", error);
+      toast.error(ERROR_MESSAGES[error]);
+    }
   }
 
   /**
@@ -127,8 +150,11 @@ export function useRoomConnection(
     });
     void connection.sendChat(clientMessageId, body).then(([message, error]) => {
       if (active.current !== connection) return;
-      if (error) store.getState().failChat(clientMessageId);
-      else if (message) store.getState().applyChatMessage(message);
+      if (error) {
+        store.getState().failChat(clientMessageId);
+        console.warn("Chat message failed.", error);
+        toast.error(ERROR_MESSAGES[error]);
+      } else if (message) store.getState().applyChatMessage(message);
     });
   }
 
@@ -138,7 +164,12 @@ export function useRoomConnection(
         new URL(roomPath(admission.roomId), browser.origin).href,
       );
       toast.success("Invitation copied");
-    } catch {
+    } catch (error: unknown) {
+      if (error instanceof DOMException)
+        console.warn("Invitation copy failed.", error.name);
+      else if (error instanceof Error)
+        console.warn("Invitation copy failed.", error.name || "Error");
+      else console.error("Invitation copy failed with an unexpected value.");
       toast.error(
         "Could not copy the invitation. Copy the room URL from the address bar.",
       );
@@ -159,11 +190,9 @@ export function useRoomConnection(
           });
       }
       void connection.sendPlayback(input).then(([, error]) => {
-        if (
-          error &&
-          active.current === connection &&
-          input.type !== "playback.position"
-        )
+        if (!error || active.current !== connection) return;
+        console.warn("Playback command failed.", error);
+        if (input.type !== "playback.position")
           toast.error(ERROR_MESSAGES[error]);
       });
     },

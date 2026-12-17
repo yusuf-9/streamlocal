@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { participantTime, videoTime } from "@/shared/media/playback";
 import Button from "@/common/components/Button";
 import type { VoiceView } from "../services/voice-connection";
+import { microphoneNotice } from "../voice-notice";
 import type { useVoiceConnection } from "../hooks/use-voice-connection";
 import type { RoomSnapshot, VoiceSession } from "@/shared/contracts/domain";
 import type { MicStatus, VoiceStatus } from "@/shared/contracts/voice";
@@ -106,6 +107,11 @@ export default function RoomOverview({
           {voice.view?.audioBlocked && (
             <Button onClick={voice.enableAudio}>Enable audio</Button>
           )}
+          {voice.view?.capture === "unavailable" && (
+            <p className="room-notice" role="status">
+              {microphoneNotice(voice.view.captureIssue)}
+            </p>
+          )}
         </div>
         <RoomSidebar
           snapshot={snapshot}
@@ -122,7 +128,8 @@ export default function RoomOverview({
                   <li
                     key={participant.id}
                     className={
-                      participant.status === "DISCONNECTED"
+                      participant.status === "DISCONNECTED" ||
+                      (participant.id === selfParticipantId && !connected)
                         ? "participant-reconnecting"
                         : undefined
                     }
@@ -151,12 +158,14 @@ export default function RoomOverview({
                     <span
                       className="participant-status"
                       title={
-                        participant.status === "DISCONNECTED"
+                        participant.status === "DISCONNECTED" ||
+                        (participant.id === selfParticipantId && !connected)
                           ? "Disconnected. Waiting to reconnect."
                           : undefined
                       }
                     >
-                      {participant.status === "CONNECTED"
+                      {participant.status === "CONNECTED" &&
+                      !(participant.id === selfParticipantId && !connected)
                         ? "Connected"
                         : "Reconnecting"}
                     </span>

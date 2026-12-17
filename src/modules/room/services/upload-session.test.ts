@@ -1,0 +1,118 @@
+import { expect, test, vi } from "vitest";
+import type { PublicSettings } from "@/shared/config/settings";
+import type { RoomSnapshot } from "@/shared/contracts/domain";
+import type { UploadStart } from "@/shared/contracts/upload";
+import { UploadSession } from "./upload-session";
+
+const roomId = "9d6f7281-8ad3-4ecd-a2b5-8a01a73eab41";
+const selfId = "183cac1d-78fe-4d42-9871-0ddb2332812c";
+
+const settings: PublicSettings = {
+  turnstileSiteKey: null,
+  maxParticipants: 20,
+  roomTtlSeconds: 86400,
+  reconnectGraceSeconds: 120,
+  chatMaxLength: 2000,
+  requestTimeoutMs: 15000,
+  maxUploadBytes: 2_000_000_000,
+  initialBufferSeconds: 60,
+  segmentDurationSeconds: 6,
+  uploadConcurrency: 4,
+  uploadMaxRetries: 3,
+  playbackReportIntervalSeconds: 5,
+  maxVoiceRecoveryAttempts: 3,
+  voiceRecoveryIntervalMs: 2000,
+  activitySampleIntervalMs: 100,
+  activityHoldDurationMs: 300,
+  activityRmsThreshold: 0.02,
+};
+
+const snapshot: RoomSnapshot = {
+  room: {
+    id: roomId,
+    status: "ACTIVE",
+    createdAt: 0,
+    expiresAt: 90_000,
+    hostParticipantId: selfId,
+  },
+  selfParticipantId: selfId,
+  participants: [],
+  messages: [],
+  video: null,
+  upload: null,
+  playback: { status: "IDLE", positionSeconds: 0, updatedAt: 0 },
+  participantPlaybacks: [],
+  voiceSessions: [],
+};
+
+const start: UploadStart = {
+  filename: "video.mp4",
+  fileSizeBytes: 100,
+  durationSeconds: 10,
+  width: 160,
+  height: 90,
+  frameRate: 25,
+  videoCodec: "h264",
+  audioCodec: null,
+  hasSubtitles: false,
+  videoTrack: 0,
+  audioTrack: null,
+  subtitleTrack: null,
+  startId: "2c309fe6-1d2a-4f0d-8a8a-8d8f6a5b4c3d",
+};
+
+test("reports the server error code when upload start is rejected", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const failed = vi.fn();
+  try {
+    const session = new UploadSession({
+      file: new File(["x"], "video.mp4"),
+      start,
+      settings,
+      snapshot: () => snapshot,
+      send: async () => [null, "FORBIDDEN"],
+      status: vi.fn(),
+      failed,
+    });
+    session.resume();
+    await vi.waitFor(() =>
+      expect(failed).toHaveBeenCalledWith(
+        "Upload failed: You do not have permission to do this. Retry or discard this video.",
+      ),
+    );
+    expect(warn).toHaveBeenCalledWith("Video upload failed.", "FORBIDDEN");
+    session.dispose();
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("reports an unexpected failure without exposing its details", async () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const failed = vi.fn();
+  try {
+    const session = new UploadSession({
+      file: new File(["x"], "video.mp4"),
+      start,
+      settings,
+      snapshot: () => snapshot,
+      send: async () => {
+        throw "private detail";
+      },
+      status: vi.fn(),
+      failed,
+    });
+    session.resume();
+    await vi.waitFor(() =>
+      expect(failed).toHaveBeenCalledWith(
+        "Upload interrupted. Retry or discard this video.",
+      ),
+    );
+    expect(error).toHaveBeenCalledWith(
+      "Video upload failed with an unexpected value.",
+    );
+    session.dispose();
+  } finally {
+    error.mockRestore();
+  }
+});
