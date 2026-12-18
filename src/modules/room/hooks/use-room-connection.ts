@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { useDependencies } from "@/app/contexts/dependency.context";
-import { isChatBodyValid } from "@/shared/chat/body";
 import type { PublicSettings } from "@/shared/config/settings";
 import type { AdmissionResponse } from "@/shared/contracts/http";
 import { ERROR_MESSAGES } from "@/shared/contracts/http";
 import { roomPath } from "@/shared/contracts/paths";
 import type { PlaybackInput, VoiceRequest } from "@/shared/contracts/realtime";
 import { useRoomStoreApi } from "../contexts/store.context";
+import type { ChatServiceNotice } from "../services/chat-service";
 import {
   RoomConnection,
   type ConnectionState,
@@ -55,6 +55,7 @@ export function useRoomConnection(
       graceMs: settings.reconnectGraceSeconds * 1000,
       requestTimeoutMs: settings.requestTimeoutMs,
       store,
+      chatMaxLength: settings.chatMaxLength,
       clearIdentity: identity.clear,
       onState(next) {
         presentConnectionChange(previous, next);
@@ -64,6 +65,7 @@ export function useRoomConnection(
       },
       onTerminal: setReason,
       onNotice: presentRoomNotice,
+      onChatNotice: presentChatNotice,
     });
     active.current = session;
     session.start();
@@ -76,6 +78,7 @@ export function useRoomConnection(
     browser,
     identity,
     navigate,
+    settings.chatMaxLength,
     settings.reconnectGraceSeconds,
     settings.requestTimeoutMs,
     store,
@@ -95,43 +98,16 @@ export function useRoomConnection(
   }
 
   /**
-   * Queues an immediate submission and tracks its delivery locally. The
-   * original client message id is reused for retries so the server can
-   * acknowledge the same persisted message instead of creating a duplicate.
+   * Forwards a composer submission or retry to ChatService. Missing session
+   * means the admitted room has already been torn down.
    */
-  function sendChat(body: string, clientMessageId = browser.randomId()): void {
+  function sendChat(body: string, clientMessageId?: string): void {
     const session = active.current;
-    const state = store.getState();
-    const snapshot = state.snapshot;
-    if (!session || !snapshot) {
+    if (!session) {
       toast.error(ERROR_MESSAGES.UNAVAILABLE);
       return;
     }
-    if (!isChatBodyValid(body, settings.chatMaxLength)) {
-      toast.error(ERROR_MESSAGES.CHAT_INVALID);
-      return;
-    }
-    const self = snapshot.participants.find(
-      ({ id }) => id === snapshot.selfParticipantId,
-    );
-    if (!self) {
-      toast.error(ERROR_MESSAGES.UNAVAILABLE);
-      return;
-    }
-    state.queueChat({
-      clientMessageId,
-      body,
-      displayName: self.displayName,
-      createdAt: browser.clock(),
-    });
-    void session.sendChat(clientMessageId, body).then(([message, error]) => {
-      if (active.current !== session) return;
-      if (error) {
-        store.getState().failChat(clientMessageId);
-        console.warn("Chat message failed.", error);
-        toast.error(ERROR_MESSAGES[error]);
-      } else if (message) store.getState().applyChatMessage(message);
-    });
+    session.sendChat(body, clientMessageId);
   }
 
   async function copyInvitation(): Promise<void> {
@@ -205,6 +181,23 @@ function presentConnectionChange(
     toast.success("Room connection restored.");
   } else if (next === "unavailable" && previous !== "unavailable") {
     toast.error("Room connection could not be restored.");
+  }
+}
+
+/**
+ * Maps chat notices onto the existing failed-send toast copy. Expected send
+ * failures are already logged by ChatService.
+ */
+function presentChatNotice(notice: ChatServiceNotice): void {
+  switch (notice.type) {
+    case "unavailable":
+      toast.error(ERROR_MESSAGES.UNAVAILABLE);
+      return;
+    case "invalid":
+      toast.error(ERROR_MESSAGES.CHAT_INVALID);
+      return;
+    case "send-failed":
+      toast.error(ERROR_MESSAGES[notice.code]);
   }
 }
 

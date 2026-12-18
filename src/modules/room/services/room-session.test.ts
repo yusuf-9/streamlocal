@@ -3,6 +3,7 @@ import type { RoomSnapshot } from "@/shared/contracts/domain";
 import type { ServerMessage } from "@/shared/contracts/realtime";
 import { createRoomStore } from "../store/room.store";
 import type { ConnectionNotice, ConnectionState } from "./room-connection";
+import type { ChatServiceNotice } from "./chat-service";
 import { RoomSession, type RoomSessionNotice } from "./room-session";
 
 const roomId = "9d6f7281-8ad3-4ecd-a2b5-8a01a73eab41";
@@ -106,6 +107,7 @@ function fixture() {
   const state = vi.fn();
   const terminal = vi.fn();
   const notice = vi.fn();
+  const chatNotice = vi.fn<(notice: ChatServiceNotice) => void>();
   const identityCleared = vi.fn();
   const connectedSnapshotAtState: unknown[] = [];
   const terminalCleanupAtState: {
@@ -138,6 +140,7 @@ function fixture() {
       return socket;
     },
     store,
+    chatMaxLength: 2_000,
     clearIdentity: identityCleared,
     onState: (next: ConnectionState) => {
       state(next);
@@ -151,6 +154,7 @@ function fixture() {
     },
     onTerminal: terminal,
     onNotice: notice,
+    onChatNotice: chatNotice,
   });
   session.start();
   return {
@@ -161,6 +165,7 @@ function fixture() {
     state,
     terminal,
     notice,
+    chatNotice,
     identityCleared,
     connectedSnapshotAtState,
     terminalCleanupAtState,
@@ -644,10 +649,7 @@ test("settles disposed commands as unavailable without sending", async () => {
     null,
     "UNAVAILABLE",
   ]);
-  await expect(session.sendChat("client-1", "Hello")).resolves.toEqual([
-    null,
-    "UNAVAILABLE",
-  ]);
+  session.sendChat("Hello", "client-1");
   await expect(
     session.sendPlayback({
       type: "playback.position",
@@ -733,6 +735,119 @@ test("applies chat frames to the scoped store", () => {
 
   expect(store.getState().snapshot?.messages).toHaveLength(1);
   session.dispose();
+});
+
+test("sends chat through ChatService and reconciles the acknowledgement", async () => {
+  const { session, sockets, store, chatNotice } = fixture();
+  sockets[0].deliver(snapshot);
+
+  session.sendChat("Hello", "client-1");
+  expect(store.getState().outbox).toEqual([
+    expect.objectContaining({
+      clientMessageId: "client-1",
+      body: "Hello",
+      delivery: "PENDING",
+    }),
+  ]);
+  expect(JSON.parse(sockets[0].send.mock.calls[0]?.[0] ?? "{}")).toEqual({
+    type: "chat.send",
+    requestId: "request",
+    payload: { clientMessageId: "client-1", body: "Hello" },
+  });
+
+  sockets[0].deliver({
+    type: "chat.sent",
+    requestId: "request",
+    payload: chatMessage,
+  });
+  await vi.waitFor(() => {
+    expect(store.getState().outbox).toEqual([]);
+  });
+  expect(store.getState().snapshot?.messages).toEqual([chatMessage]);
+  expect(chatNotice).not.toHaveBeenCalled();
+  session.dispose();
+});
+
+test("retries a failed chat send with the original client message id", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const { session, sockets, store, chatNotice } = fixture();
+    sockets[0].deliver(snapshot);
+
+    session.sendChat("Hello", "client-1");
+    sockets[0].deliver({
+      type: "error",
+      requestId: "request",
+      payload: { code: "UNAVAILABLE", message: "Unavailable." },
+    });
+    await vi.waitFor(() => {
+      expect(store.getState().outbox[0]?.delivery).toBe("FAILED");
+    });
+    expect(chatNotice).toHaveBeenCalledWith({
+      type: "send-failed",
+      code: "UNAVAILABLE",
+    });
+
+    session.sendChat("Hello", "client-1");
+    expect(store.getState().outbox[0]?.delivery).toBe("PENDING");
+    expect(JSON.parse(sockets[0].send.mock.calls[1]?.[0] ?? "{}")).toEqual({
+      type: "chat.send",
+      requestId: "request",
+      payload: { clientMessageId: "client-1", body: "Hello" },
+    });
+    session.dispose();
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("reconciles a late chat acknowledgement after a timed-out send", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const { session, sockets, store } = fixture();
+    sockets[0].deliver(snapshot);
+
+    session.sendChat("Hello", "client-1");
+    vi.advanceTimersByTime(25);
+    await Promise.resolve();
+    expect(store.getState().outbox[0]?.delivery).toBe("FAILED");
+
+    sockets[0].deliver({
+      type: "chat.sent",
+      requestId: "request",
+      payload: chatMessage,
+    });
+    expect(store.getState().snapshot?.messages).toEqual([chatMessage]);
+    expect(store.getState().outbox).toEqual([]);
+
+    sockets[0].deliver({
+      type: "chat.sent",
+      requestId: "late-ack",
+      payload: chatMessage,
+    });
+    expect(store.getState().snapshot?.messages).toEqual([chatMessage]);
+    session.dispose();
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("ignores a late chat completion after disposal", async () => {
+  const { session, sockets, store, chatNotice } = fixture();
+  sockets[0].deliver(snapshot);
+  session.sendChat("Hello", "client-1");
+  session.dispose();
+
+  sockets[0].deliver({
+    type: "chat.sent",
+    requestId: "request",
+    payload: chatMessage,
+  });
+  await Promise.resolve();
+
+  expect(store.getState().snapshot).toBeNull();
+  expect(store.getState().outbox).toEqual([]);
+  expect(chatNotice).not.toHaveBeenCalled();
 });
 
 function identityStillPresent(

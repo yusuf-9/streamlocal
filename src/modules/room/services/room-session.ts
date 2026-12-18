@@ -1,5 +1,4 @@
 import type { StoreApi } from "zustand/vanilla";
-import type { ChatMessage } from "@/shared/contracts/domain";
 import type {
   AdmissionResponse,
   ErrorCode,
@@ -11,6 +10,7 @@ import type {
   VoiceRequest,
 } from "@/shared/contracts/realtime";
 import type { RoomState } from "../store/room.store";
+import { ChatService, type ChatServiceNotice } from "./chat-service";
 import {
   RoomConnection,
   type ConnectionNotice,
@@ -45,10 +45,12 @@ interface RoomSessionOptions {
   later: (callback: () => void, delay: number) => Cancel;
   createSocket: (url: string, protocols: string[]) => SocketPort;
   store: StoreApi<RoomState>;
+  chatMaxLength: number;
   clearIdentity: (roomId: string) => void;
   onState: (state: ConnectionState) => void;
   onTerminal: (reason: "EXPIRED" | "TERMINATED") => void;
   onNotice: (notice: RoomSessionNotice) => void;
+  onChatNotice: (notice: ChatServiceNotice) => void;
 }
 
 /**
@@ -59,6 +61,7 @@ interface RoomSessionOptions {
  */
 export class RoomSession {
   private readonly connection: RoomConnection;
+  private readonly chat: ChatService;
   private currentState: ConnectionState = "connecting";
   private disposed = false;
 
@@ -75,6 +78,19 @@ export class RoomSession {
       deliver: (frame) => this.deliver(frame),
       update: (state) => this.update(state),
       notice: (notice) => this.emitNotice(notice),
+    });
+    // Chat send, retry and outbox transitions stay scoped to this admitted
+    // room. Correlation remains in RoomConnection.
+    this.chat = new ChatService({
+      store: options.store,
+      clock: options.clock,
+      randomId: options.randomId,
+      maxLength: options.chatMaxLength,
+      send: (clientMessageId, body) =>
+        this.disposed
+          ? Promise.resolve([null, "UNAVAILABLE"])
+          : this.connection.sendChat(clientMessageId, body),
+      onNotice: (notice) => this.emitChatNotice(notice),
     });
   }
 
@@ -98,6 +114,7 @@ export class RoomSession {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.chat.dispose();
     this.connection.dispose();
     this.options.store.getState().reset();
   }
@@ -116,15 +133,13 @@ export class RoomSession {
   }
 
   /**
-   * Temporary pass-through until ChatService owns send and retry. Correlation
-   * stays in RoomConnection.
+   * Validates and submits a chat body through ChatService. Retry reuses the
+   * original client message id. Correlation stays in RoomConnection.
+   * After disposal the message is not sent.
    */
-  sendChat(
-    clientMessageId: string,
-    body: string,
-  ): Promise<Result<ChatMessage, ErrorCode>> {
-    if (this.disposed) return Promise.resolve([null, "UNAVAILABLE"]);
-    return this.connection.sendChat(clientMessageId, body);
+  sendChat(body: string, clientMessageId?: string): void {
+    if (this.disposed) return;
+    this.chat.send(body, clientMessageId);
   }
 
   /**
@@ -175,6 +190,10 @@ export class RoomSession {
 
   private emitNotice(notice: ConnectionNotice): void {
     if (!this.disposed) this.options.onNotice(notice);
+  }
+
+  private emitChatNotice(notice: ChatServiceNotice): void {
+    if (!this.disposed) this.options.onChatNotice(notice);
   }
 
   /**
