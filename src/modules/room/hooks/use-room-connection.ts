@@ -7,17 +7,13 @@ import type { PublicSettings } from "@/shared/config/settings";
 import type { AdmissionResponse } from "@/shared/contracts/http";
 import { ERROR_MESSAGES } from "@/shared/contracts/http";
 import { roomPath } from "@/shared/contracts/paths";
-import type {
-  PlaybackInput,
-  ServerMessage,
-  VoiceRequest,
-} from "@/shared/contracts/realtime";
+import type { PlaybackInput, VoiceRequest } from "@/shared/contracts/realtime";
 import { useRoomStoreApi } from "../contexts/store.context";
-import type { RoomState } from "../store/room.store";
 import {
   RoomConnection,
   type ConnectionState,
 } from "../services/room-connection";
+import { RoomSession, type RoomSessionNotice } from "../services/room-session";
 
 type Command = "room.leave" | "room.terminate";
 
@@ -34,8 +30,10 @@ interface Controller {
 }
 
 /**
- * Wires a connection to the scoped store for the admitted identity. Terminal
- * transitions clear that identity, while unmounting merely drops transport.
+ * Binds an admitted room session to React presentation. Lifecycle, event
+ * projection and identity cleanup live in RoomSession. This hook owns
+ * navigation, toasts and component-facing actions. Unmounting drops transport
+ * without sending leave and without clearing the stored admission.
  */
 export function useRoomConnection(
   admission: Readonly<AdmissionResponse>,
@@ -44,56 +42,34 @@ export function useRoomConnection(
   const navigate = useNavigate();
   const { identity, browser } = useDependencies();
   const store = useRoomStoreApi();
-  const active = useRef<RoomConnection | null>(null);
+  const active = useRef<RoomSession | null>(null);
   const [state, setState] = useState<ConnectionState>("connecting");
   const [reason, setReason] = useState<Controller["reason"]>(null);
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
     let previous: ConnectionState = "connecting";
-    const connection = new RoomConnection({
+    const session = new RoomSession({
       ...browser,
       admission,
       graceMs: settings.reconnectGraceSeconds * 1000,
       requestTimeoutMs: settings.requestTimeoutMs,
-      deliver(frame) {
-        if (frame.type === "room.closed") setReason(frame.payload.reason);
-        else deliverRoomFrame(store.getState(), frame);
-      },
-      update(next) {
-        if (next === "reconnecting" && previous !== "reconnecting") {
-          toast.error(
-            previous === "connecting"
-              ? "Could not connect to the room. Retrying…"
-              : "Room connection lost. Trying to reconnect.",
-          );
-        } else if (next === "connected" && previous === "reconnecting") {
-          toast.success("Room connection restored.");
-        } else if (next === "unavailable" && previous !== "unavailable") {
-          toast.error("Room connection could not be restored.");
-        }
+      store,
+      clearIdentity: identity.clear,
+      onState(next) {
+        presentConnectionChange(previous, next);
         previous = next;
         setState(next);
-        if (next === "left" || next === "closed" || next === "unavailable") {
-          identity.clear(admission.roomId);
-          store.getState().reset();
-        }
         if (next === "left") void navigate("/", { replace: true });
       },
-      notice(notice) {
-        if (notice.type === "server-error") {
-          toast.error(ERROR_MESSAGES[notice.code]);
-        } else {
-          toast.error("The room sent an invalid message. Reconnecting…");
-        }
-      },
+      onTerminal: setReason,
+      onNotice: presentRoomNotice,
     });
-    active.current = connection;
-    connection.start();
+    active.current = session;
+    session.start();
     return () => {
       active.current = null;
-      connection.dispose();
-      store.getState().reset();
+      session.dispose();
     };
   }, [
     admission,
@@ -106,11 +82,11 @@ export function useRoomConnection(
   ]);
 
   async function request(command: Command): Promise<void> {
-    const connection = active.current;
-    if (!connection || pending) return;
+    const session = active.current;
+    if (!session || pending) return;
     setPending(true);
-    const [, error] = await connection.request(command);
-    if (active.current !== connection) return;
+    const [, error] = await session.request(command);
+    if (active.current !== session) return;
     setPending(false);
     if (error) {
       console.warn("Room command failed.", error);
@@ -124,10 +100,10 @@ export function useRoomConnection(
    * acknowledge the same persisted message instead of creating a duplicate.
    */
   function sendChat(body: string, clientMessageId = browser.randomId()): void {
-    const connection = active.current;
+    const session = active.current;
     const state = store.getState();
     const snapshot = state.snapshot;
-    if (!connection || !snapshot) {
+    if (!session || !snapshot) {
       toast.error(ERROR_MESSAGES.UNAVAILABLE);
       return;
     }
@@ -148,8 +124,8 @@ export function useRoomConnection(
       displayName: self.displayName,
       createdAt: browser.clock(),
     });
-    void connection.sendChat(clientMessageId, body).then(([message, error]) => {
-      if (active.current !== connection) return;
+    void session.sendChat(clientMessageId, body).then(([message, error]) => {
+      if (active.current !== session) return;
       if (error) {
         store.getState().failChat(clientMessageId);
         console.warn("Chat message failed.", error);
@@ -176,28 +152,16 @@ export function useRoomConnection(
     }
   }
 
-  const sendPlayback = useCallback(
-    (input: PlaybackInput) => {
-      const connection = active.current;
-      if (!connection) return;
-      if (input.type === "playback.position") {
-        const state = store.getState();
-        if (state.snapshot)
-          state.applyPosition({
-            ...input.payload,
-            participantId: state.snapshot.selfParticipantId,
-            timestamp: browser.clock(),
-          });
-      }
-      void connection.sendPlayback(input).then(([, error]) => {
-        if (!error || active.current !== connection) return;
-        console.warn("Playback command failed.", error);
-        if (input.type !== "playback.position")
-          toast.error(ERROR_MESSAGES[error]);
-      });
-    },
-    [store, browser],
-  );
+  const sendPlayback = useCallback((input: PlaybackInput) => {
+    const session = active.current;
+    if (!session) return;
+    void session.sendPlayback(input).then(([, error]) => {
+      if (!error || active.current !== session) return;
+      console.warn("Playback command failed.", error);
+      if (input.type !== "playback.position")
+        toast.error(ERROR_MESSAGES[error]);
+    });
+  }, []);
   const sendUpload = useCallback<Controller["sendUpload"]>(
     (request) =>
       active.current?.sendUpload(request) ??
@@ -224,87 +188,51 @@ export function useRoomConnection(
 }
 
 /**
- * Applies validated state changes and uses the previous projection for the
- * name of a departed participant. Announcements exist only as transient toasts.
+ * Shows recovery toasts for connection transitions. The first connecting
+ * failure and a later established-socket loss use distinct copy.
  */
-function deliverRoomFrame(state: RoomState, frame: ServerMessage): void {
-  switch (frame.type) {
-    case "voice.track.published":
-    case "voice.track.removed":
-    case "voice.participant.updated":
-      state.applyVoice(frame.payload);
+function presentConnectionChange(
+  previous: ConnectionState,
+  next: ConnectionState,
+): void {
+  if (next === "reconnecting" && previous !== "reconnecting") {
+    toast.error(
+      previous === "connecting"
+        ? "Could not connect to the room. Retrying…"
+        : "Room connection lost. Trying to reconnect.",
+    );
+  } else if (next === "connected" && previous === "reconnecting") {
+    toast.success("Room connection restored.");
+  } else if (next === "unavailable" && previous !== "unavailable") {
+    toast.error("Room connection could not be restored.");
+  }
+}
+
+/**
+ * Maps session notices onto the existing room toast copy. Membership names
+ * come from the session so this hook does not read the store for announcements.
+ */
+function presentRoomNotice(notice: RoomSessionNotice): void {
+  switch (notice.type) {
+    case "server-error":
+      toast.error(ERROR_MESSAGES[notice.code]);
       return;
-    case "participant.playback.updated":
-      state.applyPosition(frame.payload);
-      return;
-    case "playback.reset":
-    case "playback.changed":
-    case "playback.updated":
-      if (state.snapshot)
-        state.applySnapshot({
-          ...state.snapshot,
-          playback: frame.payload,
-          participantPlaybacks:
-            frame.type === "playback.reset"
-              ? []
-              : state.snapshot.participantPlaybacks,
-        });
-      return;
-    case "video.created":
-    case "playback.started":
-    case "upload.finished":
-    case "upload.interrupted":
-    case "upload.updated":
-      if (state.snapshot)
-        state.applySnapshot({
-          ...state.snapshot,
-          ...frame.payload,
-          playback:
-            frame.type === "playback.started"
-              ? frame.payload.playback
-              : state.snapshot.playback,
-        });
-      return;
-    case "video.discarded":
-      if (state.snapshot?.video?.id === frame.payload.videoId)
-        state.applySnapshot({ ...state.snapshot, video: null, upload: null });
-      return;
-    case "room.snapshot":
-      state.applySnapshot(frame.payload);
+    case "protocol-error":
+      toast.error("The room sent an invalid message. Reconnecting…");
       return;
     case "participant.joined":
-      state.applyMembership(frame);
-      toast.info(`${frame.payload.displayName} joined the room`);
+      toast.info(`${notice.displayName} joined the room`);
       return;
-    case "participant.left": {
-      const name = state.snapshot?.participants.find(
-        ({ id }) => id === frame.payload.participantId,
-      )?.displayName;
-      state.applyMembership(frame);
-      if (name) toast.info(`${name} left the room`);
+    case "participant.left":
+      toast.info(`${notice.displayName} left the room`);
       return;
-    }
-    case "host.changed": {
-      const id = frame.payload.participantId;
-      const name = state.snapshot?.participants.find(
-        (participant) => participant.id === id,
-      )?.displayName;
-      state.applyMembership(frame);
+    case "host.changed":
       toast.info(
-        id === null
+        notice.participantId === null
           ? "The room has no host"
-          : name
-            ? `${name} is now the host`
+          : notice.displayName
+            ? `${notice.displayName} is now the host`
             : "The room host changed",
       );
-      return;
-    }
-    case "participant.connected":
-    case "participant.disconnected":
-      state.applyMembership(frame);
-      return;
-    case "chat.message":
-    case "chat.sent":
-      state.applyChatMessage(frame.payload);
   }
 }
