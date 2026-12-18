@@ -1,9 +1,8 @@
 import VideoPlayer from "./components/VideoPlayer";
 import VideoUpload from "./components/VideoUpload";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { Link2, LogOut, Mic, MicOff } from "lucide-react";
-import { useDependencies } from "@/app/contexts/dependency.context";
 import AdmissionForm from "@/common/components/AdmissionForm";
 import Brand from "@/common/components/Brand";
 import Button from "@/common/components/Button";
@@ -14,6 +13,7 @@ import ThemeButton from "@/modules/theme/ThemeButton";
 import RoomStoreProvider from "./contexts/store.provider";
 import { useRoomStore } from "./contexts/store.context";
 import { useRoomConnection } from "./hooks/use-room-connection";
+import { useRoomEntry } from "./hooks/use-room-entry";
 import { useVoiceConnection } from "./hooks/use-voice-connection";
 import RoomConfirmation from "./components/RoomConfirmation";
 import RoomOverview from "./components/RoomOverview";
@@ -45,76 +45,9 @@ export default function Room({ settings }: { settings: PublicSettings }) {
   );
 }
 
-type RoomEntryState =
-  | { kind: "checking"; admission: Readonly<AdmissionResponse> }
-  | { kind: "admitted"; admission: Readonly<AdmissionResponse> }
-  | { kind: "join"; unavailable: boolean; notice: string | null };
-
-const REJOIN_REJECTED_NOTICE =
-  "Your previous room session could not be restored. Join again to continue.";
-
 function RoomEntry({ roomId, settings }: RoomScope) {
-  const { identity, roomsApi } = useDependencies();
-  const [entry, setEntry] = useState<RoomEntryState>(() => {
-    const stored = identity.read(roomId);
-    return stored
-      ? { kind: "checking", admission: stored }
-      : { kind: "join", unavailable: false, notice: null };
-  });
-
-  useEffect(() => {
-    if (entry.kind !== "checking") return;
-    const controller = new AbortController();
-    const { admission } = entry;
-    void roomsApi
-      .verifyMembership(roomId, admission.token, controller.signal)
-      .then(([membership, error]) => {
-        if (controller.signal.aborted) return;
-        if (
-          membership &&
-          membership.roomId === admission.roomId &&
-          membership.participantId === admission.participantId
-        ) {
-          setEntry({ kind: "admitted", admission });
-          return;
-        }
-        if (
-          membership ||
-          error === "FORBIDDEN" ||
-          error === "UNAUTHORIZED" ||
-          error === "INVALID_INPUT"
-        ) {
-          identity.clear(roomId);
-          setEntry({
-            kind: "join",
-            unavailable: false,
-            notice: REJOIN_REJECTED_NOTICE,
-          });
-          return;
-        }
-        if (error === "ROOM_UNAVAILABLE") {
-          identity.clear(roomId);
-          setEntry({ kind: "join", unavailable: true, notice: null });
-          return;
-        }
-        setEntry({ kind: "admitted", admission });
-      })
-      .catch(() => {
-        if (controller.signal.aborted) return;
-        console.warn("Room session could not be revalidated.");
-        setEntry({ kind: "admitted", admission });
-      });
-    return () => controller.abort();
-  }, [entry, identity, roomId, roomsApi]);
-
-  const handleUnavailable = useCallback(() => {
-    identity.clear(roomId);
-    setEntry({
-      kind: "join",
-      unavailable: false,
-      notice: REJOIN_REJECTED_NOTICE,
-    });
-  }, [identity, roomId]);
+  const { entry, admit, showUnavailable, handleUnavailable } =
+    useRoomEntry(roomId);
 
   if (entry.kind === "checking")
     return (
@@ -157,16 +90,8 @@ function RoomEntry({ roomId, settings }: RoomScope) {
             <AdmissionForm
               roomId={roomId}
               siteKey={settings.turnstileSiteKey}
-              admitted={(admission) =>
-                setEntry({ kind: "admitted", admission })
-              }
-              unavailable={() =>
-                setEntry({
-                  kind: "join",
-                  unavailable: true,
-                  notice: null,
-                })
-              }
+              admitted={admit}
+              unavailable={showUnavailable}
             />
           </>
         )}

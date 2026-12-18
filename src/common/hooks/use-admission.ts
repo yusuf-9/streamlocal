@@ -1,13 +1,8 @@
 import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { DependencyContext } from "@/app/contexts/dependency.context";
-import { AdmissionChallengeError } from "@/common/services/turnstile";
+import { AdmissionService } from "@/common/services/admission";
 import { displayNameSchema } from "@/shared/contracts/domain";
-import {
-  ERROR_MESSAGES,
-  type AdmissionResponse,
-} from "@/shared/contracts/http";
-
-const ADMISSION_TIMEOUT_MS = 15_000;
+import type { AdmissionResponse } from "@/shared/contracts/http";
 
 interface Options {
   roomId?: string;
@@ -17,8 +12,9 @@ interface Options {
 }
 
 /**
- * Owns the active form attempt across the provider challenge and HTTP request.
- * Route changes abort both stages and stale responses cannot claim identity.
+ * Binds AdmissionService to the create/join form. React keeps the Turnstile
+ * container, pending and inline error state. Unmount cancels the active
+ * attempt so a stale response cannot claim identity.
  */
 export function useAdmission(options: Options): {
   challenge: React.RefObject<HTMLDivElement | null>;
@@ -28,15 +24,27 @@ export function useAdmission(options: Options): {
 } {
   const dependencies = useContext(DependencyContext);
   const challenge = useRef<HTMLDivElement>(null);
-  const attempt = useRef<AbortController | null>(null);
+  const service = useRef<AdmissionService | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => () => attempt.current?.abort(), []);
+  useEffect(() => {
+    if (!dependencies) return;
+    const admission = new AdmissionService({
+      roomsApi: dependencies.roomsApi,
+      turnstile: dependencies.turnstile,
+      identity: dependencies.identity,
+    });
+    service.current = admission;
+    return () => {
+      admission.cancelAdmission();
+      if (service.current === admission) service.current = null;
+    };
+  }, [dependencies]);
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (attempt.current) return;
+    if (pending) return;
     const name = displayNameSchema.safeParse(
       new FormData(event.currentTarget).get("displayName"),
     );
@@ -48,53 +56,38 @@ export function useAdmission(options: Options): {
       setError("The security check is unavailable.");
       return;
     }
+    const admission = service.current;
+    if (!admission) {
+      setError("The security check is unavailable.");
+      return;
+    }
 
-    const controller = new AbortController();
-    attempt.current = controller;
     setPending(true);
     setError(null);
-    let deadline: AbortSignal | undefined;
     try {
-      const turnstileToken = await dependencies.turnstile.challenge(
-        challenge.current,
-        options.siteKey,
-        controller.signal,
-      );
-      const input = { displayName: name.data, turnstileToken };
-      deadline = AbortSignal.timeout(ADMISSION_TIMEOUT_MS);
-      const signal = AbortSignal.any([controller.signal, deadline]);
-      const [admission, failure] =
-        options.roomId === undefined
-          ? await dependencies.roomsApi.create(input, signal)
-          : await dependencies.roomsApi.join(options.roomId, input, signal);
-      if (controller.signal.aborted) return;
-      if (deadline.aborted)
+      const result = await admission.admit({
+        roomId: options.roomId,
+        displayName: name.data,
+        siteKey: options.siteKey,
+        container: challenge.current,
+      });
+      if (result.kind === "cancelled" || result.kind === "busy") return;
+      setPending(false);
+      if (result.kind === "timed-out")
         setError(
           "Admission timed out. Your room entry could not be confirmed.",
         );
-      else if (admission) options.admitted(admission);
-      else if (failure === "ROOM_UNAVAILABLE" && options.unavailable)
+      else if (result.kind === "admitted") options.admitted(result.admission);
+      else if (result.kind === "unavailable" && options.unavailable)
         options.unavailable();
-      else setError(ERROR_MESSAGES[failure]);
+      else if (result.kind === "failed") setError(result.message);
+      else setError("This room is unavailable.");
     } catch (error: unknown) {
-      if (controller.signal.aborted) return;
-      if (deadline?.aborted)
-        setError(
-          "Admission timed out. Your room entry could not be confirmed.",
-        );
-      else if (error instanceof AdmissionChallengeError)
-        setError(error.message);
-      else {
-        if (error instanceof Error)
-          console.warn("Admission failed.", error.name || "Error");
-        else console.error("Admission failed with an unexpected value.");
-        setError(ERROR_MESSAGES.UNAVAILABLE);
-      }
-    } finally {
-      if (attempt.current === controller) {
-        attempt.current = null;
-        if (!controller.signal.aborted) setPending(false);
-      }
+      setPending(false);
+      if (error instanceof Error)
+        console.warn("Admission failed.", error.name || "Error");
+      else console.error("Admission failed with an unexpected value.");
+      setError("This service is temporarily unavailable.");
     }
   }
 

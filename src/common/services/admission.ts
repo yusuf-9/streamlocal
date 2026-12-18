@@ -1,0 +1,206 @@
+import type { RoomsApi } from "@/common/api/rooms";
+import type { RoomIdentity } from "@/common/services/identity";
+import { AdmissionChallengeError } from "@/common/services/turnstile";
+import { displayNameSchema } from "@/shared/contracts/domain";
+import {
+  ERROR_MESSAGES,
+  type AdmissionResponse,
+  type ErrorCode,
+} from "@/shared/contracts/http";
+
+const ADMISSION_TIMEOUT_MS = 15_000;
+
+const DEFINITIVE_REJECTION = new Set<ErrorCode>([
+  "FORBIDDEN",
+  "UNAUTHORIZED",
+  "INVALID_INPUT",
+]);
+
+interface AdmissionPorts {
+  roomsApi: Pick<RoomsApi, "create" | "join" | "verifyMembership">;
+  turnstile: {
+    challenge: (
+      container: HTMLElement,
+      siteKey: string,
+      signal: AbortSignal,
+    ) => Promise<string>;
+  };
+  identity: RoomIdentity;
+  timeoutSignal?: (timeoutMs: number) => AbortSignal;
+}
+
+interface AdmitInput {
+  roomId?: string;
+  displayName: unknown;
+  siteKey: string;
+  container: HTMLElement;
+}
+
+/**
+ * Outcome of one create or join attempt. React maps these onto pending,
+ * inline error, admitted and unavailable presentation.
+ */
+export type AdmissionAttemptResult =
+  | { kind: "admitted"; admission: AdmissionResponse }
+  | { kind: "unavailable" }
+  | { kind: "failed"; message: string }
+  | { kind: "timed-out" }
+  | { kind: "cancelled" }
+  | { kind: "busy" };
+
+/**
+ * Outcome of stored-session membership revalidation. Cancelled results must
+ * not change checking, join or admitted presentation.
+ */
+export type RevalidationResult =
+  | { kind: "none" }
+  | { kind: "admitted"; admission: Readonly<AdmissionResponse> }
+  | { kind: "rejected" }
+  | { kind: "unavailable" }
+  | { kind: "cancelled" };
+
+/**
+ * Owns create/join admission attempts and stored-session membership
+ * revalidation. Turnstile widget containers, form state and checking/join
+ * presentation stay at the React boundary. Cancellation aborts the active
+ * challenge or membership request so a stale response cannot claim identity.
+ */
+export class AdmissionService {
+  private attempt: AbortController | null = null;
+  private revalidation: AbortController | null = null;
+
+  constructor(private readonly ports: AdmissionPorts) {}
+
+  /**
+   * Returns the stored admission for a room, or null when this tab has none.
+   */
+  storedAdmission(roomId: string): Readonly<AdmissionResponse> | null {
+    return this.ports.identity.read(roomId);
+  }
+
+  /**
+   * Runs one challenge-then-admit attempt. A second call while an attempt is
+   * active returns busy. The 15-second deadline starts after the challenge
+   * succeeds. Timeout leaves the outcome unconfirmed and is never retried.
+   */
+  async admit(input: AdmitInput): Promise<AdmissionAttemptResult> {
+    const name = displayNameSchema.safeParse(input.displayName);
+    if (!name.success)
+      return {
+        kind: "failed",
+        message: "Enter a display name with 1 to 30 characters.",
+      };
+    if (this.attempt) return { kind: "busy" };
+
+    const controller = new AbortController();
+    this.attempt = controller;
+    let deadline: AbortSignal | undefined;
+    try {
+      const turnstileToken = await this.ports.turnstile.challenge(
+        input.container,
+        input.siteKey,
+        controller.signal,
+      );
+      const payload = { displayName: name.data, turnstileToken };
+      deadline = (
+        this.ports.timeoutSignal ??
+        ((timeoutMs) => AbortSignal.timeout(timeoutMs))
+      )(ADMISSION_TIMEOUT_MS);
+      const signal = AbortSignal.any([controller.signal, deadline]);
+      const [admission, failure] =
+        input.roomId === undefined
+          ? await this.ports.roomsApi.create(payload, signal)
+          : await this.ports.roomsApi.join(input.roomId, payload, signal);
+      if (controller.signal.aborted) return { kind: "cancelled" };
+      if (deadline.aborted) return { kind: "timed-out" };
+      if (admission) return { kind: "admitted", admission };
+      if (failure === "ROOM_UNAVAILABLE" && input.roomId !== undefined)
+        return { kind: "unavailable" };
+      return {
+        kind: "failed",
+        message: ERROR_MESSAGES[failure ?? "UNAVAILABLE"],
+      };
+    } catch (error: unknown) {
+      if (controller.signal.aborted) return { kind: "cancelled" };
+      if (deadline?.aborted) return { kind: "timed-out" };
+      if (error instanceof AdmissionChallengeError)
+        return { kind: "failed", message: error.message };
+      if (error instanceof Error)
+        console.warn("Admission failed.", error.name || "Error");
+      else console.error("Admission failed with an unexpected value.");
+      return { kind: "failed", message: ERROR_MESSAGES.UNAVAILABLE };
+    } finally {
+      if (this.attempt === controller) this.attempt = null;
+    }
+  }
+
+  /**
+   * Aborts the active create or join attempt. A later completion is treated
+   * as cancelled and cannot publish identity.
+   */
+  cancelAdmission(): void {
+    this.attempt?.abort();
+  }
+
+  /**
+   * Revalidates a stored admission before reconnecting. Matching membership
+   * admits. Definitive rejection and a missing room clear identity. Transient
+   * failure keeps the stored admission for normal socket recovery.
+   */
+  async revalidateStoredAdmission(roomId: string): Promise<RevalidationResult> {
+    const admission = this.ports.identity.read(roomId);
+    if (!admission) return { kind: "none" };
+
+    this.cancelRevalidation();
+    const controller = new AbortController();
+    this.revalidation = controller;
+    try {
+      const [membership, error] = await this.ports.roomsApi.verifyMembership(
+        roomId,
+        admission.token,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return { kind: "cancelled" };
+      if (
+        membership &&
+        membership.roomId === admission.roomId &&
+        membership.participantId === admission.participantId
+      )
+        return { kind: "admitted", admission };
+      if (membership || (error !== null && DEFINITIVE_REJECTION.has(error))) {
+        this.ports.identity.clear(roomId);
+        return { kind: "rejected" };
+      }
+      if (error === "ROOM_UNAVAILABLE") {
+        this.ports.identity.clear(roomId);
+        return { kind: "unavailable" };
+      }
+      return { kind: "admitted", admission };
+    } catch (error: unknown) {
+      if (controller.signal.aborted) return { kind: "cancelled" };
+      // Recovery is the stored identity plus socket reconnect. The thrown
+      // value is omitted so a token or provider detail cannot be logged.
+      void error;
+      console.warn("Room session could not be revalidated.");
+      return { kind: "admitted", admission };
+    } finally {
+      if (this.revalidation === controller) this.revalidation = null;
+    }
+  }
+
+  /**
+   * Aborts in-flight membership revalidation. A stale membership response
+   * cannot admit, reject or clear identity after this call.
+   */
+  cancelRevalidation(): void {
+    this.revalidation?.abort();
+  }
+
+  /**
+   * Clears stored identity after an established room connection becomes
+   * unavailable so the join form can ask the participant to enter again.
+   */
+  rejectUnavailableSession(roomId: string): void {
+    this.ports.identity.clear(roomId);
+  }
+}

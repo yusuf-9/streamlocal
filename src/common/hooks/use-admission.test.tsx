@@ -11,20 +11,32 @@ import { DependencyContext } from "@/app/contexts/dependency.context";
 import AdmissionForm from "@/common/components/AdmissionForm";
 import { AdmissionChallengeError } from "@/common/services/turnstile";
 import type { AppDependencies } from "@/app/contexts/dependency.context";
+import type { AdmissionResponse } from "@/shared/contracts/http";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
 
+const admission: AdmissionResponse = {
+  roomId: "9d6f7281-8ad3-4ecd-a2b5-8a01a73eab41",
+  participantId: "183cac1d-78fe-4d42-9871-0ddb2332812c",
+  token: "fixture.payload.signature",
+  createdAt: 0,
+  expiresAt: 10_000,
+  isHost: true,
+};
+
 function dependencies(
   challenge: AppDependencies["turnstile"]["challenge"],
+  roomsApi: Partial<AppDependencies["roomsApi"]> = {},
 ): AppDependencies {
   return {
     roomsApi: {
-      create: vi.fn(),
-      join: vi.fn(),
+      create: vi.fn(async () => [admission, null]),
+      join: vi.fn(async () => [{ ...admission, isHost: false }, null]),
       verifyMembership: vi.fn(),
+      ...roomsApi,
     } as unknown as AppDependencies["roomsApi"],
     identity: {
       admitted: vi.fn(),
@@ -45,16 +57,38 @@ function dependencies(
   };
 }
 
-function renderForm(challenge: AppDependencies["turnstile"]["challenge"]) {
-  render(
-    <DependencyContext.Provider value={dependencies(challenge)}>
-      <AdmissionForm siteKey="site-key" admitted={vi.fn()} />
+function renderForm(
+  challenge: AppDependencies["turnstile"]["challenge"],
+  options: {
+    roomsApi?: Partial<AppDependencies["roomsApi"]>;
+    admitted?: (value: AdmissionResponse) => void;
+    roomId?: string;
+    siteKey?: string | null;
+    unavailable?: () => void;
+    displayName?: string;
+  } = {},
+) {
+  const admitted = options.admitted ?? vi.fn();
+  const deps = dependencies(challenge, options.roomsApi);
+  const view = render(
+    <DependencyContext.Provider value={deps}>
+      <AdmissionForm
+        siteKey={options.siteKey === undefined ? "site-key" : options.siteKey}
+        roomId={options.roomId}
+        admitted={admitted}
+        unavailable={options.unavailable}
+      />
     </DependencyContext.Provider>,
   );
   fireEvent.change(screen.getByPlaceholderText("Your name"), {
-    target: { value: "Ada" },
+    target: { value: options.displayName ?? "Ada" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Create room" }));
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: options.roomId ? "Join room" : "Create room",
+    }),
+  );
+  return { admitted, deps, view };
 }
 
 test("shows the challenge message when admission throws AdmissionChallengeError", async () => {
@@ -95,4 +129,53 @@ test("logs a non-Error throw without treating it as an Error instance", async ()
       "Admission failed with an unexpected value.",
     ),
   );
+});
+
+test("shows an inline error for an invalid display name", async () => {
+  renderForm(async () => "challenge-token", { displayName: "   " });
+  expect(await screen.findByRole("alert")).toHaveProperty(
+    "textContent",
+    "Enter a display name with 1 to 30 characters.",
+  );
+});
+
+test("creates a room and reports the admission to the form owner", async () => {
+  const { admitted } = renderForm(async () => "challenge-token");
+  await waitFor(() => expect(admitted).toHaveBeenCalledWith(admission));
+});
+
+test("shows the unavailable join state when the room cannot be entered", async () => {
+  const unavailable = vi.fn();
+  renderForm(async () => "challenge-token", {
+    roomId: admission.roomId,
+    unavailable,
+    roomsApi: {
+      join: vi.fn(async (): Promise<[null, "ROOM_UNAVAILABLE"]> => [
+        null,
+        "ROOM_UNAVAILABLE",
+      ]),
+    },
+  });
+  await waitFor(() => expect(unavailable).toHaveBeenCalled());
+});
+
+test("aborts an in-flight admission when the form unmounts", async () => {
+  let settle: (token: string) => void = () => {};
+  const challenge = vi.fn(
+    (_container: HTMLElement, _siteKey: string, signal: AbortSignal) =>
+      new Promise<string>((resolve, reject) => {
+        settle = resolve;
+        signal.addEventListener("abort", () => reject(signal.reason), {
+          once: true,
+        });
+      }),
+  );
+  const { view, admitted } = renderForm(challenge);
+  await waitFor(() => expect(challenge).toHaveBeenCalled());
+  const signal = challenge.mock.calls[0]?.[2];
+  view.unmount();
+  expect(signal?.aborted).toBe(true);
+  settle("challenge-token");
+  await Promise.resolve();
+  expect(admitted).not.toHaveBeenCalled();
 });
