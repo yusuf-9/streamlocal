@@ -115,3 +115,405 @@ test("reports a disconnected microphone track while keeping the view usable", as
   expect(warn).toHaveBeenCalledWith("Microphone capture ended.");
   voice.dispose();
 });
+
+const localId = "183cac1d-78fe-4d42-9871-0ddb2332812c";
+const remoteId = "2c309fe6-1d2a-4f0d-8a8a-8d8f6a5b4c3d";
+const publicationId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const offerSdp =
+  "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=sendonly\r\n";
+
+type VoiceRequest = Parameters<
+  ConstructorParameters<typeof VoiceConnection>[0]["request"]
+>[0];
+
+class FixtureTrack {
+  readyState = "live";
+  enabled = true;
+  kind = "audio";
+  readonly stop = vi.fn(() => {
+    this.readyState = "ended";
+  });
+  addEventListener(): void {}
+}
+
+class FixtureStream {
+  constructor(private readonly tracks: FixtureTrack[]) {}
+  getAudioTracks(): FixtureTrack[] {
+    return this.tracks;
+  }
+  getTracks(): FixtureTrack[] {
+    return this.tracks;
+  }
+}
+
+class FixturePeer extends EventTarget {
+  connectionState: RTCPeerConnectionState = "new";
+  iceGatheringState: RTCIceGatheringState = "complete";
+  localDescription: RTCSessionDescriptionInit | null = null;
+  readonly close = vi.fn(() => {
+    this.connectionState = "closed";
+  });
+
+  constructor() {
+    super();
+    peers.push(this);
+  }
+
+  addTransceiver(): { mid: string; setCodecPreferences: () => void } {
+    return { mid: "0", setCodecPreferences: () => undefined };
+  }
+
+  async createOffer(): Promise<RTCSessionDescriptionInit> {
+    return { type: "offer", sdp: offerSdp };
+  }
+
+  async createAnswer(): Promise<RTCSessionDescriptionInit> {
+    return { type: "answer", sdp: "fixture-answer" };
+  }
+
+  async setLocalDescription(value: RTCSessionDescriptionInit): Promise<void> {
+    this.localDescription = value;
+    if (value.type === "answer") this.markConnected();
+  }
+
+  async setRemoteDescription(value: RTCSessionDescriptionInit): Promise<void> {
+    if (value.type === "answer") this.markConnected();
+    if (value.type === "offer") this.receiveRemoteAudio();
+  }
+
+  markConnected(): void {
+    if (
+      this.connectionState === "connected" ||
+      this.connectionState === "closed"
+    )
+      return;
+    this.connectionState = "connected";
+    this.dispatchEvent(new Event("connectionstatechange"));
+  }
+
+  private receiveRemoteAudio(): void {
+    const event = new Event("track");
+    Object.assign(event, {
+      track: new FixtureTrack(),
+      transceiver: { mid: "1" },
+    });
+    this.dispatchEvent(event);
+  }
+}
+
+const peers: FixturePeer[] = [];
+
+function session(participantId: string, publication: string | null) {
+  return {
+    participantId,
+    status: "CONNECTED" as const,
+    micStatus: "UNMUTED" as const,
+    publicationId: publication,
+    updatedAt: 1,
+  };
+}
+
+function installVoiceMedia(getUserMedia: () => Promise<MediaStream>): void {
+  peers.length = 0;
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+  vi.stubGlobal("RTCPeerConnection", FixturePeer);
+  vi.stubGlobal(
+    "RTCRtpSender",
+    class {
+      static getCapabilities(): { codecs: [] } {
+        return { codecs: [] };
+      }
+    },
+  );
+  vi.stubGlobal(
+    "MediaStream",
+    class {
+      constructor(private readonly tracks: FixtureTrack[] = []) {}
+      getAudioTracks(): FixtureTrack[] {
+        return this.tracks;
+      }
+      getTracks(): FixtureTrack[] {
+        return this.tracks;
+      }
+    },
+  );
+  vi.stubGlobal(
+    "Audio",
+    class {
+      srcObject: unknown = null;
+      autoplay = false;
+      play = vi.fn(async () => undefined);
+      pause = vi.fn();
+    },
+  );
+  vi.stubGlobal(
+    "AudioContext",
+    class {
+      state = "running";
+      close = vi.fn(async () => undefined);
+      createAnalyser = () => ({
+        fftSize: 512,
+        getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0),
+      });
+      createMediaStreamSource = () => ({ connect: vi.fn() });
+      addEventListener = vi.fn();
+      removeEventListener = vi.fn();
+    },
+  );
+}
+
+type VoiceFixtureResult = [
+  { type: string; payload: unknown } | null,
+  "NOT_FOUND" | "UNAVAILABLE" | null,
+];
+
+function voiceSession(
+  request: (command: VoiceRequest) => Promise<VoiceFixtureResult>,
+  updates: VoiceView[],
+  recoveryIntervalMs = 2_000,
+) {
+  return new VoiceConnection({
+    participantId: localId,
+    settings: { ...settings, voiceRecoveryIntervalMs: recoveryIntervalMs },
+    request: request as ConstructorParameters<
+      typeof VoiceConnection
+    >[0]["request"],
+    update: (view) => updates.push(view),
+  });
+}
+
+function successfulSignaling(sent: VoiceRequest[]) {
+  return async (command: VoiceRequest): Promise<VoiceFixtureResult> => {
+    sent.push(command);
+    switch (command.type) {
+      case "voice.turn.credentials":
+        return [
+          {
+            type: "voice.turn.credentials.issued",
+            payload: { iceServers: [{ urls: "stun:fixture.invalid" }] },
+          },
+          null,
+        ];
+      case "voice.connect":
+        return [
+          { type: "voice.connected", payload: session(localId, null) },
+          null,
+        ];
+      case "voice.publish":
+        return [
+          {
+            type: "voice.published",
+            payload: {
+              description: { type: "answer", sdp: "fixture-answer" },
+              session: session(localId, publicationId),
+            },
+          },
+          null,
+        ];
+      case "voice.subscribe":
+        return [
+          {
+            type: "voice.subscribed",
+            payload: command.payload.remove
+              ? null
+              : {
+                  mid: "1",
+                  description: { type: "offer", sdp: offerSdp },
+                },
+          },
+          null,
+        ];
+      case "voice.renegotiate":
+        return [{ type: "voice.renegotiated", payload: {} }, null];
+      case "voice.mute":
+        return [
+          {
+            type: "voice.mute.updated",
+            payload: session(localId, publicationId),
+          },
+          null,
+        ];
+      case "voice.status":
+        return [
+          {
+            type: "voice.status.updated",
+            payload: session(localId, publicationId),
+          },
+          null,
+        ];
+    }
+  };
+}
+
+test("joins listen-only when the microphone is denied and keeps the session for later capture", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  let allowed = false;
+  const track = new FixtureTrack();
+  installVoiceMedia(async () => {
+    if (!allowed) throw new DOMException("denied", "NotAllowedError");
+    return new FixtureStream([track]) as unknown as MediaStream;
+  });
+  const sent: VoiceRequest[] = [];
+  const updates: VoiceView[] = [];
+  const voice = voiceSession(successfulSignaling(sent), updates);
+
+  voice.synchronize(true, []);
+  await vi.waitFor(() =>
+    expect(updates.at(-1)).toEqual(
+      expect.objectContaining({
+        capture: "unavailable",
+        captureIssue: "denied",
+        published: false,
+      }),
+    ),
+  );
+  expect(sent.some(({ type }) => type === "voice.connect")).toBe(true);
+  expect(sent.some(({ type }) => type === "voice.publish")).toBe(false);
+  expect(peers).toHaveLength(1);
+
+  allowed = true;
+  voice.capture();
+  await vi.waitFor(() =>
+    expect(sent.filter(({ type }) => type === "voice.publish")).toHaveLength(1),
+  );
+  expect(sent.filter(({ type }) => type === "voice.connect")).toHaveLength(1);
+  expect(peers).toHaveLength(1);
+  expect(updates.at(-1)).toEqual(
+    expect.objectContaining({ capture: "available", published: true }),
+  );
+  expect(warn).toHaveBeenCalledWith(
+    "Microphone capture failed.",
+    "NotAllowedError",
+  );
+  voice.dispose();
+});
+
+test("keeps the microphone and publication while muted", async () => {
+  const track = new FixtureTrack();
+  installVoiceMedia(
+    async () => new FixtureStream([track]) as unknown as MediaStream,
+  );
+  const sent: VoiceRequest[] = [];
+  const updates: VoiceView[] = [];
+  const voice = voiceSession(successfulSignaling(sent), updates);
+
+  voice.synchronize(true, []);
+  await vi.waitFor(() =>
+    expect(updates.at(-1)).toEqual(
+      expect.objectContaining({
+        capture: "available",
+        published: true,
+        muted: false,
+      }),
+    ),
+  );
+
+  voice.toggleMute();
+  await vi.waitFor(() =>
+    expect(sent).toContainEqual({
+      type: "voice.mute",
+      payload: { micStatus: "MUTED" },
+    }),
+  );
+  expect(track.enabled).toBe(false);
+  expect(track.stop).not.toHaveBeenCalled();
+  expect(updates.at(-1)).toEqual(
+    expect.objectContaining({
+      muted: true,
+      published: true,
+      capture: "available",
+    }),
+  );
+  expect(sent.some(({ type }) => type === "voice.subscribe")).toBe(false);
+  voice.dispose();
+});
+
+test("retries a failed subscription and exposes manual recovery", async () => {
+  installVoiceMedia(async () => {
+    throw new DOMException("denied", "NotAllowedError");
+  });
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const sent: VoiceRequest[] = [];
+  const updates: VoiceView[] = [];
+  let rejectSubscribe = true;
+  const voice = voiceSession(
+    async (command) => {
+      if (command.type === "voice.subscribe" && !command.payload.remove) {
+        sent.push(command);
+        if (rejectSubscribe) return [null, "NOT_FOUND"];
+      }
+      return successfulSignaling(sent)(command);
+    },
+    updates,
+    1,
+  );
+
+  voice.synchronize(true, [session(remoteId, publicationId)]);
+  await vi.waitFor(() =>
+    expect(updates.at(-1)?.subscriptionUnavailable).toBe(true),
+  );
+  expect(
+    sent.filter(
+      (command) =>
+        command.type === "voice.subscribe" && !command.payload.remove,
+    ).length,
+  ).toBeGreaterThan(settings.maxVoiceRecoveryAttempts);
+
+  rejectSubscribe = false;
+  voice.retry();
+  await vi.waitFor(() =>
+    expect(updates.at(-1)?.subscribedParticipantIds.has(remoteId)).toBe(true),
+  );
+  expect(updates.at(-1)?.subscriptionUnavailable).toBe(false);
+  voice.dispose();
+});
+
+test("keeps mute across a publication snapshot update without replacing the peer", async () => {
+  const track = new FixtureTrack();
+  installVoiceMedia(
+    async () => new FixtureStream([track]) as unknown as MediaStream,
+  );
+  const sent: VoiceRequest[] = [];
+  const updates: VoiceView[] = [];
+  const voice = voiceSession(successfulSignaling(sent), updates);
+
+  voice.synchronize(true, []);
+  await vi.waitFor(() => expect(updates.at(-1)?.published).toBe(true));
+  voice.toggleMute();
+  await vi.waitFor(() => expect(updates.at(-1)?.muted).toBe(true));
+
+  voice.synchronize(false, [session(remoteId, publicationId)]);
+  expect(peers[0]?.close).not.toHaveBeenCalled();
+  expect(updates.at(-1)?.muted).toBe(true);
+
+  voice.synchronize(true, [session(remoteId, publicationId)]);
+  await vi.waitFor(() =>
+    expect(updates.at(-1)?.subscribedParticipantIds.has(remoteId)).toBe(true),
+  );
+  expect(updates.at(-1)?.muted).toBe(true);
+  expect(peers).toHaveLength(1);
+  expect(sent.filter(({ type }) => type === "voice.connect")).toHaveLength(1);
+  voice.dispose();
+});
+
+test("releases capture, playback and the peer connection on disposal", async () => {
+  const track = new FixtureTrack();
+  installVoiceMedia(
+    async () => new FixtureStream([track]) as unknown as MediaStream,
+  );
+  const sent: VoiceRequest[] = [];
+  const updates: VoiceView[] = [];
+  const voice = voiceSession(successfulSignaling(sent), updates);
+
+  voice.synchronize(true, [session(remoteId, publicationId)]);
+  await vi.waitFor(() =>
+    expect(updates.at(-1)?.subscribedParticipantIds.has(remoteId)).toBe(true),
+  );
+
+  voice.dispose();
+  expect(track.stop).toHaveBeenCalled();
+  expect(peers[0]?.close).toHaveBeenCalled();
+  const updatesAfterDispose = updates.length;
+  voice.synchronize(true, []);
+  expect(updates).toHaveLength(updatesAfterDispose);
+});

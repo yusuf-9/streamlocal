@@ -1,8 +1,7 @@
 import VideoPlayer from "./components/VideoPlayer";
 import VideoUpload from "./components/VideoUpload";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
-import { toast } from "sonner";
 import { Link2, LogOut, Mic, MicOff } from "lucide-react";
 import { useDependencies } from "@/app/contexts/dependency.context";
 import AdmissionForm from "@/common/components/AdmissionForm";
@@ -200,33 +199,15 @@ function ConnectedRoom({
   useEffect(() => {
     if (controller.state === "unavailable") onUnavailable();
   }, [controller.state, onUnavailable]);
+
+  // Voice starts after the first snapshot and ends with the admitted view.
+  // Temporary websocket loss keeps the same VoiceConnection.
   const voice = useVoiceConnection(
     snapshot && !terminal ? admission.participantId : null,
     settings,
     controller.sendVoice,
     connected,
-    snapshot?.voiceSessions,
   );
-  const lastVoiceStatus = useRef(voice.view?.status ?? null);
-  useEffect(() => {
-    const status = voice.view?.status ?? null;
-    if (status === "FAILED" && lastVoiceStatus.current !== "FAILED")
-      toast.error(
-        "Voice connection failed. Retry voice or continue listening.",
-      );
-    lastVoiceStatus.current = status;
-  }, [voice.view?.status]);
-  const lastCapture = useRef(voice.view?.capture ?? "pending");
-  useEffect(() => {
-    const capture = voice.view?.capture ?? "pending";
-    if (
-      capture === "unavailable" &&
-      lastCapture.current !== "unavailable" &&
-      voice.view
-    )
-      toast.error("Microphone unavailable. You can still listen to others.");
-    lastCapture.current = capture;
-  }, [voice.view]);
 
   if (terminal) {
     return (
@@ -328,6 +309,7 @@ function ConnectedRoom({
           )}
         </div>
       </header>
+
       {controller.state === "connecting" && (
         <p role="status">Connecting to the room…</p>
       )}
