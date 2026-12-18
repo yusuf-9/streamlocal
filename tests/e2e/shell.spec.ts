@@ -61,7 +61,9 @@ test("public pages are prerendered and hydrate, and the room shell renders clien
     page.getByRole("heading", { name: "Join a watch room" }),
   ).toBeVisible();
   await expect(
-    page.getByText(/without re-encoding, so you’ll watch it/),
+    page.getByText(
+      /watch the host’s local video together, with no quality loss/,
+    ),
   ).toBeVisible();
   await expect(page.getByRole("navigation")).toHaveCount(0);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
@@ -97,8 +99,13 @@ test("persists only theme and keeps distinct browser contexts independent", asyn
   await expect(theme).toBeFocused();
   await theme.press("Enter");
   await expect(theme).toHaveAccessibleName("Theme: Dark. Switch to system");
+  await expect(
+    page
+      .getByRole("navigation", { name: "Main navigation" })
+      .getByRole("link", { name: "Streamlocal on GitHub" }),
+  ).toBeVisible();
   await page
-    .getByRole("navigation", { name: "Main navigation" })
+    .locator(".public-footer")
     .getByRole("link", { name: "About" })
     .click();
   await expect(page).toHaveURL("/about");
@@ -199,7 +206,7 @@ test("public copy, metadata and focus follow navigation under reduced motion", a
     page.getByText("Stream local video with no quality loss"),
   ).toBeVisible();
   await expect(
-    page.getByText(/without transcoding, so everyone watches without any/),
+    page.getByText(/Watch a video from your own device with friends/),
   ).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(

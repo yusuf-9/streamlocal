@@ -84,7 +84,12 @@ export function useAdmission(options: Options): {
         );
       else if (error instanceof AdmissionChallengeError)
         setError(error.message);
-      else setError(ERROR_MESSAGES.UNAVAILABLE);
+      else {
+        if (error instanceof Error)
+          console.warn("Admission failed.", error.name || "Error");
+        else console.error("Admission failed with an unexpected value.");
+        setError(ERROR_MESSAGES.UNAVAILABLE);
+      }
     } finally {
       if (attempt.current === controller) {
         attempt.current = null;

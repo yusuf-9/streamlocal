@@ -36,6 +36,18 @@
   --accent-text: light-dark(#fff, #102519);
   --accent-hover: light-dark(#164a2b, #98e4ae);
   --danger: light-dark(#a4262c, #ef9393);
+  --toast-error-bg: light-dark(#fde8e8, #3d1c1f);
+  --toast-error-border: light-dark(#efb4b6, #8a3a40);
+  --toast-error-text: light-dark(#8f1d24, #ffd0d0);
+  --toast-warning-bg: light-dark(#ffefd6, #3d2a12);
+  --toast-warning-border: light-dark(#f0c48a, #8a5a22);
+  --toast-warning-text: light-dark(#8a4b08, #ffd7a3);
+  --toast-success-bg: light-dark(#d9f4de, #163322);
+  --toast-success-border: light-dark(#9fd4ab, #2f6a45);
+  --toast-success-text: light-dark(#17301f, #c8f0d2);
+  --toast-info-bg: light-dark(#dcecff, #15283d);
+  --toast-info-border: light-dark(#9fc0ea, #2f5688);
+  --toast-info-text: light-dark(#163a66, #c9ddff);
   --room-background: light-dark(#f1f6ee, #111714);
   --toolbar: light-dark(#e9f1e8, #19211c);
   --waiting-background: light-dark(#e5eee1, #111b14);
@@ -139,10 +151,19 @@ summary {
   font-weight: 600;
 }
 
-.room-toast {
-  --normal-bg: #d9f4de;
-  --normal-text: #17301f;
-  --normal-border: #d9f4de;
+html [data-sonner-toaster][data-sonner-theme] {
+  --error-bg: var(--toast-error-bg);
+  --error-border: var(--toast-error-border);
+  --error-text: var(--toast-error-text);
+  --warning-bg: var(--toast-warning-bg);
+  --warning-border: var(--toast-warning-border);
+  --warning-text: var(--toast-warning-text);
+  --success-bg: var(--toast-success-bg);
+  --success-border: var(--toast-success-border);
+  --success-text: var(--toast-success-text);
+  --info-bg: var(--toast-info-bg);
+  --info-border: var(--toast-info-border);
+  --info-text: var(--toast-info-text);
 }
 
 .shell-button:disabled {
@@ -210,6 +231,20 @@ summary {
 .public-footer a:hover {
   color: var(--accent);
   text-decoration: underline;
+}
+
+.public-github {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+}
+
+.public-github:hover {
+  text-decoration: none;
+  background: var(--hover);
 }
 
 .public-footer {
@@ -356,6 +391,11 @@ summary {
   margin: 0;
   font-size: 12px;
   line-height: 1.5;
+}
+
+.form-error {
+  margin: 0;
+  color: var(--danger);
 }
 
 .landing-features {
@@ -1397,12 +1437,10 @@ summary {
   }
 }
 
-/* Touch devices keep inline controls visible, but fullscreen needs an
-   unobstructed video surface, so idle controls fade out there as well. */
+/* Touch layouts hide idle controls on the inline player as well as in
+   fullscreen, matching the desktop pointer-idle behaviour. */
 @media (hover: none), (pointer: coarse) {
-  .video-player:fullscreen[data-controls-idle="true"]:not(
-      :has(:focus-visible, :active)
-    )
+  .video-player[data-controls-idle="true"]:not(:has(:focus-visible, :active))
     .video-controls {
     opacity: 0;
     pointer-events: none;

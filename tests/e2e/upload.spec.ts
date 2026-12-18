@@ -529,7 +529,7 @@ test.describe("touch fullscreen", () => {
       await admit(page, "Ada", "Create room");
       await page
         .getByLabel("Choose video")
-        .setInputFiles("tests/e2e/fixtures/silent.mp4");
+        .setInputFiles("tests/e2e/fixtures/idle.mp4");
       await page.getByRole("button", { name: "Start upload" }).click();
       await expect(page.getByText("Completed", { exact: true })).toBeVisible({
         timeout: 15000,
@@ -539,6 +539,14 @@ test.describe("touch fullscreen", () => {
           page.locator("video").evaluate((v: HTMLVideoElement) => v.videoWidth),
         )
         .toBe(160);
+      const pause = page.getByRole("button", { name: "Pause" });
+      if (!(await pause.isVisible()))
+        await page.getByRole("button", { name: "Play" }).tap();
+      await expect(pause).toBeVisible();
+      const inlineControls = page.locator(".video-controls");
+      await expect(inlineControls).toHaveCSS("opacity", "0", { timeout: 5000 });
+      await page.locator("video").tap();
+      await expect(inlineControls).toHaveCSS("opacity", "1");
       await page.getByRole("button", { name: "Fullscreen" }).tap();
       await expect(
         page.getByRole("button", { name: "Exit fullscreen" }),

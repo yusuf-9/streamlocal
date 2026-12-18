@@ -55,10 +55,7 @@ export default function App({
   return (
     <ThemeProvider environment={theme}>
       <RouteMetadata />
-      <Toaster
-        position="bottom-center"
-        toastOptions={{ className: "room-toast" }}
-      />
+      <Toaster position="bottom-center" richColors />
       <Routes>
         <Route element={<PublicLayout />}>
           <Route

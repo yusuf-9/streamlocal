@@ -151,9 +151,8 @@ function RoomEntry({ roomId, settings }: RoomScope) {
             <p className="eyebrow">Room invitation</p>
             <h1>Join a watch room</h1>
             <p>
-              Choose the display name others will see in this room. The host
-              streams a local video without re-encoding, so you’ll watch it
-              without any quality loss.
+              Choose the display name others will see in this room. You’ll watch
+              the host’s local video together, with no quality loss.
             </p>
             {entry.notice && <p role="status">{entry.notice}</p>}
             <AdmissionForm

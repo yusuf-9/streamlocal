@@ -21,10 +21,9 @@ export default function Landing({ siteKey }: { siteKey: string | null }) {
             <br /> <em>together.</em>
           </h1>
           <p className="landing-intro">
-            Stream a video from your device in a private watch room — with its
-            original quality intact. Streamlocal stream-copies your video and
-            audio without transcoding, so everyone watches without any quality
-            loss. No account, no public upload and no permanent library.
+            Watch a video from your own device with friends, in the same quality
+            as the original file. Only the host needs the video. Everyone else
+            just opens the invite link. No account, no quality loss.
           </p>
         </div>
         <img
@@ -39,8 +38,8 @@ export default function Landing({ siteKey }: { siteKey: string | null }) {
         <section aria-labelledby="create-room-heading">
           <h2 id="create-room-heading">Host a watch party</h2>
           <p>
-            Pick a display name to open a temporary room, then choose a local
-            video to stream in its original quality.
+            Choose a display name, open a private room, then pick a video from
+            your device.
           </p>
           <AdmissionForm
             siteKey={siteKey}
@@ -50,9 +49,8 @@ export default function Landing({ siteKey }: { siteKey: string | null }) {
         <section aria-labelledby="invited-heading">
           <h2 id="invited-heading">Join with a link</h2>
           <p>
-            Paste the invitation you received from someone in the room. You’ll
-            choose a display name next, then watch the host’s video without any
-            quality loss.
+            Paste the invite you received. You’ll pick a display name, then
+            watch together in the original quality.
           </p>
           <form
             className="room-link-form"
@@ -91,7 +89,7 @@ export default function Landing({ siteKey }: { siteKey: string | null }) {
               </Button>
             </div>
             {invalid && (
-              <p role="alert" id="invite-error">
+              <p className="form-error" role="alert" id="invite-error">
                 Enter a valid Streamlocal room link.
               </p>
             )}
@@ -104,12 +102,10 @@ export default function Landing({ siteKey }: { siteKey: string | null }) {
           loss
         </li>
         <li>
-          <span aria-hidden="true">✓ </span>Host controls playback; everyone
-          stays in sync
+          <span aria-hidden="true">✓ </span>Friends do not need the file
         </li>
         <li>
-          <span aria-hidden="true">✓ </span>Private, temporary rooms — no
-          sign-up
+          <span aria-hidden="true">✓ </span>Private rooms, no sign-up
         </li>
         <li>
           <span aria-hidden="true">✓ </span>Chat and voice built in

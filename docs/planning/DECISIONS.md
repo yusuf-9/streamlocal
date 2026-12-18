@@ -65,3 +65,15 @@ The owner directed a refresh to restore the same participant automatically witho
 - Remove the rejoin/new-user prompt. Do not send `room.leave` from `beforeunload`, add a server closing delay or delayed removal machinery, or poll authoritative room state. Tab close remains an ordinary disconnect. Explicit leave, terminal room states and connection-unavailable outcomes clear the stored identity.
 - The membership endpoint is read-only: it checks current room state and member/grace authorization without lifecycle reconciliation, participant mutations or alarm scheduling.
 - This supersedes decisions 43–44 and 76 for current-tab refresh persistence. PRD §2/§10, DOMAIN §3, UX §1/§7, SECURITY §134, ARCHITECTURE §5/§6, CONTRACTS HTTP/WS notes and the public privacy copy are updated accordingly.
+
+## Public copy, room chrome and voice labels — 2026-12-19
+
+The owner directed the remaining client backlog on 2026-12-19.
+
+- Landing copy stays welcoming and emphasises local video streaming with no quality loss. About explains the motivation, the author (Yusuf, github.com/yusuf-9) and the existing operational limits. Privacy and Terms are operational policies for the running service.
+- Public header replaces the About link with a GitHub icon to the repository. About remains in the footer. The footer credits Yusuf and links to the GitHub profile.
+- Admission and invitation errors stay inline on the form and use the danger colour. They are not toasts.
+- Player controls hide after pointer or touch idle, including inline playback on touch devices. Fullscreen idle hiding is unchanged.
+- Participant voice labels include Publishing for the local microphone and Subscribing for remote audio that is not yet attached.
+- Compact room layouts list Participants before Chat and select Participants by default.
+- This supersedes the About purpose in PRD §1 and UX §1, the compact tab order in UX §2, and the participant-list voice wording in UX §4.

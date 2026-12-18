@@ -7,17 +7,17 @@ export const publicPages = {
   "/about": {
     title: "About Streamlocal",
     description:
-      "How Streamlocal streams local video without quality loss: stream-copy hosting, room limits, compatibility and open source.",
+      "Why Streamlocal exists, who made it, and how private local-video watch parties work without quality loss.",
   },
   "/privacy": {
     title: "Privacy | Streamlocal",
     description:
-      "What room participants and Cloudflare services can see, what stays in your browser, and how temporary rooms are deleted.",
+      "What people in a Streamlocal room can see, what stays in your browser, and how temporary rooms are deleted.",
   },
   "/terms": {
     title: "Terms | Streamlocal",
     description:
-      "Acceptable use, content responsibility and service limitations for Streamlocal watch rooms.",
+      "The rules for using Streamlocal, including acceptable use, content responsibility and service limits.",
   },
 } as const;
 

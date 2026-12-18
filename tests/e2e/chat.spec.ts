@@ -277,9 +277,11 @@ test("mobile tabs retain drafts and count only new chat until opened", async ({
     await expect(host.locator(".room-sidebar")).toHaveCSS("height", "672px");
     await guest.goto(host.url());
     await admit(guest, "Lin", "Join room");
+    const tab = guest.getByRole("tab", { name: "Participants" });
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    await guest.getByRole("tab", { name: "Chat", exact: true }).click();
     const draft = guest.getByLabel("Message");
     await draft.fill("keep me");
-    const tab = guest.getByRole("tab", { name: "Participants" });
     await tab.click();
     await expect(draft).toBeHidden();
     for (const message of ["One", "Two"]) {

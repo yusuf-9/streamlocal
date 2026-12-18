@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { RoomSnapshot } from "@/shared/contracts/domain";
 
-const TABS = ["Chat", "Participants"] as const;
+const TABS = ["Participants", "Chat"] as const;
 type Tab = (typeof TABS)[number];
 
 interface Props {
@@ -11,9 +11,9 @@ interface Props {
 }
 
 /**
- * Keeps both panels mounted across rotation and tab switches. A marker into
- * the room's append-only history excludes initial history, local echoes and
- * repeated snapshots from the count.
+ * Keeps both panels mounted across rotation and tab switches. Compact
+ * layouts open on Participants. Unread chat counts only messages that
+ * arrived after Chat was last visible.
  */
 export default function RoomSidebar({ snapshot, participants, chat }: Props) {
   const [query] = useState(() =>
@@ -22,28 +22,39 @@ export default function RoomSidebar({ snapshot, participants, chat }: Props) {
     ),
   );
   const [compact, setCompact] = useState(query.matches);
-  const [hiddenSince, setHiddenSince] = useState<number | null>(null);
+  const [chatSelected, setChatSelected] = useState(!query.matches);
+  const [seenCount, setSeenCount] = useState(snapshot.messages.length);
   useEffect(() => {
     function resize() {
-      setCompact(query.matches);
-      if (!query.matches) setHiddenSince(null);
+      const nextCompact = query.matches;
+      setCompact(nextCompact);
+      if (nextCompact) {
+        setChatSelected(false);
+        setSeenCount(snapshot.messages.length);
+      } else {
+        setChatSelected(true);
+      }
     }
     query.addEventListener("change", resize);
     return () => query.removeEventListener("change", resize);
-  }, [query]);
-  const selected: Tab = hiddenSince === null ? "Chat" : "Participants";
+  }, [query, snapshot.messages.length]);
+  const selected: Tab = !compact || chatSelected ? "Chat" : "Participants";
   const unread =
-    hiddenSince === null
-      ? 0
-      : snapshot.messages
-          .slice(hiddenSince)
+    compact && !chatSelected
+      ? snapshot.messages
+          .slice(seenCount)
           .filter(
             (message) => message.participantId !== snapshot.selfParticipantId,
-          ).length;
+          ).length
+      : 0;
   function select(tab: Tab) {
-    setHiddenSince(
-      tab === "Chat" ? null : (hiddenSince ?? snapshot.messages.length),
-    );
+    if (tab === "Chat") {
+      setChatSelected(true);
+      setSeenCount(snapshot.messages.length);
+      return;
+    }
+    setChatSelected(false);
+    setSeenCount(snapshot.messages.length);
   }
   function panelProps(tab: Tab) {
     return {
@@ -78,9 +89,9 @@ export default function RoomSidebar({ snapshot, participants, chat }: Props) {
                 event.preventDefault();
                 const next =
                   event.key === "Home"
-                    ? "Chat"
+                    ? "Participants"
                     : event.key === "End"
-                      ? "Participants"
+                      ? "Chat"
                       : tab === "Chat"
                         ? "Participants"
                         : "Chat";

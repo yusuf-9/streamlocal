@@ -3,10 +3,10 @@ import { useEffect, useState } from "react";
 import { participantTime, videoTime } from "@/shared/media/playback";
 import Button from "@/common/components/Button";
 import type { VoiceView } from "../services/voice-connection";
-import { microphoneNotice } from "../voice-notice";
+import { microphoneNotice, participantVoiceLabel } from "../voice-notice";
 import type { useVoiceConnection } from "../hooks/use-voice-connection";
 import type { RoomSnapshot, VoiceSession } from "@/shared/contracts/domain";
-import type { MicStatus, VoiceStatus } from "@/shared/contracts/voice";
+import type { MicStatus } from "@/shared/contracts/voice";
 import RoomSidebar from "./RoomSidebar";
 import ChatPanel from "./ChatPanel";
 
@@ -216,6 +216,11 @@ export default function RoomOverview({
                       local={
                         participant.id === selfParticipantId ? voice.view : null
                       }
+                      subscribed={
+                        voice.view?.subscribedParticipantIds.has(
+                          participant.id,
+                        ) ?? false
+                      }
                     />
                   </li>
                 ))}
@@ -243,21 +248,16 @@ const microphoneStatusLabel: Record<MicStatus, string> = {
   UNAVAILABLE: "Mic unavailable",
 };
 
-const voiceStatusLabel: Record<VoiceStatus, string> = {
-  FAILED: "Voice unavailable",
-  RECONNECTING: "Voice reconnecting",
-  CONNECTED: "Voice connected",
-  CONNECTING: "Voice connecting",
-};
-
 function VoiceIndicator({
   session,
   speaking,
   local,
+  subscribed,
 }: {
   session?: VoiceSession;
   speaking: boolean;
   local: VoiceView | null;
+  subscribed: boolean;
 }) {
   const status = local?.status ?? session?.status;
   const micStatus =
@@ -271,6 +271,14 @@ function VoiceIndicator({
 
   const micLabel = microphoneStatusLabel[micStatus ?? "UNAVAILABLE"];
   const MicIcon = micStatus === "UNMUTED" ? Mic : MicOff;
+  const voiceLabel = participantVoiceLabel({
+    status,
+    local: local !== null,
+    capture: local?.capture,
+    published: local?.published,
+    publicationId: session?.publicationId,
+    subscribed,
+  });
 
   return (
     <div className="participant-voice">
@@ -282,7 +290,7 @@ function VoiceIndicator({
         <MicIcon size={15} aria-hidden="true" />
         <span className="sr-only">{micLabel}</span>
       </span>
-      {status && <span>{voiceStatusLabel[status]}</span>}
+      {voiceLabel && <span>{voiceLabel}</span>}
       {speaking && <span>Speaking</span>}
     </div>
   );

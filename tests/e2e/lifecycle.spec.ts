@@ -37,6 +37,33 @@ async function admit(
   await page.getByRole("button", { name: action }).click();
 }
 
+async function expectToastHue(
+  page: Page,
+  type: "error" | "warning" | "success" | "info",
+  minHue: number,
+  maxHue: number,
+): Promise<void> {
+  const toast = page.locator(`[data-sonner-toast][data-type='${type}']`);
+  await expect(toast).toBeVisible();
+  const hue = await toast.evaluate((element) => {
+    const color = getComputedStyle(element).backgroundColor;
+    const channels = color.match(/\d+(\.\d+)?/g)?.map(Number);
+    if (!channels || channels.length < 3)
+      throw new Error(`Expected an RGB toast background, received ${color}.`);
+    const [red, green, blue] = channels.map((channel) => channel / 255);
+    const max = Math.max(red, green, blue);
+    const min = Math.min(red, green, blue);
+    const delta = max - min;
+    if (delta === 0) return 0;
+    if (max === red)
+      return ((green - blue) / delta) * 60 + (green < blue ? 360 : 0);
+    if (max === green) return ((blue - red) / delta) * 60 + 120;
+    return ((red - green) / delta) * 60 + 240;
+  });
+  expect(hue).toBeGreaterThan(minHue);
+  expect(hue).toBeLessThan(maxHue);
+}
+
 test("creates and shares a room, recovers connection, transfers ownership and closes the room", async ({
   browser,
   baseURL,
@@ -73,6 +100,7 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
     ).toBeVisible();
     await host.getByRole("button", { name: "Copy invitation" }).click();
     await expect(host.getByText("Invitation copied")).toBeVisible();
+    await expectToastHue(host, "success", 80, 170);
     const invitation = await host.evaluate(() =>
       navigator.clipboard.readText(),
     );
@@ -135,6 +163,16 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
     await expect(viewer.getByRole("alert")).toHaveText(
       "This display name is already in use.",
     );
+    const alertColor = await viewer.getByRole("alert").evaluate((element) => {
+      const channels = getComputedStyle(element)
+        .color.match(/\d+(\.\d+)?/g)
+        ?.map(Number);
+      if (!channels || channels.length < 3)
+        throw new Error("Expected an RGB alert color.");
+      return channels;
+    });
+    expect(alertColor[0]).toBeGreaterThan(alertColor[1] ?? 0);
+    expect(alertColor[0]).toBeGreaterThan(alertColor[2] ?? 0);
     await admit(viewer, "Lin", "Join room");
     await expect(viewer).toHaveURL(invitation);
     await viewer.getByRole("tab", { name: "Participants" }).click();
@@ -148,6 +186,7 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
       viewer.getByText("The host has not chosen a file to stream yet."),
     ).toBeVisible();
     await expect(host.getByText("Lin joined the room")).toBeVisible();
+    await expectToastHue(host, "info", 180, 260);
     await expect(viewer.getByRole("listitem").first()).toContainText("Ada");
     await expect(viewer.getByRole("listitem").last()).toContainText("You");
     expect(admissions).toBe(2);

@@ -52,6 +52,8 @@ function voiceView(overrides: Partial<VoiceView> = {}): VoiceView {
     muted: false,
     audioBlocked: false,
     subscriptionUnavailable: false,
+    published: true,
+    subscribedParticipantIds: new Set<string>(),
     speaking: new Set<string>(),
     ...overrides,
   };
@@ -136,4 +138,31 @@ test("states a clear fallback when voice fails", () => {
     ),
   ).toBeTruthy();
   expect(screen.getByRole("button", { name: "Retry voice" })).toBeTruthy();
+});
+
+test("shows publishing for the local microphone and subscribing for remote audio", () => {
+  setup(
+    {
+      ...baseSnapshot,
+      voiceSessions: [
+        {
+          participantId: hostId,
+          status: "CONNECTED",
+          micStatus: "UNMUTED",
+          publicationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          updatedAt: 0,
+        },
+        {
+          participantId: guestId,
+          status: "CONNECTED",
+          micStatus: "UNMUTED",
+          publicationId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          updatedAt: 0,
+        },
+      ],
+    },
+    voiceView({ published: false }),
+  );
+  expect(screen.getByText("Publishing")).toBeTruthy();
+  expect(screen.getByText("Subscribing")).toBeTruthy();
 });

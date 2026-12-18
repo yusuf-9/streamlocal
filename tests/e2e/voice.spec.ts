@@ -76,9 +76,24 @@ async function fixture(
       }
       async setRemoteDescription(value: RTCSessionDescriptionInit) {
         if (value.type === "answer") this.connected();
+        // A subscribe offer must deliver a remote track. The UI stays on
+        // Subscribing until that audio is attached and can actually play.
+        if (value.type === "offer") this.receiveRemoteAudio(value.sdp);
       }
       close() {
         this.connectionState = "closed";
+      }
+
+      private receiveRemoteAudio(sdp: string | undefined) {
+        const mid = /(?:^|\r?\n)a=mid:([^\r\n]+)/.exec(sdp ?? "")?.[1] ?? "1";
+        const context = new AudioContext();
+        const track = context
+          .createMediaStreamDestination()
+          .stream.getAudioTracks()[0];
+        if (!track) return;
+        const event = new Event("track");
+        Object.assign(event, { track, transceiver: { mid } });
+        this.dispatchEvent(event);
       }
 
       private connected() {

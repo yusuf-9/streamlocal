@@ -4,13 +4,13 @@ Status: Approved requirements (decisions 70–76). This specification defines in
 
 ## 1. Routes and navigation
 
-| Route           | Purpose                                                      |
-| --------------- | ------------------------------------------------------------ |
-| `/`             | Landing page and embedded room creation form                 |
-| `/about`        | Product information, limitations and open-source information |
-| `/privacy`      | Privacy policy                                               |
-| `/terms`        | Terms of use                                                 |
-| `/room/:roomId` | Admission and watch party interface                          |
+| Route           | Purpose                                                                |
+| --------------- | ---------------------------------------------------------------------- |
+| `/`             | Landing page and embedded room creation form                           |
+| `/about`        | Motivation, author, operation, limitations and open-source information |
+| `/privacy`      | Privacy policy                                                         |
+| `/terms`        | Terms of use                                                           |
+| `/room/:roomId` | Admission and watch party interface                                    |
 
 Public pages are statically generated and share a header and footer. The room route is client-side rendered and uses a dedicated layout without the public header or footer. Creation and admission require a display name and Turnstile. Successful admission replaces the join form without changing the room URL. Refreshing a room tab automatically revalidates the stored session and returns to the room without a rejoin prompt while server membership permits; a definitive rejection clears the stored session and shows the join form with a notice, and a missing, expired or terminated room shows the unavailable state. Explicit leave redirects to the landing page. Nonexistent, expired or terminated rooms show an unavailable state with a link home. No dashboard, settings page or dedicated creation page.
 
@@ -21,7 +21,7 @@ Desktop: top bar across the room; main video area on the left; participant list 
 - Top bar: copy invitation, microphone toggle, leave, host-only termination control.
 - Main area: player, host upload interface, upload progress and expandable technical metadata.
 - Room information popover: creation and expiration timestamps.
-- Mobile: player above tabs for chat and participants; support portrait and landscape. Chat tab shows unread count while inactive.
+- Mobile: player above tabs for participants and chat; support portrait and landscape. Participants is first and selected by default. Chat tab shows unread count while inactive.
 
 ## 3. Video selection and upload
 
@@ -34,11 +34,11 @@ Desktop: top bar across the room; main video area on the left; participant list 
 
 Viewers see a waiting state until playback is available. Progress remains visible below the player during playback. Only the host sees upload, retry and discard controls when applicable. Discard requires confirmation. Chat and voice remain usable throughout processing and upload. Warn host that closing, refreshing or backgrounding the page may interrupt upload.
 
-Player controls: play/pause, seek, current position and available duration, volume/mute, fullscreen, subtitle toggle where available. Viewer-only Sync with host control belongs in the player. Host playback commands propagate globally; viewer commands are local. Keyboard shortcuts for playback, seek, volume, mute and fullscreen must not interfere with chat typing. No speed, quality, picture-in-picture or download controls. Show filename, duration, resolution, video/audio codecs, original size, upload status/progress and available duration; technical details may be expanded.
+Player controls: play/pause, seek, current position and available duration, volume/mute, fullscreen, subtitle toggle where available. Controls hide after pointer or touch idle during playback, including inline playback on touch devices, and reappear on interaction. Viewer-only Sync with host control belongs in the player. Host playback commands propagate globally; viewer commands are local. Keyboard shortcuts for playback, seek, volume, mute and fullscreen must not interfere with chat typing. No speed, quality, picture-in-picture or download controls. Show filename, duration, resolution, video/audio codecs, original size, upload status/progress and available duration; technical details may be expanded.
 
 ## 4. Participant list
 
-Each entry shows display name, host/self labels where applicable, connection status, microphone status, speaking indicator, playback timestamp and playback status (playing, paused, buffering or ended when applicable). Host first, others in admission order. Disconnected participants remain visible with reduced opacity and a reconnecting label. Count includes disconnected participants within grace. Extrapolate timestamps locally between server updates while appropriate; disconnected participants retain last known position. No context menus or moderation controls.
+Each entry shows display name, host/self labels where applicable, connection status, microphone status, voice status, speaking indicator, playback timestamp and playback status (playing, paused, buffering or ended when applicable). Voice status is Connecting, Publishing, Subscribing, Connected, Reconnecting or Unavailable, so a participant is not labelled connected before local audio is published or remote audio is subscribed. Host first, others in admission order. Disconnected participants remain visible with reduced opacity and a reconnecting label. Count includes disconnected participants within grace. Extrapolate timestamps locally between server updates while appropriate; disconnected participants retain last known position. No context menus or moderation controls.
 
 ## 5. Chat
 

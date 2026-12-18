@@ -50,7 +50,7 @@ export default function AdmissionForm(props: Props) {
       <div ref={challenge} />
       {pending && <p role="status">Verifying and opening the room…</p>}
       {error && (
-        <p role="alert" id={errorId}>
+        <p className="form-error" role="alert" id={errorId}>
           {error}
         </p>
       )}

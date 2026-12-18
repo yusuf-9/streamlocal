@@ -32,6 +32,8 @@ export interface VoiceView {
   muted: boolean;
   audioBlocked: boolean;
   subscriptionUnavailable: boolean;
+  published: boolean;
+  subscribedParticipantIds: ReadonlySet<string>;
   speaking: ReadonlySet<string>;
 }
 
@@ -288,6 +290,8 @@ export class VoiceConnection {
         ({ failures }) =>
           failures > this.dependencies.settings.maxVoiceRecoveryAttempts,
       ),
+      published: this.published,
+      subscribedParticipantIds: new Set(this.audio.keys()),
     });
   }
 

@@ -1,4 +1,40 @@
-import type { CaptureIssue } from "./services/voice-connection";
+import type { VoiceStatus } from "@/shared/contracts/voice";
+import type { CaptureIssue, VoiceView } from "./services/voice-connection";
+
+const voiceStatusLabel: Record<VoiceStatus, string> = {
+  FAILED: "Voice unavailable",
+  RECONNECTING: "Voice reconnecting",
+  CONNECTED: "Voice connected",
+  CONNECTING: "Voice connecting",
+};
+
+/**
+ * Describes whether a participant can actually be heard yet. A connected
+ * session can still be publishing a local microphone or subscribing to
+ * someone else's audio.
+ */
+export function participantVoiceLabel({
+  status,
+  local,
+  capture,
+  published,
+  publicationId,
+  subscribed,
+}: {
+  status: VoiceStatus | undefined;
+  local: boolean;
+  capture?: VoiceView["capture"];
+  published?: boolean;
+  publicationId?: string | null;
+  subscribed?: boolean;
+}): string | null {
+  if (!status) return null;
+  if (status !== "CONNECTED") return voiceStatusLabel[status];
+  if (local && capture === "pending") return "Voice connecting";
+  if (local && capture === "available" && !published) return "Publishing";
+  if (!local && publicationId && !subscribed) return "Subscribing";
+  return voiceStatusLabel.CONNECTED;
+}
 
 /**
  * Explains why capture is unavailable and that listening remains active.

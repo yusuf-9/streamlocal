@@ -4,7 +4,7 @@ Status: consolidated draft for owner review. Later confirmed decisions supersede
 
 ## 1. Public experience
 
-- Landing page: introduction, selling points, room creation. About: operation, open source and limitations. Privacy policy: collection, retention and deletion. Terms: acceptable use, copyright and service limitations. GitHub: source, self-hosting, development and issue reporting.
+- Landing page: introduction, selling points, room creation. About: motivation, author, operation, open source and limitations. Privacy policy: collection, retention and deletion. Terms: acceptable use, copyright and service limitations. GitHub: source, self-hosting, development and issue reporting. Public header links to the repository; the footer credits the author.
 - No FAQ, blog, contact page, dashboard or separate documentation site. Public pages static and SEO-friendly; room pages client-rendered and excluded from indexing.
 - Responsive portrait and landscape mobile and desktop UI; recent Chrome, Firefox, Edge and Safari; capability detection. No legacy support, native app, PWA or service worker. Background operation is not guaranteed; warn hosts about backgrounding during upload.
 

@@ -39,10 +39,14 @@ test("about explains hosting, limits, compatibility and open source", () => {
   ).toBeTruthy();
   expect(screen.getAllByText(/MIT License/).length).toBeGreaterThan(0);
   expect(screen.getByText(/up to 20 participants/)).toBeTruthy();
-  expect(screen.getByText(/without any quality loss/i)).toBeTruthy();
+  expect(screen.getAllByText(/no quality loss/i).length).toBeGreaterThan(0);
   expect(screen.getByText(/copied without transcoding/)).toBeTruthy();
   expect(
     screen.getByText(/refreshing this tab restores your session/i),
+  ).toBeTruthy();
+  expect(screen.getByText(/made by Yusuf/i)).toBeTruthy();
+  expect(
+    screen.getByRole("link", { name: /github.com\/yusuf-9/i }),
   ).toBeTruthy();
 });
 
