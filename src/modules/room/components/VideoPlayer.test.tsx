@@ -9,9 +9,12 @@ import {
 import { afterEach, expect, test, vi } from "vitest";
 import type { RoomSnapshot } from "@/shared/contracts/domain";
 import VideoPlayer from "./VideoPlayer";
-import { attachVideo } from "../services/video-engine";
+import { attachCaptions, attachVideo } from "../services/video-engine";
 
-vi.mock("../services/video-engine", () => ({ attachVideo: vi.fn() }));
+vi.mock("../services/video-engine", () => ({
+  attachVideo: vi.fn(),
+  attachCaptions: vi.fn(() => vi.fn()),
+}));
 const video: NonNullable<RoomSnapshot["video"]> = {
   id: "video",
   filename: "feature.mp4",
@@ -219,6 +222,80 @@ test("exposes readable slider values and keyboard shortcut help", () => {
   expect(volume.getAttribute("aria-valuetext")).toBe("100%");
   expect(screen.getByText("Keyboard shortcuts")).toBeTruthy();
   expect(screen.getByText(/Left\/Right arrows: seek 5 seconds/)).toBeTruthy();
+});
+
+test("host pause sends an authoritative command while a viewer pause stays local", () => {
+  const viewer = setup();
+  fireEvent.loadedMetadata(viewer.media);
+  viewer.send.mockClear();
+  fireEvent.click(screen.getByTitle("Pause"));
+  expect(viewer.send).toHaveBeenCalledWith({
+    type: "playback.position",
+    payload: { positionSeconds: 4, status: "PAUSED" },
+  });
+  expect(viewer.send).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: "playback.pause" }),
+  );
+  cleanup();
+
+  const host = setup();
+  host.rerender(
+    <VideoPlayer
+      {...host.props}
+      snapshot={{ ...host.props.snapshot, selfParticipantId: "host" }}
+    />,
+  );
+  fireEvent.loadedMetadata(host.media);
+  host.send.mockClear();
+  fireEvent.click(screen.getByTitle("Pause"));
+  expect(host.send).toHaveBeenCalledWith({
+    type: "playback.pause",
+    payload: { positionSeconds: 4 },
+  });
+});
+
+test("subtitle failure stays local and idle controls hide during playback", () => {
+  const { media, props, rerender } = setup();
+  vi.mocked(attachCaptions).mockImplementation(
+    (_media, _path, _token, failed) => {
+      failed();
+      return vi.fn();
+    },
+  );
+  rerender(
+    <VideoPlayer
+      {...props}
+      video={{ ...props.video, hasSubtitles: true }}
+      snapshot={{
+        ...props.snapshot,
+        video: { ...props.video, hasSubtitles: true },
+      }}
+    />,
+  );
+  fireEvent.loadedMetadata(media);
+  fireEvent.click(screen.getByTitle("Subtitles"));
+  expect(
+    screen.getByText("Subtitles unavailable. Toggle them to retry."),
+  ).toBeTruthy();
+  expect(screen.queryByText("Retry playback")).toBeNull();
+  const player = media.closest(".video-player");
+  act(() => vi.advanceTimersByTime(2_500));
+  expect(player?.getAttribute("data-controls-idle")).toBe("true");
+  fireEvent.pointerMove(player!);
+  expect(player?.getAttribute("data-controls-idle")).toBe("false");
+});
+
+test("unmount disposes the media adapter and ignores later waiting events", () => {
+  const destroy = vi.fn();
+  vi.mocked(attachVideo).mockReturnValue(destroy);
+  const { media, send, unmount } = setup();
+  fireEvent.loadedMetadata(media);
+  send.mockClear();
+  unmount();
+  expect(destroy).toHaveBeenCalledTimes(1);
+  fireEvent.waiting(media);
+  act(() => vi.advanceTimersByTime(5_000));
+  expect(send).not.toHaveBeenCalled();
 });
 
 test("succession leaves independent playback alone and sync uses the successor's intent", () => {
