@@ -513,6 +513,10 @@ export class RoomConnection {
     deliver(frame);
   }
 
+  /**
+   * Correlates responses with their original command. Late chat and leave
+   * acknowledgements can still settle room state after a request timeout.
+   */
   private reply(
     attempt: Attempt,
     frame: Extract<ServerMessage, { requestId?: string }>,
@@ -542,26 +546,7 @@ export class RoomConnection {
         return;
       }
       case "error": {
-        attempt.leaveIds.delete(id);
-        const command = this.pending.get(id);
-        const chat = this.chats.get(id);
-        const upload = this.uploads.get(id);
-        const voice = this.voices.get(id);
-        if (!command && !chat && !upload && !voice) {
-          console.warn(
-            "Room server reported an uncorrelated error.",
-            frame.payload.code,
-          );
-          this.dependencies.notice?.({
-            type: "server-error",
-            code: frame.payload.code,
-          });
-          return;
-        }
-        command?.finish([null, frame.payload.code]);
-        chat?.finish([null, frame.payload.code]);
-        upload?.finish([null, frame.payload.code]);
-        voice?.finish([null, frame.payload.code]);
+        this.rejectRequest(attempt, id, frame.payload.code);
         return;
       }
       default: {
@@ -580,6 +565,24 @@ export class RoomConnection {
         if (voice?.expected === frame.type) voice.finish([frame, null]);
       }
     }
+  }
+
+  private rejectRequest(attempt: Attempt, id: string, code: ErrorCode): void {
+    attempt.leaveIds.delete(id);
+    const command = this.pending.get(id);
+    const chat = this.chats.get(id);
+    const upload = this.uploads.get(id);
+    const voice = this.voices.get(id);
+    if (!command && !chat && !upload && !voice) {
+      console.warn("Room server reported an uncorrelated error.", code);
+      this.dependencies.notice?.({ type: "server-error", code });
+      return;
+    }
+
+    command?.finish([null, code]);
+    chat?.finish([null, code]);
+    upload?.finish([null, code]);
+    voice?.finish([null, code]);
   }
 
   /**

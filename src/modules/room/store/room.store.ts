@@ -62,6 +62,8 @@ export function createRoomStore(): StoreApi<RoomState> {
   return createStore<RoomState>()((set) => ({
     snapshot: null,
     outbox: [],
+
+    // Reconnect may be the first evidence that a pending send succeeded.
     applySnapshot: (snapshot) =>
       set(({ outbox }) => ({
         snapshot,
@@ -74,10 +76,13 @@ export function createRoomStore(): StoreApi<RoomState> {
             ),
         ),
       })),
+
     applyMembership: (event) =>
       set(({ snapshot }) =>
         snapshot ? { snapshot: reduceMembership(snapshot, event) } : {},
       ),
+
+    // An acknowledgement and its broadcast can arrive in either order.
     applyChatMessage: (message) =>
       set(({ snapshot, outbox }) => {
         if (!snapshot) return {};
@@ -93,6 +98,7 @@ export function createRoomStore(): StoreApi<RoomState> {
           ),
         };
       }),
+
     applyPosition: (report) =>
       set(({ snapshot }) =>
         snapshot
@@ -109,6 +115,8 @@ export function createRoomStore(): StoreApi<RoomState> {
             }
           : {},
       ),
+
+    // An event for a departed participant cannot restore their session.
     applyVoice: (session) =>
       set(({ snapshot }) => {
         if (
@@ -128,6 +136,8 @@ export function createRoomStore(): StoreApi<RoomState> {
           },
         };
       }),
+
+    // A retry reuses its original client ID and replaces the failed row.
     queueChat: (message) =>
       set(({ outbox }) => ({
         outbox: [
@@ -138,6 +148,7 @@ export function createRoomStore(): StoreApi<RoomState> {
           { ...message, delivery: "PENDING" },
         ],
       })),
+
     failChat: (clientMessageId) =>
       set(({ outbox }) => ({
         outbox: outbox.map((message) =>
@@ -146,6 +157,7 @@ export function createRoomStore(): StoreApi<RoomState> {
             : message,
         ),
       })),
+
     reset: () => set({ snapshot: null, outbox: [] }),
   }));
 }

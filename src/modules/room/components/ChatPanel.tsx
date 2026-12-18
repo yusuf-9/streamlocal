@@ -8,9 +8,8 @@ import {
 import type { RoomSnapshot } from "@/shared/contracts/domain";
 import { Send } from "lucide-react";
 import { countCodePoints, isChatBodyValid } from "@/shared/chat/body";
-import { splitChatText } from "@/shared/chat/links";
 import { useRoomStore } from "../contexts/store.context";
-import type { ChatDeliveryState } from "../store/room.store";
+import ChatMessage, { type VisibleChatMessage } from "./ChatMessage";
 
 interface Props {
   visible?: boolean;
@@ -18,15 +17,6 @@ interface Props {
   connected: boolean;
   maxLength: number;
   sendChat: (body: string, clientMessageId?: string) => void;
-}
-
-interface VisibleMessage {
-  readonly key: string;
-  readonly participantId: string | null;
-  readonly displayName: string;
-  readonly body: string;
-  readonly createdAt: number;
-  readonly delivery: ChatDeliveryState | "SENT";
 }
 
 /**
@@ -44,15 +34,12 @@ export default function ChatPanel({
 }: Props) {
   const outbox = useRoomStore((state) => state.outbox);
   const [draft, setDraft] = useState("");
-  const [unread, setUnread] = useState(0);
+  const [pausedAt, setPausedAt] = useState<number | null>(null);
   const logRef = useRef<HTMLOListElement>(null);
-
   const composerRef = useRef<HTMLTextAreaElement>(null);
-  const following = useRef(true);
-  const previousCount = useRef(0);
 
   const messages = useMemo(() => {
-    const authoritative: VisibleMessage[] = snapshot.messages.map(
+    const authoritative: VisibleChatMessage[] = snapshot.messages.map(
       (message) => ({
         key: message.id,
         participantId: message.participantId,
@@ -62,7 +49,7 @@ export default function ChatPanel({
         delivery: "SENT",
       }),
     );
-    const local: VisibleMessage[] = outbox.map((message) => ({
+    const local: VisibleChatMessage[] = outbox.map((message) => ({
       key: message.clientMessageId,
       participantId: snapshot.selfParticipantId,
       displayName: message.displayName,
@@ -71,22 +58,21 @@ export default function ChatPanel({
       delivery: message.delivery,
     }));
     return [...authoritative, ...local];
-  }, [outbox, snapshot]);
+  }, [outbox, snapshot.messages, snapshot.selfParticipantId]);
 
   const length = countCodePoints(draft);
   const overLimit = length > maxLength;
   const sendable = connected && isChatBodyValid(draft, maxLength);
 
+  // Freeze the count once when the reader scrolls away. Reconciliation
+  // replaces a pending row in place and must not add a second unread item.
+  const unread =
+    pausedAt === null ? 0 : Math.max(0, messages.length - pausedAt);
+
   useEffect(() => {
-    const added = Math.max(0, messages.length - previousCount.current);
-    previousCount.current = messages.length;
-    if (following.current) {
-      const log = logRef.current;
-      if (log) log.scrollTop = log.scrollHeight;
-    } else if (added > 0) {
-      setUnread((count) => count + added);
-    }
-  }, [messages.length, visible]);
+    const log = logRef.current;
+    if (log && visible && pausedAt === null) log.scrollTop = log.scrollHeight;
+  }, [messages.length, pausedAt, visible]);
 
   useEffect(() => {
     const composer = composerRef.current;
@@ -113,10 +99,14 @@ export default function ChatPanel({
   }
 
   function follow(): void {
-    following.current = true;
-    setUnread(0);
+    setPausedAt(null);
+  }
+
+  function handleScroll(): void {
     const log = logRef.current;
-    if (log) log.scrollTop = log.scrollHeight;
+    if (!log || !visible) return;
+    const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 32;
+    setPausedAt((previous) => (atEnd ? null : (previous ?? messages.length)));
   }
 
   return (
@@ -127,74 +117,16 @@ export default function ChatPanel({
         className="chat-log"
         aria-live="polite"
         aria-relevant="additions"
-        onScroll={() => {
-          const log = logRef.current;
-          if (!log) return;
-          const atEnd =
-            log.scrollHeight - log.scrollTop - log.clientHeight < 32;
-          following.current = atEnd;
-          if (atEnd) setUnread(0);
-        }}
+        onScroll={handleScroll}
       >
         {messages.map((message) => (
-          <li
+          <ChatMessage
             key={message.key}
-            className={
-              message.delivery === "PENDING"
-                ? "chat-message chat-message-pending"
-                : message.delivery === "FAILED"
-                  ? "chat-message chat-message-failed"
-                  : "chat-message chat-message-sent"
-            }
-          >
-            <span className="room-avatar" aria-hidden="true">
-              {[...message.displayName][0]?.toLocaleUpperCase()}
-            </span>
-            <div className="chat-message-content">
-              <div className="chat-meta">
-                <strong>{message.displayName}</strong>
-                {message.participantId === snapshot.selfParticipantId && (
-                  <span className="participant-label">You</span>
-                )}
-                {message.delivery === "PENDING" && <span>Sending…</span>}
-                <time dateTime={new Date(message.createdAt).toISOString()}>
-                  {new Date(message.createdAt).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </time>
-              </div>
-              <p className="chat-body">
-                {splitChatText(message.body).map((segment, index) =>
-                  segment.type === "link" ? (
-                    <a
-                      key={index}
-                      href={segment.href}
-                      target="_blank"
-                      rel="noopener noreferrer nofollow"
-                    >
-                      {segment.text}
-                    </a>
-                  ) : (
-                    <span key={index}>{segment.text}</span>
-                  ),
-                )}
-              </p>
-              {message.delivery === "FAILED" && (
-                <p className="chat-failure" role="status">
-                  Not sent.{" "}
-                  <button
-                    type="button"
-                    className="chat-retry"
-                    disabled={!connected}
-                    onClick={() => sendChat(message.body, message.key)}
-                  >
-                    Retry
-                  </button>
-                </p>
-              )}
-            </div>
-          </li>
+            message={message}
+            selfParticipantId={snapshot.selfParticipantId}
+            connected={connected}
+            sendChat={sendChat}
+          />
         ))}
       </ol>
 

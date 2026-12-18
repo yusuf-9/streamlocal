@@ -331,3 +331,36 @@ On `fix/toast-type-colors` with Node 24.24.0 on Linux, local Workerd and local C
 - Admission and invitation errors remain inline and use the danger colour. Compact room tabs list Participants first and select it by default. Touch playback hides idle player controls inline as well as in fullscreen.
 - Participant rows show Publishing until the local microphone is published and Subscribing until remote audio is attached. Chromium voice fixtures now deliver the remote track so a completed subscription can show Voice connected.
 - No headed manual walkthrough or production provider check was performed in this slice.
+
+## Client refactor slice 5 review — 2026-12-19
+
+Reviewed M5.2–M5.7 on Debian 13 with Node 24.24.0, local Workerd and Chromium using mocked providers. Traced publication events through RoomSession and the room store to VoiceConnection and checked that terminal views release the connection.
+
+- Four regression cases failed before the fixes and passed afterward. Room exit cancels ICE gathering, prevents a late publish answer from restarting analysis, suppresses subscription retries after disposal and prevents stale calls from acquiring a microphone.
+- Chromium verified listen-only entry, later capture, mute retention across peer replacement, recovery from a lost acknowledgement and subscription to a later publication. Workerd covered room-scoped signaling and provider cleanup.
+- Manual follow-up with two browsers and development SFU/TURN remains pending. Deny microphone access in one browser, confirm reception, enable capture, mute, reconnect and end the room. Check both peers close and both microphones release. See OQ-18 for the existing capture constraint discrepancy.
+
+## Client refactor slice 6 verification — 2026-12-19
+
+Reviewed M1.1–M1.3 and M6.1–M6.4 on Debian 13 with Node 24.24.0. The existing admission, refresh, public page, responsive layout and confirmation rows retain their status.
+
+- AdmissionService owns challenge sequencing, HTTP deadlines, cancellation and stored-session revalidation. React owns the widget container, form state and route presentation. The room, chat, playback, upload and voice hooks continue to forward workflow commands to scoped services.
+- Regression tests cover cancellation before challenge completion, immediate retry, dependency replacement, sanitized errors and superseded membership checks. Membership requests use the existing 15-second admission deadline. Timeout preserves the stored admission for authenticated socket recovery.
+- `npm test` passed 309 unit, 35 local Workerd integration and 22 Chromium tests using mocked providers. Cases include creation, joining, automatic rejoin, public hydration, reduced motion, mobile tabs, host confirmation and discard cancellation. Typecheck, lint and the production build passed.
+- After review, `npm run test:unit` passed all 310 tests. A deferred HTTP 201 exercised AdmissionService, RoomsApi, FetchAdapter and tab identity together. An active request persisted the admission across identity instances. Cancelling after POST dispatch prevented both memory and storage writes. In a temporary copy omitting the RoomsApi abort check, only the cancelled case failed, with one stored record.
+- Manually inspected generated HTML for the landing form, About, Privacy and Terms headings and the room shell. Responsive checks used Chromium emulation. No physical device or live provider walkthrough was performed.
+
+## Client refactor slice 7 focused checks — 2026-12-19
+
+On Debian 13 with Node 24.24.0, `npm run test:unit -- src/modules/room src/modules/theme src/app/components` passed 184 tests in 27 files. Scoped lint passed. Existing chat, responsive layout and theme rows retain their status.
+
+- Compact tabs retain unread messages when Participants is reselected, reset to Participants after rotation and clear the count when Chat opens. Scrolling away and receiving multiple messages preserves the reading position until the reader jumps to the newest message.
+- In jsdom, hydration kept the public markup consistent and applied the saved theme directly. Blocked storage and document access kept the selection usable in memory. These focused checks did not use physical devices or live providers.
+
+## Client refactor slices 7 and 8 release checks — 2026-12-19
+
+On Debian 13 with Node 24.24.0, the browser entry mounts or hydrates the application tree. The app composition creates shared browser services once. Tests verified admission persistence, the memory fallback when session storage is blocked, sanitized diagnostics and timer cancellation. Existing conformance statuses remain unchanged.
+
+- Typecheck, lint, formatting and the production build passed. Manual inspection confirmed the four public HTML titles, room shell and generated production Worker, Room, assets and media bindings.
+- The full rerun passed 317 unit, 35 local Workerd integration and 22 Chromium tests. The first browser run timed out waiting for the second playlist redirect in the local media test. The unchanged test passed on rerun. The cause remains unconfirmed.
+- Chromium covered public hydration, room recovery, responsive chat, playback, upload and voice with mocked providers. No physical device or live media walkthrough was performed.

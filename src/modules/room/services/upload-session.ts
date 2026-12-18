@@ -102,7 +102,7 @@ export class UploadSession {
   }
 
   private async run(signal: AbortSignal) {
-    const { snapshot, file, start, settings, send, status } = this.options;
+    const { snapshot, start, send, status } = this.options;
     const current = snapshot();
     if (
       !current ||
@@ -116,6 +116,7 @@ export class UploadSession {
         ["DISCARDING", "COMPLETED"].includes(current.upload.status))
     )
       return;
+
     if (!this.videoId) {
       const [reply, error] = await send({
         type: "upload.start",
@@ -127,60 +128,16 @@ export class UploadSession {
     }
     signal.throwIfAborted();
     const videoId = this.videoId;
-    if (!this.scheduler) {
-      status("Preparing video…");
-      const processor = (this.processor = new FfmpegProcessor());
-      try {
-        await processor.load();
-        const output = await processor.segment(
-          file,
-          {
-            video: start.videoTrack,
-            audio: start.audioTrack,
-            subtitle: start.subtitleTrack,
-          },
-          (p) => status("Preparing video " + Math.floor(p * 100) + "%"),
-          settings.segmentDurationSeconds,
-        );
-        if (this.closed) return;
-        this.scheduler = new UploadScheduler(output, {
-          origin: location.origin,
-          roomId: current.room.id,
-          videoId,
-          concurrency: settings.uploadConcurrency,
-          retries: settings.uploadMaxRetries,
-          authorize: async (payload) => {
-            const [reply, error] = await send({
-              type: "upload.authorize",
-              payload,
-            });
-            if (reply?.type !== "upload.authorized")
-              throw new UploadRequestError(error ?? "UNAVAILABLE");
-            return reply.payload;
-          },
-          progress: async (uploadedSegments, availableDurationSeconds) => {
-            const [reply, error] = await send({
-              type: "upload.progress",
-              payload: {
-                videoId,
-                uploadedSegments,
-                availableDurationSeconds,
-                interrupted: false,
-              },
-            });
-            if (reply?.type !== "upload.progress.accepted")
-              throw new UploadRequestError(error ?? "UNAVAILABLE");
-          },
-        });
-      } finally {
-        processor.terminate();
-        this.processor = null;
-      }
-    }
+
+    // A resumed job keeps its prepared segments and acknowledged progress.
+    if (!this.scheduler) await this.prepareScheduler(current.room.id, videoId);
+    if (!this.scheduler) return;
+
     signal.throwIfAborted();
     status("");
     await this.scheduler.run(signal);
     signal.throwIfAborted();
+
     const [reply, error] = await send({
       type: "upload.complete",
       payload: { videoId },
@@ -188,5 +145,65 @@ export class UploadSession {
     if (reply?.type !== "upload.completed")
       throw new UploadRequestError(error ?? "UNAVAILABLE");
     this.dispose();
+  }
+
+  /**
+   * Retains the segmented output for retries and releases the processor
+   * immediately after preparing the scheduler, including on failure.
+   */
+  private async prepareScheduler(
+    roomId: string,
+    videoId: string,
+  ): Promise<void> {
+    const { file, start, settings, send, status } = this.options;
+    status("Preparing video…");
+    const processor = (this.processor = new FfmpegProcessor());
+    try {
+      await processor.load();
+      const output = await processor.segment(
+        file,
+        {
+          video: start.videoTrack,
+          audio: start.audioTrack,
+          subtitle: start.subtitleTrack,
+        },
+        (p) => status("Preparing video " + Math.floor(p * 100) + "%"),
+        settings.segmentDurationSeconds,
+      );
+      if (this.closed) return;
+
+      this.scheduler = new UploadScheduler(output, {
+        origin: location.origin,
+        roomId,
+        videoId,
+        concurrency: settings.uploadConcurrency,
+        retries: settings.uploadMaxRetries,
+        authorize: async (payload) => {
+          const [reply, error] = await send({
+            type: "upload.authorize",
+            payload,
+          });
+          if (reply?.type !== "upload.authorized")
+            throw new UploadRequestError(error ?? "UNAVAILABLE");
+          return reply.payload;
+        },
+        progress: async (uploadedSegments, availableDurationSeconds) => {
+          const [reply, error] = await send({
+            type: "upload.progress",
+            payload: {
+              videoId,
+              uploadedSegments,
+              availableDurationSeconds,
+              interrupted: false,
+            },
+          });
+          if (reply?.type !== "upload.progress.accepted")
+            throw new UploadRequestError(error ?? "UNAVAILABLE");
+        },
+      });
+    } finally {
+      processor.terminate();
+      this.processor = null;
+    }
   }
 }

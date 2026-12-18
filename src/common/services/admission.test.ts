@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { expect, test, vi } from "vitest";
-import type { RoomsApi } from "@/common/api/rooms";
+import { RoomsApi } from "@/common/api/rooms";
+import { FetchAdapter } from "@/common/services/fetch";
 import { createRoomIdentity } from "@/common/services/identity";
 import { AdmissionChallengeError } from "@/common/services/turnstile";
 import type {
@@ -72,7 +73,7 @@ function fixture({
 }
 
 test("creates a room after a successful challenge", async () => {
-  const { service, roomsApi, turnstile, identity } = fixture();
+  const { service, roomsApi, turnstile } = fixture();
   const widget = container();
 
   expect(
@@ -91,7 +92,6 @@ test("creates a room after a successful challenge", async () => {
     { displayName: "Ada", turnstileToken: "challenge-token" },
     expect.any(AbortSignal),
   );
-  expect(identity.read(roomId)).toBeNull();
 });
 
 test("joins a room after a successful challenge", async () => {
@@ -206,6 +206,26 @@ test("logs an Error instance and keeps the admission failure generic", async () 
   warn.mockRestore();
 });
 
+test("keeps provider-controlled error names out of admission diagnostics", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const { service } = fixture({
+      challenge: async () => {
+        throw Object.assign(new Error(), { name: "private detail" });
+      },
+    });
+    const result = await service.admit({
+      displayName: "Ada",
+      siteKey: "key",
+      container: container(),
+    });
+    expect(result.kind).toBe("failed");
+    expect(warn).toHaveBeenCalledWith("Admission failed.", "Error");
+  } finally {
+    warn.mockRestore();
+  }
+});
+
 test("logs a non-Error throw without treating it as an Error instance", async () => {
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
   const { service } = fixture({
@@ -276,29 +296,80 @@ test("ignores a second admit while an attempt is in flight", async () => {
   expect(await first).toEqual({ kind: "admitted", admission });
 });
 
-test("cancels an in-flight admission so a stale response cannot claim identity", async () => {
-  let settle: (value: Result<AdmissionResponse, ErrorCode>) => void = () => {};
-  const pending = new Promise<Result<AdmissionResponse, ErrorCode>>(
-    (resolve) => {
+test.each(["active", "cancelled"])(
+  "persists a valid POST response only for an active admission (%s)",
+  async (state) => {
+    // Simulate a completed response that reaches the API after cancellation.
+    let settle!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
       settle = resolve;
-    },
-  );
-  const { service, roomsApi, identity } = fixture({
-    create: () => pending,
-  });
+    });
+    const fetcher = vi.fn<typeof fetch>(() => pending);
+    const clock = () => 100;
+    const records = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => records.get(key) ?? null,
+      setItem: (key: string, value: string) => records.set(key, value),
+      removeItem: (key: string) => records.delete(key),
+    };
+    const identity = createRoomIdentity(storage, clock);
+    const http = new FetchAdapter(fetcher, "https://app.invalid");
+    const service = new AdmissionService({
+      identity,
+      roomsApi: new RoomsApi(http, identity),
+      turnstile: { challenge: async () => "challenge-token" },
+    });
 
-  const attempt = service.admit({
+    const attempt = service.admit({
+      displayName: "Ada",
+      siteKey: "site-key",
+      container: container(),
+    });
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    const request = fetcher.mock.calls[0][1];
+    expect(request?.method).toBe("POST");
+    if (state === "cancelled") service.cancelAdmission();
+    expect(request?.signal?.aborted).toBe(state === "cancelled");
+    settle(Response.json(admission, { status: 201 }));
+
+    const result = await attempt;
+    const restored = createRoomIdentity(storage, clock);
+    if (state === "cancelled") {
+      expect(result).toEqual({ kind: "cancelled" });
+      expect(records.size).toBe(0);
+      expect(identity.read(roomId)).toBeNull();
+      expect(restored.read(roomId)).toBeNull();
+    } else {
+      expect(result).toEqual({ kind: "admitted", admission });
+      expect(identity.read(roomId)).toEqual(admission);
+      expect(restored.read(roomId)).toEqual(admission);
+    }
+  },
+);
+
+test("cancelling before a challenge settles allows immediate retry without submitting the stale token", async () => {
+  const { service, roomsApi } = fixture();
+  const input = { displayName: "Ada", siteKey: "key", container: container() };
+  const stale = service.admit(input);
+  service.cancelAdmission();
+  const retry = service.admit(input);
+
+  expect(await stale).toEqual({ kind: "cancelled" });
+  expect(await retry).toEqual({ kind: "admitted", admission });
+  expect(roomsApi.create).toHaveBeenCalledOnce();
+});
+
+test("a cancelled challenge resolving late never submits a join", async () => {
+  const { service, roomsApi } = fixture();
+  const stale = service.admit({
+    roomId,
     displayName: "Ada",
-    siteKey: "site-key",
+    siteKey: "key",
     container: container(),
   });
-  await vi.waitFor(() => expect(roomsApi.create).toHaveBeenCalled());
-  const signal = vi.mocked(roomsApi.create).mock.calls[0]?.[1];
   service.cancelAdmission();
-  expect(signal?.aborted).toBe(true);
-  settle([admission, null]);
-  expect(await attempt).toEqual({ kind: "cancelled" });
-  expect(identity.read(roomId)).toBeNull();
+  expect(await stale).toEqual({ kind: "cancelled" });
+  expect(roomsApi.join).not.toHaveBeenCalled();
 });
 
 test("reads a stored admission for room entry", () => {
@@ -359,6 +430,53 @@ test("clears identity and reports unavailable when the room is gone", async () =
     kind: "unavailable",
   });
   expect(identity.read(roomId)).toBeNull();
+});
+
+test("a membership deadline aborts the request and delegates to socket recovery", async () => {
+  const deadline = new AbortController();
+  const { service, identity, roomsApi } = fixture({
+    stored: true,
+    timeoutSignal: () => deadline.signal,
+    verify: async () => {
+      deadline.abort();
+      return [null, "UNAUTHORIZED"];
+    },
+  });
+
+  const result = await service.revalidateStoredAdmission(roomId);
+  expect(roomsApi.verifyMembership.mock.calls[0]?.[2]?.aborted).toBe(true);
+  expect(result).toEqual({ kind: "admitted", admission });
+  expect(identity.read(roomId)).toEqual(admission);
+});
+
+test("a rejected membership fetch after timeout keeps socket recovery available", async () => {
+  const deadline = new AbortController();
+  const { service, identity } = fixture({
+    stored: true,
+    timeoutSignal: () => deadline.signal,
+    verify: async () => {
+      deadline.abort();
+      throw deadline.signal.reason;
+    },
+  });
+  expect(await service.revalidateStoredAdmission(roomId)).toEqual({
+    kind: "admitted",
+    admission,
+  });
+  expect(identity.read(roomId)).toEqual(admission);
+});
+
+test("a new lookup with no stored admission supersedes an older membership request", async () => {
+  const { service, identity } = fixture({
+    stored: true,
+    verify: async () => [null, "UNAUTHORIZED"],
+  });
+  const previous = service.revalidateStoredAdmission(roomId);
+  expect(await service.revalidateStoredAdmission(participantId)).toEqual({
+    kind: "none",
+  });
+  expect(await previous).toEqual({ kind: "cancelled" });
+  expect(identity.read(roomId)).toEqual(admission);
 });
 
 test("keeps the stored admission on a transient revalidation failure", async () => {

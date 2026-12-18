@@ -1,9 +1,14 @@
 import { createContext, useContext } from "react";
 import type { RoomsApi } from "@/common/api/rooms";
 import type { RoomIdentity } from "@/common/services/identity";
-
 import type TurnstileService from "@/common/services/turnstile";
 
+/**
+ * Application-scoped services supplied by the browser composition root.
+ * Tests can provide deterministic implementations through DependencyProvider
+ * without initializing browser adapters. Room resources have a shorter life
+ * and are created only after admission.
+ */
 export interface AppDependencies {
   readonly roomsApi: RoomsApi;
   readonly identity: RoomIdentity;

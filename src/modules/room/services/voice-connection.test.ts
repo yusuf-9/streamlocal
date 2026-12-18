@@ -36,6 +36,7 @@ function voiceWithCapture(
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -494,6 +495,72 @@ test("keeps mute across a publication snapshot update without replacing the peer
   expect(peers).toHaveLength(1);
   expect(sent.filter(({ type }) => type === "voice.connect")).toHaveLength(1);
   voice.dispose();
+});
+
+test.each(["gathering", "answer"])(
+  "leaves no timers when disposed during publication (%s)",
+  async (phase) => {
+    vi.useFakeTimers();
+    const track = new FixtureTrack();
+    installVoiceMedia(
+      async () => new FixtureStream([track]) as unknown as MediaStream,
+    );
+    const voice = voiceSession(successfulSignaling([]), []);
+    if (phase === "gathering") {
+      vi.spyOn(FixturePeer.prototype, "setLocalDescription").mockImplementation(
+        async function (this: FixturePeer, value) {
+          this.localDescription = value;
+          this.iceGatheringState = "gathering";
+        },
+      );
+    } else {
+      // Exit as the browser completes the answer, before publish resumes.
+      vi.spyOn(
+        FixturePeer.prototype,
+        "setRemoteDescription",
+      ).mockImplementation(async () => voice.dispose());
+    }
+
+    voice.synchronize(true, []);
+    await vi.advanceTimersByTimeAsync(0);
+    if (phase === "gathering") {
+      expect(vi.getTimerCount()).toBe(1);
+      voice.dispose();
+    }
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
+
+test("does not schedule subscription retries for a rejection arriving after exit", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  installVoiceMedia(async () => {
+    throw new DOMException("denied", "NotAllowedError");
+  });
+  const signal = successfulSignaling([]);
+  const voice = voiceSession(async (command) => {
+    if (command.type !== "voice.subscribe") return signal(command);
+    voice.dispose();
+    return [null, "NOT_FOUND"];
+  }, []);
+
+  voice.synchronize(true, [session(remoteId, publicationId)]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(peers[0]?.close).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("ignores late room updates and capture actions after exit", () => {
+  const capture = vi.fn(
+    async () => new FixtureStream([]) as unknown as MediaStream,
+  );
+  installVoiceMedia(capture);
+  const voice = voiceSession(successfulSignaling([]), []);
+  voice.dispose();
+  voice.synchronize(true, []);
+  voice.capture();
+  expect(capture).not.toHaveBeenCalled();
 });
 
 test("releases capture, playback and the peer connection on disposal", async () => {

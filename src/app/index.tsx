@@ -1,49 +1,17 @@
 import { Toaster } from "sonner";
-import { useEffect } from "react";
-import { Link, Route, Routes, useLocation } from "react-router";
-import {
-  publicPages,
-  ROOM_ROUTE,
-  type PublicPath,
-} from "@/shared/contracts/paths";
+import { Link, Route, Routes } from "react-router";
+import { ROOM_ROUTE } from "@/shared/contracts/paths";
 import type { PublicSettings } from "@/shared/config/settings";
 import AppVersion from "@/common/components/AppVersion";
 import ThemeProvider from "@/modules/theme/ThemeProvider";
 import type { ThemeEnvironment } from "@/modules/theme/theme";
 import Room from "@/modules/room";
 import Landing from "@/modules/landing";
+import About from "./components/About";
+import Privacy from "./components/Privacy";
 import PublicLayout from "./components/PublicLayout";
-import { About, Privacy, Terms } from "./components/PublicPages";
-
-function RouteMetadata() {
-  const { pathname } = useLocation();
-  useEffect(() => {
-    const path = (pathname.replace(/\/$/, "") || "/") as PublicPath;
-    document.title = Object.hasOwn(publicPages, path)
-      ? publicPages[path].title
-      : "Room | Streamlocal";
-    const description = document.querySelector<HTMLMetaElement>(
-      'meta[name="description"]',
-    );
-    if (Object.hasOwn(publicPages, path)) {
-      const metadata = description ?? document.createElement("meta");
-      metadata.name = "description";
-      metadata.content = publicPages[path].description;
-      if (!description) document.head.append(metadata);
-    } else description?.remove();
-    const existing = document.querySelector('meta[name="robots"]');
-    if (pathname.startsWith("/room")) {
-      if (existing) return;
-      const metadata = document.createElement("meta");
-      metadata.name = "robots";
-      metadata.content = "noindex";
-      document.head.append(metadata);
-    } else {
-      existing?.remove();
-    }
-  }, [pathname]);
-  return null;
-}
+import RouteMetadata from "./components/RouteMetadata";
+import Terms from "./components/Terms";
 
 export default function App({
   settings,

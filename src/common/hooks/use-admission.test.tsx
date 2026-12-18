@@ -144,6 +144,35 @@ test("creates a room and reports the admission to the form owner", async () => {
   await waitFor(() => expect(admitted).toHaveBeenCalledWith(admission));
 });
 
+test.each([
+  Object.assign(new Error(), { name: "private detail" }),
+  "private detail",
+])(
+  "shows a safe inline error when the admission callback throws (%#)",
+  async (failure) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    renderForm(async () => "challenge-token", {
+      admitted: () => {
+        throw failure;
+      },
+    });
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "This service is temporarily unavailable.",
+    );
+    expect(screen.getByRole("button", { name: "Create room" })).toHaveProperty(
+      "disabled",
+      false,
+    );
+    if (failure instanceof Error)
+      expect(warn).toHaveBeenCalledWith("Admission failed.", "Error");
+    else
+      expect(error).toHaveBeenCalledWith(
+        "Admission failed with an unexpected value.",
+      );
+  },
+);
+
 test("shows the unavailable join state when the room cannot be entered", async () => {
   const unavailable = vi.fn();
   renderForm(async () => "challenge-token", {
@@ -157,6 +186,18 @@ test("shows the unavailable join state when the room cannot be entered", async (
     },
   });
   await waitFor(() => expect(unavailable).toHaveBeenCalled());
+});
+
+test("replacing the admission dependencies releases the form for another attempt", async () => {
+  const { view, admitted } = renderForm(() => new Promise(() => {}));
+  const next = dependencies(async () => "challenge-token");
+  view.rerender(
+    <DependencyContext.Provider value={next}>
+      <AdmissionForm siteKey="site-key" admitted={admitted} />
+    </DependencyContext.Provider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Create room" }));
+  await waitFor(() => expect(admitted).toHaveBeenCalledWith(admission));
 });
 
 test("aborts an in-flight admission when the form unmounts", async () => {

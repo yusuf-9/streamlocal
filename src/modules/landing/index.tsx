@@ -11,6 +11,20 @@ export default function Landing({ siteKey }: { siteKey: string | null }) {
   const navigate = useNavigate();
   const [link, setLink] = useState("");
   const [invalid, setInvalid] = useState(false);
+
+  function openInvitation(candidate: string): void {
+    const path = URL.canParse(candidate)
+      ? new URL(candidate).pathname
+      : candidate;
+    const id = ROOM_PATH_PATTERN.exec(path)?.[1];
+    const parsed = uuidSchema.safeParse(id);
+    if (!parsed.success) {
+      setInvalid(true);
+      return;
+    }
+    navigate(roomPath(parsed.data.toLowerCase()));
+  }
+
   return (
     <>
       <section className="landing-hero">
@@ -34,6 +48,7 @@ export default function Landing({ siteKey }: { siteKey: string | null }) {
           alt="Three friends on a couch facing a video screen"
         />
       </section>
+
       <div className="landing-entry">
         <section aria-labelledby="create-room-heading">
           <h2 id="create-room-heading">Host a watch party</h2>
@@ -56,16 +71,7 @@ export default function Landing({ siteKey }: { siteKey: string | null }) {
             className="room-link-form"
             onSubmit={(event) => {
               event.preventDefault();
-              const candidate = URL.canParse(link.trim())
-                ? new URL(link.trim()).pathname
-                : link.trim();
-              const id = ROOM_PATH_PATTERN.exec(candidate)?.[1];
-              const parsed = uuidSchema.safeParse(id);
-              if (!parsed.success) {
-                setInvalid(true);
-                return;
-              }
-              navigate(roomPath(parsed.data.toLowerCase()));
+              openInvitation(link.trim());
             }}
           >
             <label className="sr-only" htmlFor="invite">
@@ -96,6 +102,7 @@ export default function Landing({ siteKey }: { siteKey: string | null }) {
           </form>
         </section>
       </div>
+
       <ul className="landing-features">
         <li>
           <span aria-hidden="true">✓ </span>Stream local video with no quality

@@ -16,7 +16,7 @@ describe("join microphone capture", () => {
   });
 });
 
-it("requests the default microphone with audio processing disabled and releases it", async () => {
+it("requests the default microphone with audio processing enabled and releases it", async () => {
   const stop = vi.fn();
   const track = { readyState: "live", stop };
   const stream = { getAudioTracks: () => [track], getTracks: () => [track] };

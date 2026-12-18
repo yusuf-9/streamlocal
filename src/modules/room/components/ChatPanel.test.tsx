@@ -232,6 +232,18 @@ test("offers a new-message indicator only when the reader has scrolled away", ()
   });
   const jump = screen.getByRole("button", { name: "Jump to 1 new message" });
   expect(jump.textContent).toBe("1 new message");
+  fireEvent.scroll(log);
+  act(() => {
+    store.getState().queueChat({
+      clientMessageId: "client-2",
+      body: "Another",
+      displayName: "Ada",
+      createdAt: 4_000,
+    });
+  });
+  expect(jump.textContent).toBe("2 new messages");
+  expect(log.scrollTop).toBe(100);
   fireEvent.click(jump);
+  expect(log.scrollTop).toBe(log.scrollHeight);
   expect(screen.queryByRole("button", { name: /new message/ })).toBeNull();
 });

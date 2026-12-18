@@ -1,14 +1,11 @@
-import { Mic, MicOff } from "lucide-react";
 import { useEffect, useState } from "react";
-import { participantTime, videoTime } from "@/shared/media/playback";
 import Button from "@/common/components/Button";
-import type { VoiceView } from "../services/voice-connection";
-import { microphoneNotice, participantVoiceLabel } from "../voice-notice";
+import type { RoomSnapshot } from "@/shared/contracts/domain";
 import type { useVoiceConnection } from "../hooks/use-voice-connection";
-import type { RoomSnapshot, VoiceSession } from "@/shared/contracts/domain";
-import type { MicStatus } from "@/shared/contracts/voice";
-import RoomSidebar from "./RoomSidebar";
+import { microphoneNotice } from "../voice-notice";
 import ChatPanel from "./ChatPanel";
+import ParticipantsPanel from "./ParticipantsPanel";
+import RoomSidebar from "./RoomSidebar";
 
 interface Props {
   video: React.ReactNode;
@@ -43,19 +40,17 @@ export default function RoomOverview({
   sendChat,
   voice,
 }: Props) {
-  const { room, participants, selfParticipantId, voiceSessions } = snapshot;
+  const { room } = snapshot;
   const [now, tick] = useState(Date.now);
   const active = snapshot.playback.status !== "IDLE";
+
+  // Playback labels advance locally while a video is active.
   useEffect(() => {
     if (!active) return;
     const timer = setInterval(() => tick(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [active]);
-  const host = participants.find(({ id }) => id === room.hostParticipantId);
-  const guests = participants
-    .filter(({ id }) => id !== room.hostParticipantId)
-    .sort((a, b) => a.joinedAt - b.joinedAt || a.id.localeCompare(b.id));
-  const ordered = host ? [host, ...guests] : guests;
+
   return (
     <div className="room-main">
       <div className="room-stage">
@@ -129,103 +124,17 @@ export default function RoomOverview({
             </p>
           )}
         </div>
+
         <RoomSidebar
           snapshot={snapshot}
           participants={
-            <section
-              className="room-panel participants-panel"
-              aria-labelledby="participants-heading"
-            >
-              <h2 id="participants-heading">
-                Participants ({participants.length}/{capacity})
-              </h2>
-              <ul className="participant-list">
-                {ordered.map((participant) => (
-                  <li
-                    key={participant.id}
-                    className={
-                      participant.status === "DISCONNECTED" ||
-                      (participant.id === selfParticipantId && !connected)
-                        ? "participant-reconnecting"
-                        : undefined
-                    }
-                  >
-                    <span
-                      className={
-                        voice.view?.speaking.has(participant.id)
-                          ? "room-avatar room-avatar-speaking"
-                          : "room-avatar"
-                      }
-                      aria-hidden="true"
-                    >
-                      {[...participant.displayName][0]?.toLocaleUpperCase()}
-                    </span>
-                    <div className="participant-name">
-                      <strong>{participant.displayName}</strong>
-                      <div className="participant-labels">
-                        {participant.id === room.hostParticipantId && (
-                          <span>Host</span>
-                        )}
-                        {participant.id === selfParticipantId && (
-                          <span>You</span>
-                        )}
-                      </div>
-                    </div>
-                    <span
-                      className="participant-status"
-                      title={
-                        participant.status === "DISCONNECTED" ||
-                        (participant.id === selfParticipantId && !connected)
-                          ? "Disconnected. Waiting to reconnect."
-                          : undefined
-                      }
-                    >
-                      {participant.status === "CONNECTED" &&
-                      !(participant.id === selfParticipantId && !connected)
-                        ? "Connected"
-                        : "Reconnecting"}
-                    </span>
-                    {active &&
-                      snapshot.participantPlaybacks
-                        .filter(
-                          (report) => report.participantId === participant.id,
-                        )
-                        .map((report) => (
-                          <span
-                            className="participant-playback"
-                            key={report.participantId}
-                          >
-                            {videoTime(
-                              participantTime(
-                                report,
-                                now,
-                                snapshot.video?.availableDurationSeconds ?? 0,
-                                participant.status === "CONNECTED",
-                              ),
-                            )}{" "}
-                            · {report.status.toLowerCase()}
-                          </span>
-                        ))}
-                    <VoiceIndicator
-                      session={voiceSessions.find(
-                        ({ participantId }) => participantId === participant.id,
-                      )}
-                      speaking={
-                        voice.view?.speaking.has(participant.id) ?? false
-                      }
-                      local={
-                        participant.id === selfParticipantId ? voice.view : null
-                      }
-                      subscribed={
-                        voice.view?.subscribedParticipantIds.has(
-                          participant.id,
-                        ) ?? false
-                      }
-                    />
-                  </li>
-                ))}
-              </ul>
-            </section>
+            <ParticipantsPanel
+              snapshot={snapshot}
+              capacity={capacity}
+              connected={connected}
+              now={now}
+              voice={voice}
+            />
           }
           chat={(visible) => (
             <ChatPanel
@@ -238,60 +147,6 @@ export default function RoomOverview({
           )}
         />
       </div>
-    </div>
-  );
-}
-
-const microphoneStatusLabel: Record<MicStatus, string> = {
-  MUTED: "Mic muted",
-  UNMUTED: "Mic unmuted",
-  UNAVAILABLE: "Mic unavailable",
-};
-
-function VoiceIndicator({
-  session,
-  speaking,
-  local,
-  subscribed,
-}: {
-  session?: VoiceSession;
-  speaking: boolean;
-  local: VoiceView | null;
-  subscribed: boolean;
-}) {
-  const status = local?.status ?? session?.status;
-  const micStatus =
-    local?.capture === "available"
-      ? local.muted
-        ? "MUTED"
-        : "UNMUTED"
-      : local?.capture === "unavailable"
-        ? "UNAVAILABLE"
-        : session?.micStatus;
-
-  const micLabel = microphoneStatusLabel[micStatus ?? "UNAVAILABLE"];
-  const MicIcon = micStatus === "UNMUTED" ? Mic : MicOff;
-  const voiceLabel = participantVoiceLabel({
-    status,
-    local: local !== null,
-    capture: local?.capture,
-    published: local?.published,
-    publicationId: session?.publicationId,
-    subscribed,
-  });
-
-  return (
-    <div className="participant-voice">
-      <span
-        className="participant-mic"
-        data-active={micStatus === "UNMUTED"}
-        title={micLabel}
-      >
-        <MicIcon size={15} aria-hidden="true" />
-        <span className="sr-only">{micLabel}</span>
-      </span>
-      {voiceLabel && <span>{voiceLabel}</span>}
-      {speaking && <span>Speaking</span>}
     </div>
   );
 }

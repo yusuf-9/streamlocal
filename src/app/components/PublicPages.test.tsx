@@ -4,7 +4,9 @@ import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test } from "vitest";
 import type { PublicSettings } from "@/shared/config/settings";
-import { About, Privacy, Terms } from "./PublicPages";
+import About from "./About";
+import Privacy from "./Privacy";
+import Terms from "./Terms";
 
 const settings: PublicSettings = {
   turnstileSiteKey: null,

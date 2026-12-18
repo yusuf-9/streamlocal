@@ -86,27 +86,33 @@ function logVoiceFailure(message: string, error: unknown): void {
  * Waits for browser ICE gathering so SDP can travel over the existing room
  * socket without exposing a separate ICE candidate endpoint.
  */
-function gatherCandidates(peer: RTCPeerConnection): Promise<void> {
+function gatherCandidates(
+  peer: RTCPeerConnection,
+  signal: AbortSignal,
+): Promise<void> {
+  signal.throwIfAborted();
   if (peer.iceGatheringState === "complete") return Promise.resolve();
   return new Promise((resolve, reject) => {
     const detach = () => {
+      signal.removeEventListener("abort", changed);
       clearTimeout(timeout);
       peer.removeEventListener("icegatheringstatechange", changed);
       peer.removeEventListener("connectionstatechange", changed);
     };
     const changed = () => {
-      if (peer.iceGatheringState === "complete") {
-        detach();
-        resolve();
-      } else if (peer.connectionState === "closed") {
+      if (signal.aborted || peer.connectionState === "closed") {
         detach();
         reject(new VoiceSignalingError("UNAVAILABLE"));
+      } else if (peer.iceGatheringState === "complete") {
+        detach();
+        resolve();
       }
     };
     const timeout = setTimeout(() => {
       detach();
       reject(new VoiceSignalingError("UNAVAILABLE"));
     }, SETUP_TIMEOUT_MS);
+    signal.addEventListener("abort", changed);
     peer.addEventListener("icegatheringstatechange", changed);
     peer.addEventListener("connectionstatechange", changed);
     changed();
@@ -137,7 +143,8 @@ export class VoiceConnection {
   private setup: ReturnType<typeof setTimeout> | null = null;
   private retries = 0;
   private available = false;
-  private stopped = false;
+  private readonly lifetime = new AbortController();
+
   private captureStarted = false;
   private published = false;
   private initialExchange = false;
@@ -157,11 +164,16 @@ export class VoiceConnection {
 
   constructor(private readonly dependencies: VoiceDependencies) {}
 
+  private get stopped(): boolean {
+    return this.lifetime.signal.aborted;
+  }
+
   /**
    * Reconciles the latest publications once room signaling is available.
    * Losing the room socket alone does not discard active audio.
    */
   synchronize(available: boolean, sessions: VoiceSession[]): void {
+    if (this.stopped) return;
     if (available !== this.available) this.resetAssignmentRetry();
     this.available = available;
     this.sessions = sessions;
@@ -176,6 +188,7 @@ export class VoiceConnection {
 
   /** Requests microphone access without discarding the listening session. */
   capture(): void {
+    if (this.stopped) return;
     this.patch({ capture: "pending", captureIssue: null });
     void this.microphone.requestAccess().then(
       (stream) => {
@@ -257,7 +270,8 @@ export class VoiceConnection {
 
   /** Ends capture, playback, timers and transport for this room view. */
   dispose(): void {
-    this.stopped = true;
+    // Closing a peer need not fire a state change for pending ICE listeners.
+    this.lifetime.abort();
     if (this.failureRetry !== null) clearTimeout(this.failureRetry);
     this.closePeer();
     this.microphone.release();
@@ -420,7 +434,7 @@ export class VoiceConnection {
         ...codecs.filter((codec) => !opus.includes(codec)),
       ]);
     await peer.setLocalDescription(await peer.createOffer());
-    await gatherCandidates(peer);
+    await gatherCandidates(peer, this.lifetime.signal);
     if (transceiver.mid === null || !peer.localDescription?.sdp)
       throw new VoiceSignalingError("UNAVAILABLE");
     const payload = await this.request(
@@ -434,6 +448,8 @@ export class VoiceConnection {
       "voice.published",
     );
     await peer.setRemoteDescription(payload.description);
+    // Room exit can race the browser applying the answer.
+    if (this.stopped) return;
     this.published = true;
     this.watchSetup(peer);
     this.monitor(this.dependencies.participantId, stream);
@@ -446,6 +462,9 @@ export class VoiceConnection {
         participantId !== this.dependencies.participantId &&
         publicationId !== null,
     );
+
+    // Retire stale retries and tracks before negotiating replacements. Audio
+    // is keyed by participant, so an old track could mask the new one.
     for (const publicationId of this.subscriptionRetries.keys()) {
       if (!wanted.some((session) => session.publicationId === publicationId))
         this.subscriptionRetries.delete(publicationId);
@@ -469,6 +488,8 @@ export class VoiceConnection {
         "voice.subscribed",
       );
     }
+
+    // Keep healthy subscriptions while retrying individual rejected tracks.
     for (const { participantId, publicationId } of wanted) {
       if (!publicationId || this.subscriptions.has(publicationId)) continue;
       const retry = this.subscriptionRetries.get(publicationId);
@@ -477,6 +498,8 @@ export class VoiceConnection {
         await this.subscribe(peer, participantId, publicationId);
         this.subscriptionRetries.delete(publicationId);
       } catch (error: unknown) {
+        // A late rejection must not recreate retry state after room exit.
+        if (this.stopped) return;
         if (!(error instanceof VoiceSignalingError)) throw error;
         if (error.code === "FORBIDDEN") {
           console.warn("Voice subscription was rejected.", error.code);
@@ -540,7 +563,7 @@ export class VoiceConnection {
     });
     await peer.setRemoteDescription(payload.description);
     await peer.setLocalDescription(await peer.createAnswer());
-    await gatherCandidates(peer);
+    await gatherCandidates(peer, this.lifetime.signal);
     if (!peer.localDescription?.sdp)
       throw new VoiceSignalingError("UNAVAILABLE");
     await this.request(

@@ -10,6 +10,16 @@ import {
 
 const ADMISSION_TIMEOUT_MS = 15_000;
 
+/**
+ * Reports unexpected admission failures without including a provider's
+ * message or mutable error name in diagnostics.
+ */
+export function reportAdmissionFailure(error: unknown): string {
+  if (error instanceof Error) console.warn("Admission failed.", "Error");
+  else console.error("Admission failed with an unexpected value.");
+  return ERROR_MESSAGES.UNAVAILABLE;
+}
+
 const DEFINITIVE_REJECTION = new Set<ErrorCode>([
   "FORBIDDEN",
   "UNAUTHORIZED",
@@ -71,6 +81,12 @@ export class AdmissionService {
 
   constructor(private readonly ports: AdmissionPorts) {}
 
+  private requestDeadline(): AbortSignal {
+    return this.ports.timeoutSignal
+      ? this.ports.timeoutSignal(ADMISSION_TIMEOUT_MS)
+      : AbortSignal.timeout(ADMISSION_TIMEOUT_MS);
+  }
+
   /**
    * Returns the stored admission for a room, or null when this tab has none.
    */
@@ -101,11 +117,10 @@ export class AdmissionService {
         input.siteKey,
         controller.signal,
       );
+      // The widget may finish in the same turn that the form is removed.
+      if (controller.signal.aborted) return { kind: "cancelled" };
       const payload = { displayName: name.data, turnstileToken };
-      deadline = (
-        this.ports.timeoutSignal ??
-        ((timeoutMs) => AbortSignal.timeout(timeoutMs))
-      )(ADMISSION_TIMEOUT_MS);
+      deadline = this.requestDeadline();
       const signal = AbortSignal.any([controller.signal, deadline]);
       const [admission, failure] =
         input.roomId === undefined
@@ -125,10 +140,7 @@ export class AdmissionService {
       if (deadline?.aborted) return { kind: "timed-out" };
       if (error instanceof AdmissionChallengeError)
         return { kind: "failed", message: error.message };
-      if (error instanceof Error)
-        console.warn("Admission failed.", error.name || "Error");
-      else console.error("Admission failed with an unexpected value.");
-      return { kind: "failed", message: ERROR_MESSAGES.UNAVAILABLE };
+      return { kind: "failed", message: reportAdmissionFailure(error) };
     } finally {
       if (this.attempt === controller) this.attempt = null;
     }
@@ -139,7 +151,9 @@ export class AdmissionService {
    * as cancelled and cannot publish identity.
    */
   cancelAdmission(): void {
-    this.attempt?.abort();
+    const attempt = this.attempt;
+    this.attempt = null;
+    attempt?.abort();
   }
 
   /**
@@ -148,19 +162,24 @@ export class AdmissionService {
    * failure keeps the stored admission for normal socket recovery.
    */
   async revalidateStoredAdmission(roomId: string): Promise<RevalidationResult> {
+    this.cancelRevalidation();
     const admission = this.ports.identity.read(roomId);
     if (!admission) return { kind: "none" };
 
-    this.cancelRevalidation();
     const controller = new AbortController();
     this.revalidation = controller;
+    let deadline: AbortSignal | undefined;
     try {
+      // A stalled GET must yield to authenticated socket recovery. The
+      // request deadline never extends the server's membership grace.
+      deadline = this.requestDeadline();
       const [membership, error] = await this.ports.roomsApi.verifyMembership(
         roomId,
         admission.token,
-        controller.signal,
+        AbortSignal.any([controller.signal, deadline]),
       );
       if (controller.signal.aborted) return { kind: "cancelled" };
+      if (deadline.aborted) return { kind: "admitted", admission };
       if (
         membership &&
         membership.roomId === admission.roomId &&
@@ -176,11 +195,11 @@ export class AdmissionService {
         return { kind: "unavailable" };
       }
       return { kind: "admitted", admission };
-    } catch (error: unknown) {
+    } catch {
       if (controller.signal.aborted) return { kind: "cancelled" };
+      if (deadline?.aborted) return { kind: "admitted", admission };
       // Recovery is the stored identity plus socket reconnect. The thrown
       // value is omitted so a token or provider detail cannot be logged.
-      void error;
       console.warn("Room session could not be revalidated.");
       return { kind: "admitted", admission };
     } finally {

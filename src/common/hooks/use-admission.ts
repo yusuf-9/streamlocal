@@ -1,6 +1,9 @@
 import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { DependencyContext } from "@/app/contexts/dependency.context";
-import { AdmissionService } from "@/common/services/admission";
+import {
+  AdmissionService,
+  reportAdmissionFailure,
+} from "@/common/services/admission";
 import { displayNameSchema } from "@/shared/contracts/domain";
 import type { AdmissionResponse } from "@/shared/contracts/http";
 
@@ -38,7 +41,11 @@ export function useAdmission(options: Options): {
     service.current = admission;
     return () => {
       admission.cancelAdmission();
-      if (service.current === admission) service.current = null;
+      if (service.current === admission) {
+        service.current = null;
+        // A provider can be replaced while the same form stays mounted.
+        setPending(false);
+      }
     };
   }, [dependencies]);
 
@@ -71,7 +78,12 @@ export function useAdmission(options: Options): {
         siteKey: options.siteKey,
         container: challenge.current,
       });
-      if (result.kind === "cancelled" || result.kind === "busy") return;
+      if (
+        service.current !== admission ||
+        result.kind === "cancelled" ||
+        result.kind === "busy"
+      )
+        return;
       setPending(false);
       if (result.kind === "timed-out")
         setError(
@@ -83,11 +95,9 @@ export function useAdmission(options: Options): {
       else if (result.kind === "failed") setError(result.message);
       else setError("This room is unavailable.");
     } catch (error: unknown) {
+      if (service.current !== admission) return;
       setPending(false);
-      if (error instanceof Error)
-        console.warn("Admission failed.", error.name || "Error");
-      else console.error("Admission failed with an unexpected value.");
-      setError("This service is temporarily unavailable.");
+      setError(reportAdmissionFailure(error));
     }
   }
 
