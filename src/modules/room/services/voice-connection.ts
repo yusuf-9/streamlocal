@@ -47,7 +47,6 @@ interface VoiceDependencies {
   update: (view: VoiceView) => void;
 }
 
-const SETUP_TIMEOUT_MS = 10_000;
 const MAX_ASSIGNMENT_BACKOFF_EXPONENT = 3;
 
 class VoiceSignalingError extends Error {
@@ -86,6 +85,18 @@ function logVoiceFailure(message: string, error: unknown): void {
 }
 
 /**
+ * A single ICE server can fail while other candidates remain usable.
+ * Only transport state changes trigger recovery during gathering.
+ */
+function needsRecovery(peer: RTCPeerConnection): boolean {
+  return (
+    peer.iceConnectionState === "failed" ||
+    peer.connectionState === "failed" ||
+    peer.connectionState === "disconnected"
+  );
+}
+
+/**
  * Waits for browser ICE gathering so SDP can travel over the existing room
  * socket without exposing a separate ICE candidate endpoint.
  */
@@ -94,16 +105,19 @@ function gatherCandidates(
   signal: AbortSignal,
 ): Promise<void> {
   signal.throwIfAborted();
-  if (peer.iceGatheringState === "complete") return Promise.resolve();
   return new Promise((resolve, reject) => {
     const detach = () => {
       signal.removeEventListener("abort", changed);
-      clearTimeout(timeout);
+      peer.removeEventListener("iceconnectionstatechange", changed);
       peer.removeEventListener("icegatheringstatechange", changed);
       peer.removeEventListener("connectionstatechange", changed);
     };
     const changed = () => {
-      if (signal.aborted || peer.connectionState === "closed") {
+      if (
+        signal.aborted ||
+        peer.connectionState === "closed" ||
+        needsRecovery(peer)
+      ) {
         detach();
         reject(new VoiceSignalingError("UNAVAILABLE"));
       } else if (peer.iceGatheringState === "complete") {
@@ -111,10 +125,7 @@ function gatherCandidates(
         resolve();
       }
     };
-    const timeout = setTimeout(() => {
-      detach();
-      reject(new VoiceSignalingError("UNAVAILABLE"));
-    }, SETUP_TIMEOUT_MS);
+    peer.addEventListener("iceconnectionstatechange", changed);
     signal.addEventListener("abort", changed);
     peer.addEventListener("icegatheringstatechange", changed);
     peer.addEventListener("connectionstatechange", changed);
@@ -143,7 +154,6 @@ export class VoiceConnection {
   private failurePending = false;
   private failureRetry: ReturnType<typeof setTimeout> | null = null;
   private subscriptionRetry: ReturnType<typeof setTimeout> | null = null;
-  private setup: ReturnType<typeof setTimeout> | null = null;
   private retries = 0;
   private available = false;
   private readonly lifetime = new AbortController();
@@ -391,19 +401,20 @@ export class VoiceConnection {
     if (this.stopped || !this.available) return;
     const peer = new RTCPeerConnection({ iceServers: credentials.iceServers });
     this.peer = peer;
-    peer.addEventListener("connectionstatechange", () => {
+    const onConnectionChange = () => {
       if (this.peer !== peer || this.failurePending) return;
-      if (peer.connectionState === "connected") {
-        this.cancelSetup();
+      if (needsRecovery(peer)) {
+        this.scheduleRecovery();
+      } else if (
+        peer.connectionState === "connected" &&
+        this.view.status !== "CONNECTED"
+      ) {
         this.patch({ status: "CONNECTED", voiceReference: undefined });
         this.enqueue();
-      } else if (
-        peer.connectionState === "failed" ||
-        peer.connectionState === "disconnected"
-      ) {
-        this.scheduleRecovery();
       }
-    });
+    };
+    peer.addEventListener("connectionstatechange", onConnectionChange);
+    peer.addEventListener("iceconnectionstatechange", onConnectionChange);
     peer.addEventListener("track", ({ track, transceiver }) => {
       if (
         this.peer !== peer ||
@@ -464,7 +475,7 @@ export class VoiceConnection {
     // Room exit can race the browser applying the answer.
     if (this.stopped) return;
     this.published = true;
-    this.watchSetup(peer);
+    this.initialExchange = true;
     this.monitor(this.dependencies.participantId, stream);
     if (peer.connectionState === "connected") this.enqueue();
   }
@@ -590,7 +601,7 @@ export class VoiceConnection {
       },
       "voice.renegotiated",
     );
-    this.watchSetup(peer);
+    this.initialExchange = true;
     this.attachTrack(payload.mid);
   }
 
@@ -668,24 +679,8 @@ export class VoiceConnection {
     return reply.payload as VoicePayload[T];
   }
 
-  private watchSetup(peer: RTCPeerConnection): void {
-    if (this.initialExchange) return;
-    this.initialExchange = true;
-    if (peer.connectionState !== "connected")
-      this.setup = setTimeout(
-        () => this.scheduleRecovery({ name: "TimeoutError" }),
-        SETUP_TIMEOUT_MS,
-      );
-  }
-
-  private cancelSetup(): void {
-    if (this.setup !== null) clearTimeout(this.setup);
-    this.setup = null;
-  }
-
   private scheduleRecovery(error?: unknown): void {
     if (this.stopped || this.recovery !== null || this.failurePending) return;
-    this.cancelSetup();
     this.connectionUncertain = true;
     this.patch({
       status: "RECONNECTING",
@@ -786,7 +781,6 @@ export class VoiceConnection {
     if (this.subscriptionRetry !== null) clearTimeout(this.subscriptionRetry);
     this.subscriptionRetry = null;
     this.subscriptionRetries.clear();
-    this.cancelSetup();
     if (this.recovery !== null) clearTimeout(this.recovery);
     this.recovery = null;
     const peer = this.peer;

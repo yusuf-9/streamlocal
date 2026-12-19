@@ -412,3 +412,9 @@ On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed alo
 Debian 13, Node 24.24.0, local workerd D1 and Playwright Chromium. The full suite passed with 323 unit tests, 72 integration tests and 23 browser tests. Tests covered duplicate IDs, the 30-day threshold, rejected bodies, D1 failure, offline reporting and matching UI and request IDs for admission, fatal HLS and microphone errors.
 
 Manual acceptance used the local browser fixture database. Look up the duplicate-name rejection and forced playlist 403 by UUID using the README query. Verified NAME_TAKEN and a fatal manifestLoadError with nested response code 403. The HLS JSON excluded the media URL, authorization and private response text. Separately verified the table and receipt-time index exist in each remote D1 database. Real iOS playback, deployed reporting and scheduled execution remain unverified.
+
+## M5.6 voice recovery verification — 2026-12-20
+
+The bounded recovery and manual retry row (VOICE §128) remains Conforms. Unit tests held ICE gathering and initial connection open for 30 seconds each on one peer. An individual candidate error did not restart gathering. ICE failure and peer failure each released the pending wait and triggered one replacement after the configured delay.
+
+In a local Chromium 160 loopback check on Linux with Node 24.24.0, hold the reported gathering state at `gathering` for 13.5 seconds after setting the local offer. Confirm one TURN request and one connect request. Release the hold and dispatch the gathering state change. The original peer published once and reached `connected`. This check used simulated microphone input, local signaling and a second browser PeerConnection. It did not exercise live Cloudflare SFU or TURN.

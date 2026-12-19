@@ -149,6 +149,7 @@ class FixtureStream {
 
 class FixturePeer extends EventTarget {
   connectionState: RTCPeerConnectionState = "new";
+  iceConnectionState: RTCIceConnectionState = "new";
   iceGatheringState: RTCIceGatheringState = "complete";
   localDescription: RTCSessionDescriptionInit | null = null;
   readonly close = vi.fn(() => {
@@ -497,6 +498,76 @@ test("keeps mute across a publication snapshot update without replacing the peer
   voice.dispose();
 });
 
+function startGathering() {
+  vi.useFakeTimers();
+  installVoiceMedia(
+    async () =>
+      new FixtureStream([new FixtureTrack()]) as unknown as MediaStream,
+  );
+  vi.spyOn(FixturePeer.prototype, "setLocalDescription").mockImplementation(
+    async function (this: FixturePeer, value) {
+      this.localDescription = value;
+      this.iceGatheringState = "gathering";
+    },
+  );
+  const sent: VoiceRequest[] = [];
+  const updates: VoiceView[] = [];
+  const voice = voiceSession(successfulSignaling(sent), updates);
+  voice.synchronize(true, []);
+  return { voice, sent, updates };
+}
+
+test("waits for slow gathering and connection without replacing the peer", async () => {
+  vi.spyOn(FixturePeer.prototype, "setRemoteDescription").mockResolvedValue();
+  const { voice, sent, updates } = startGathering();
+  await vi.advanceTimersByTimeAsync(0);
+  const peer = peers[0]!;
+  peer.dispatchEvent(new Event("icecandidateerror"));
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(peers).toHaveLength(1);
+  expect(sent.map(({ type }) => type)).toEqual([
+    "voice.turn.credentials",
+    "voice.connect",
+  ]);
+  peer.iceGatheringState = "complete";
+  peer.dispatchEvent(new Event("icegatheringstatechange"));
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(sent.filter(({ type }) => type === "voice.publish")).toHaveLength(1);
+  expect(peers).toHaveLength(1);
+  expect(peer.close).not.toHaveBeenCalled();
+  peer.markConnected();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(updates.at(-1)?.status).toBe("CONNECTED");
+  voice.dispose();
+});
+
+test.each(["ice", "peer"])(
+  "releases pending gathering on %s failure and retries once",
+  async (source) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { voice, sent } = startGathering();
+    await vi.advanceTimersByTimeAsync(0);
+    const peer = peers[0]!;
+    if (source === "ice") {
+      peer.iceConnectionState = "failed";
+      peer.dispatchEvent(new Event("iceconnectionstatechange"));
+    } else {
+      peer.connectionState = "failed";
+      peer.dispatchEvent(new Event("connectionstatechange"));
+    }
+    await vi.advanceTimersByTimeAsync(settings.voiceRecoveryIntervalMs);
+    expect(peer.close).toHaveBeenCalledOnce();
+    expect(peers).toHaveLength(2);
+    expect(sent.map(({ type }) => type)).toEqual([
+      "voice.turn.credentials",
+      "voice.connect",
+      "voice.turn.credentials",
+      "voice.connect",
+    ]);
+    voice.dispose();
+  },
+);
+
 test.each(["gathering", "answer"])(
   "leaves no timers when disposed during publication (%s)",
   async (phase) => {
@@ -524,7 +595,8 @@ test.each(["gathering", "answer"])(
     voice.synchronize(true, []);
     await vi.advanceTimersByTimeAsync(0);
     if (phase === "gathering") {
-      expect(vi.getTimerCount()).toBe(1);
+      expect(peers[0]?.iceGatheringState).toBe("gathering");
+      expect(vi.getTimerCount()).toBe(0);
       voice.dispose();
     }
     expect(track.stop).toHaveBeenCalledOnce();
