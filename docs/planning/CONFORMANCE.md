@@ -370,3 +370,9 @@ On Debian 13 with Node 24.24.0, the browser entry mounts or hydrates the applica
 M1.4–M1.9 and M2.1–M2.4 retain their status. Manual inspection of RoomCommands confirmed membership checks before parsing, acknowledgement before leave closure and separate termination scheduling. Workerd covered replacement, duplicate chat, failed writes and uncorrelated position errors.
 
 On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed. The full suite passed 317 unit, 37 local Workerd and 22 Chromium tests with mocked providers.
+
+## Server refactor slice 2 — 2026-12-19
+
+M1.4–M1.9 and M4.2–M4.5 retain their status. Manual review traced report removal after commit for both leave and grace expiry. Before the fix, aborting successor adoption preserved SQLite state but lost a transient report. Workerd now verifies rollback, adoption at 12 seconds for a buffering successor, fallback to 7 seconds after eviction and unchanged alarms on membership GET.
+
+On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed alongside 317 unit, 39 local Workerd and 22 Chromium tests with mocked providers.

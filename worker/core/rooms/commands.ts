@@ -255,7 +255,7 @@ export class RoomCommands {
         return;
       }
       if (outcome.events.some((event) => event.type === "playback.reset"))
-        this.services.playback.positions.clear();
+        this.services.playback.resetReports();
       this.services.sockets.broadcast(outcome.events);
       if (typeof outcome.reply === "function") {
         const reply = await outcome.reply();

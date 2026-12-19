@@ -12,11 +12,32 @@ import type { RoomUpload } from "./upload";
  * after hibernation and cannot cause an unsolicited change on another player.
  */
 export class Playback {
-  readonly positions = new Map<string, ParticipantPlayback>();
+  private readonly positions = new Map<string, ParticipantPlayback>();
   constructor(
     private readonly repository: RoomRepository,
     private readonly upload: RoomUpload,
   ) {}
+
+  /**
+   * Projects current reports without exposing the mutable registry.
+   */
+  reports(): ParticipantPlayback[] {
+    return [...this.positions.values()];
+  }
+
+  /**
+   * Drops last-known positions only after permanent departures commit.
+   */
+  removeReports(participantIds: readonly string[]): void {
+    for (const id of participantIds) this.positions.delete(id);
+  }
+
+  /**
+   * Clears all reports after a committed video discard.
+   */
+  resetReports(): void {
+    this.positions.clear();
+  }
 
   /**
    * Apply an authorized command against the published prefix. Seeking back

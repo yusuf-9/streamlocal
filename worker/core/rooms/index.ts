@@ -20,6 +20,7 @@ import Config from "../config";
 import { CloudflareRealtimeSfu } from "../../services/realtime-sfu";
 import { CloudflareTurnCredentials } from "../../services/turn";
 
+import { RoomSnapshots } from "./snapshots";
 import { RoomCommands } from "./commands";
 import { RoomChat } from "./chat";
 import { RoomMembership } from "./membership";
@@ -41,6 +42,7 @@ export class Room extends DurableObject<WorkerBindings> {
   private readonly membership: RoomMembership;
   private readonly playback: Playback;
   private readonly upload: RoomUpload;
+  private readonly snapshots: RoomSnapshots;
   private readonly commands: RoomCommands;
   private readonly sockets: RoomSockets;
   private readonly lifecycle: RoomLifecycle;
@@ -103,15 +105,15 @@ export class Room extends DurableObject<WorkerBindings> {
       this.repository,
       settings.maxParticipants,
       graceMs,
-      (id, now) => {
-        this.playback.positions.delete(id);
-        return [
-          ...this.upload.interrupt(id, now),
-          ...this.voice.retire(id, now),
-        ];
-      },
-      (id, now) => this.upload.interrupt(id, now),
-      (id, now) => this.playback.adopt(id, now),
+      this.upload,
+      this.voice,
+      this.playback,
+    );
+    this.snapshots = new RoomSnapshots(
+      this.repository,
+      this.upload,
+      this.playback,
+      this.voiceRepository,
     );
     const chat = new RoomChat(
       this.repository,
@@ -243,19 +245,7 @@ export class Room extends DurableObject<WorkerBindings> {
     this.sockets.accept(server, identity);
     this.sockets.send(server, {
       type: "room.snapshot",
-      payload: {
-        room: current,
-        selfParticipantId: member.id,
-        participants: this.repository.participants(),
-        messages: this.repository.chatMessages(),
-        ...(this.upload.snapshot() ?? {
-          video: null,
-          upload: null,
-          playback: this.repository.playback(),
-        }),
-        participantPlaybacks: [...this.playback.positions.values()],
-        voiceSessions: this.voiceRepository.snapshot(),
-      },
+      payload: this.snapshots.forParticipant(current, member.id),
     });
     this.sockets.broadcast(events, member.id);
     await this.lifecycle.schedule(current);

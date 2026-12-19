@@ -176,7 +176,12 @@ test("membership revalidation reports current eligibility without changing reser
   await stub.setTime(NOW + 119_999);
   expect((await check(host.roomId, viewer.token)).status).toBe(200);
   await stub.setTime(NOW + 120_000);
+  const readAlarm = () =>
+    runInDurableObject(stub, (_room, context) => context.storage.getAlarm());
+  const alarm = await readAlarm();
+  expect(alarm).toBe(NOW + 120_000);
   const expired = await check(host.roomId, viewer.token);
+  expect(await readAlarm()).toBe(alarm);
   expect(expired.status).toBe(403);
   expect(await expired.json()).toMatchObject({ code: "FORBIDDEN" });
   const statuses = await runInDurableObject(stub, (_room, context) =>
@@ -706,7 +711,7 @@ test("host publishes monotonic video once and sweeps late writes after discard",
   expect(await env.MEDIA.get(key)).toBeNull();
 });
 
-test("successor can retain or discard interrupted media but cannot resume", async () => {
+async function startSharedPlayback() {
   const admission = await identity("Host");
   const host = await connect(admission);
   const viewerAdmission = await identity("Viewer", admission.roomId);
@@ -752,6 +757,116 @@ test("successor can retain or discard interrupted media but cannot resume", asyn
   ).toMatchObject({
     payload: { video: { availability: "PARTIALLY_AVAILABLE" } },
   });
+  return { admission, host, viewerAdmission, viewer, manifest, videoId, key };
+}
+
+test.each([false, true])(
+  "departure rollback preserves reports and succession respects eviction=%s",
+  async (evict) => {
+    const { admission, host, viewerAdmission, viewer } =
+      await startSharedPlayback();
+    const stub = env.ROOMS.getByName(admission.roomId);
+    try {
+      host.socket.send(
+        JSON.stringify({
+          type: "playback.position",
+          payload: { status: "PLAYING", positionSeconds: 7 },
+        }),
+      );
+      await expect
+        .poll(() => viewer.frames.at(-1)?.type)
+        .toBe("participant.playback.updated");
+      viewer.socket.send(
+        JSON.stringify({
+          type: "playback.position",
+          payload: { status: "BUFFERING", positionSeconds: 12 },
+        }),
+      );
+      await expect
+        .poll(() => host.frames.at(-1)?.type)
+        .toBe("participant.playback.updated");
+      await runInDurableObject(stub, async (room, context) => {
+        const [socket] = context.getWebSockets(admission.participantId);
+        context.storage.sql.exec(
+          "CREATE TRIGGER fail_adoption AFTER UPDATE ON room_playback BEGIN SELECT RAISE(ABORT, 'fixture'); END",
+        );
+        await expect(
+          room.webSocketMessage(
+            socket,
+            JSON.stringify({
+              type: "room.leave",
+              requestId: "failed",
+              payload: {},
+            }),
+          ),
+        ).rejects.toThrow("fixture");
+        context.storage.sql.exec("DROP TRIGGER fail_adoption");
+      });
+      const retry = await connect(admission);
+      try {
+        expect(retry.snapshot.room.hostParticipantId).toBe(
+          admission.participantId,
+        );
+        expect(retry.snapshot.participants).toContainEqual(
+          expect.objectContaining({
+            id: admission.participantId,
+            status: "CONNECTED",
+          }),
+        );
+        expect(retry.snapshot.upload?.status).toBe("UPLOADING");
+        expect(retry.snapshot.playback).toMatchObject({
+          status: "PLAYING",
+          positionSeconds: 7,
+        });
+        expect(retry.snapshot.participantPlaybacks).toMatchObject([
+          { participantId: admission.participantId, positionSeconds: 7 },
+          {
+            participantId: viewerAdmission.participantId,
+            positionSeconds: 12,
+            status: "BUFFERING",
+          },
+        ]);
+        expect(
+          viewer.frames.some(
+            (frame) =>
+              frame.type === "host.changed" ||
+              frame.type === "participant.left",
+          ),
+        ).toBe(false);
+        if (evict) await evictDurableObject(stub, { webSockets: "hibernate" });
+        expect(await sendUpload(retry, "room.leave", {})).toMatchObject({
+          type: "room.left",
+        });
+        const successor = await connect(viewerAdmission);
+        try {
+          expect(successor.snapshot.room.hostParticipantId).toBe(
+            viewerAdmission.participantId,
+          );
+          expect(successor.snapshot.playback).toMatchObject({
+            status: "PLAYING",
+            positionSeconds: evict ? 7 : 12,
+          });
+          expect(
+            successor.snapshot.participantPlaybacks.map(
+              (report) => report.participantId,
+            ),
+          ).toEqual(evict ? [] : [viewerAdmission.participantId]);
+        } finally {
+          successor.socket.close();
+        }
+      } finally {
+        retry.socket.close();
+      }
+    } finally {
+      host.socket.close();
+      viewer.socket.close();
+    }
+  },
+);
+
+test("successor can retain or discard interrupted media but cannot resume", async () => {
+  const { admission, host, viewerAdmission, viewer, manifest, videoId, key } =
+    await startSharedPlayback();
   viewer.socket.send(
     JSON.stringify({
       type: "playback.position",

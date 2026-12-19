@@ -1,6 +1,9 @@
 import type { Participant, Room } from "../../../src/shared/contracts/domain";
 import type { ErrorCode, Result } from "../../../src/shared/contracts/http";
 import type { ServerMessage } from "../../../src/shared/contracts/realtime";
+import type { Playback } from "./playback";
+import type { RoomVoice } from "./voice";
+import type { RoomUpload } from "./upload";
 import { foldDisplayName } from "./case-folding";
 import type { RoomRepository } from "./repository";
 
@@ -13,15 +16,9 @@ export class RoomMembership {
     private readonly repository: RoomRepository,
     private readonly capacity: number,
     private readonly graceMs: number,
-    private readonly retireVoice: (
-      participantId: string,
-      now: number,
-    ) => ServerMessage[] = () => [],
-    private readonly interruptUpload: (
-      id: string,
-      now: number,
-    ) => ServerMessage[] = () => [],
-    private readonly adopt: (id: string, now: number) => void = () => {},
+    private readonly upload: Pick<RoomUpload, "interrupt">,
+    private readonly voice: Pick<RoomVoice, "retire">,
+    private readonly playback: Pick<Playback, "adopt" | "removeReports">,
   ) {}
 
   /**
@@ -64,7 +61,7 @@ export class RoomMembership {
       }
       if (room.hostParticipantId === null) {
         this.repository.setHost(member.id);
-        this.adopt(member.id, now);
+        this.playback.adopt(member.id, now);
         events.push({
           type: "host.changed",
           payload: { participantId: member.id },
@@ -83,7 +80,7 @@ export class RoomMembership {
     connected: ReadonlySet<string>,
     now: number,
   ): ServerMessage[] {
-    return this.repository.transact(() => {
+    const { events, departed } = this.repository.transact(() => {
       const events: ServerMessage[] = [];
       const departed: string[] = [];
       for (const participant of this.repository.participants()) {
@@ -92,7 +89,7 @@ export class RoomMembership {
           !connected.has(participant.id)
         ) {
           this.repository.setPresence(participant.id, "DISCONNECTED", now);
-          events.push(...this.interruptUpload(participant.id, now));
+          events.push(...this.upload.interrupt(participant.id, now));
           events.push({
             type: "participant.disconnected",
             payload: { participantId: participant.id, disconnectedAt: now },
@@ -101,8 +98,12 @@ export class RoomMembership {
           departed.push(participant.id);
         }
       }
-      return events.concat(this.depart(room, departed, now));
+      events.push(...this.depart(room, departed, now));
+      return { events, departed };
     });
+    // A rolled-back departure still owns its last transient report.
+    this.playback.removeReports(departed);
+    return events;
   }
 
   /**
@@ -110,7 +111,12 @@ export class RoomMembership {
    * makes succession deterministic even when admission timestamps match.
    */
   leave(room: Room, id: string, now: number): ServerMessage[] {
-    return this.repository.transact(() => this.depart(room, [id], now));
+    const departed = [id];
+    const events = this.repository.transact(() =>
+      this.depart(room, departed, now),
+    );
+    this.playback.removeReports(departed);
+    return events;
   }
 
   /**
@@ -133,6 +139,10 @@ export class RoomMembership {
       : Infinity;
   }
 
+  /**
+   * Retires each member's upload and voice state and adopts the successor's
+   * playback anchor inside the caller's membership transaction.
+   */
   private depart(
     room: Room,
     ids: readonly string[],
@@ -141,7 +151,8 @@ export class RoomMembership {
     const events: ServerMessage[] = ids.flatMap((id) => {
       this.repository.setPresence(id, "LEFT", now);
       return [
-        ...this.retireVoice(id, now),
+        ...this.upload.interrupt(id, now),
+        ...this.voice.retire(id, now),
         { type: "participant.left", payload: { participantId: id } },
       ];
     });
@@ -154,7 +165,7 @@ export class RoomMembership {
         .find(({ status }) => status === "CONNECTED");
       const participantId = successor?.id ?? null;
       this.repository.setHost(participantId);
-      if (participantId) this.adopt(participantId, now);
+      if (participantId) this.playback.adopt(participantId, now);
       events.push({ type: "host.changed", payload: { participantId } });
     }
     return events;
