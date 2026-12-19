@@ -52,7 +52,9 @@ export default function ConnectedRoom({
   );
 
   if (terminal) {
-    return <RoomTerminal state={state} reason={controller.reason} />;
+    return (
+      <RoomTerminal state={state} reason={controller.reason} host={host} />
+    );
   }
 
   const connectedCount = snapshot

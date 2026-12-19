@@ -1,4 +1,5 @@
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
+import { useEffect } from "react";
 import ThemeButton from "@/modules/theme/ThemeButton";
 
 /**
@@ -7,10 +8,22 @@ import ThemeButton from "@/modules/theme/ThemeButton";
 export default function RoomTerminal({
   state,
   reason,
+  host,
 }: {
   state: "closed" | "unavailable" | "left";
   reason: "EXPIRED" | "TERMINATED" | null;
+  host: boolean;
 }) {
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (state !== "closed" || !host) return;
+    const timer = window.setTimeout(
+      () => void navigate("/", { replace: true }),
+      3000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [host, navigate, state]);
+
   return (
     <main className="room-shell">
       <ThemeButton />
@@ -22,7 +35,11 @@ export default function RoomTerminal({
               ? "This room expired."
               : "The host ended this room."}
           </p>
-          <Link to="/">Back to Streamlocal</Link>
+          {host ? (
+            <p role="status">Returning to Streamlocal in 3 seconds…</p>
+          ) : (
+            <Link to="/">Back to Streamlocal</Link>
+          )}
         </>
       ) : state === "unavailable" ? (
         <p role="status">Returning to the join form…</p>
