@@ -424,3 +424,9 @@ In a local Chromium 160 loopback check on Linux with Node 24.24.0, hold the repo
 The room WebSocket signaling and bounded recovery rows remain Conforms. Local Workerd WebSocket tests verified distinct `UNAVAILABLE` explanations for missing sessions, pending allocations and rate limits. They checked UUID correlation, omission of arbitrary request IDs from logs and safe handling of unexpected thrown values. The stable error codes and retry rules are unchanged.
 
 Manual check on Linux with Node 24.24.0. Pass a simulated HTTP 406 with `invalid_session_description` and a private description through the SFU publication adapter and voice reporter. The diagnostic included the UUID, command, duration, status and recognized provider code. The display message explained that the audio connection details were rejected. Neither output included the private description. Live provider failures were not reproduced.
+
+## M5.6 SFU deadline verification — 2026-12-20
+
+The bounded recovery and manual retry row remains Conforms. The SFU adapter test advanced a simulated publication by eight seconds and verified one request without an abort signal. Existing timeout classification tests still pass.
+
+Manual check on Linux with Node 24.24.0. Inject a local SFU fetch fixture that waits 6.5 seconds with the supplied request signal before returning a valid publication answer. The adapter accepted the answer after 6,534 ms. No live Cloudflare provider was contacted.

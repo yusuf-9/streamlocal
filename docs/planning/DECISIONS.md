@@ -89,3 +89,7 @@ The owner directed the client to wait one second after the previous WebSocket co
 ## Client error reporting amendment — 2026-12-20
 
 Owner approval of OQ-19 amends decision 142 for v1. Report client failures including pre-admission errors to a dedicated D1 database per environment. Use a client-generated UUID per occurrence and display it with feature feedback. Retain reports for 30 days. Preserve original error JSON fields only through the explicit allowlist in the shared contract. Credential and content exclusions remain in force. See [ADR 0003](../adr/0003-client-error-reporting.md).
+
+## SFU request deadline — 2026-12-20
+
+The owner requested removal of the five-second Worker deadline for Cloudflare SFU requests (OQ-10, M5.6). Allow the provider request to settle and keep reporting runtime and provider timeouts. The TURN credential deadline and browser WebSocket command deadline remain unchanged.

@@ -283,3 +283,30 @@ it.each([
     ]),
   ).rejects.toMatchObject(expected);
 });
+
+it("accepts a slow publication without imposing an SFU deadline", async () => {
+  vi.useFakeTimers();
+  try {
+    const answer = { type: "answer", sdp: "sfu-answer" };
+    const tracks = [{ mid: "0", trackName: "mic" }];
+    const fetcher = vi.fn(
+      async (_url: RequestInfo | URL, init?: RequestInit) => {
+        await new Promise<void>((resolve) => setTimeout(resolve, 8_000));
+        init?.signal?.throwIfAborted();
+        return Response.json({ sessionDescription: answer, tracks });
+      },
+    );
+    const sfu = new CloudflareRealtimeSfu(config, fetcher);
+    const publication = sfu.publishTracks(
+      "session",
+      { type: "offer", sdp: "offer" },
+      tracks,
+    );
+    await vi.advanceTimersByTimeAsync(8_000);
+    await expect(publication).resolves.toEqual(answer);
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher.mock.calls[0][1]?.signal).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});

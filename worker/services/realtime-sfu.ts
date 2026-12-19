@@ -15,7 +15,6 @@ const trackResultSchema = z.object({
 const responseEnvelopeSchema = z.object({ errorCode: z.string().optional() });
 const sessionIdSchema = z.string().min(1).max(128);
 const MAX_TRACKS_PER_REQUEST = 64;
-const REQUEST_TIMEOUT_MS = 5_000;
 
 type Offer = z.infer<typeof voiceOfferSchema>;
 type Answer = z.infer<typeof voiceAnswerSchema>;
@@ -432,13 +431,11 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
     allowItemResults = false,
   ): Promise<{ body: unknown; status: number }> {
     let response: Response;
-    const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
     try {
       response = await this.fetcher(
         `https://rtc.live.cloudflare.com/v1${path}`,
         {
           ...init,
-          signal,
           redirect: "manual",
           headers: {
             Authorization: `Bearer ${this.config.appSecret}`,
@@ -454,7 +451,7 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
         "upstream",
         {
           cause: error,
-          failure: timedOut(signal, error) ? "timeout" : "network",
+          failure: timedOut(error) ? "timeout" : "network",
         },
       );
     }
@@ -470,7 +467,7 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
         "upstream",
         {
           cause: error,
-          failure: timedOut(signal, error) ? "timeout" : "invalid-json",
+          failure: timedOut(error) ? "timeout" : "invalid-json",
         },
       );
     }
@@ -488,10 +485,8 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
   }
 }
 
-function timedOut(signal: AbortSignal, error: unknown): boolean {
-  return (
-    signal.aborted || (error instanceof Error && error.name === "TimeoutError")
-  );
+function timedOut(error: unknown): boolean {
+  return error instanceof Error && error.name === "TimeoutError";
 }
 
 function httpFailure(status: number, providerCode?: string): SfuRequestError {
