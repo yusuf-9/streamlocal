@@ -12,6 +12,14 @@ Status: Approved decisions 125–133 with documented Cloudflare API details for 
 
 After room.snapshot, request microphone access and subscribe to remote publications independently of capture and video. Request temporary TURN credentials for new transports. Concurrent lookups can share an in-flight request. If no media exists, create no peer. Gather the microphone offer before voice.connect, then publish on that dedicated session. A denied or pending microphone permits listen-only participation. Later capture creates a separate publishing session and preserves receivers.
 
+Use an ICE candidate pool size of one per peer. For both offers and answers, measure the wait from when the local description has been set. Check the initial SDP for pooled candidates and recheck on candidate and state changes.
+
+- Proceed on gathering completion or when both server-reflexive and relay candidates are present.
+- From 1.5 seconds onward, either a server-reflexive or a relay candidate suffices.
+- At 10 seconds, use any available candidate, including a host candidate. If gathering completes or reaches the deadline without candidates, fail only that stream through bounded recovery.
+
+Clear gathering timers on settlement or disposal. No gathering timer applies to connection establishment once the SDP is ready. Browser debug diagnostics may include the description type, first observed time by candidate type, total wait and outcome. Exclude SDP, addresses, identifiers and credentials.
+
 ## Subscriptions (127)
 
 Each remote publication gets a dedicated receiving peer and a fresh subscription UUID. The server validates the current publisher and allocates the receiving SFU session during voice.subscribe. Only that receiver answers the returned offer. Receiving mids may repeat on different peers. Each peer serializes its own SDP operations. Signaling and ICE gathering proceed independently across streams.

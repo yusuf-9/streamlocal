@@ -15,7 +15,7 @@ async function fixture(
   );
   await context.addInitScript((initialAllowed) => {
     const offer =
-      "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=sendonly\r\n";
+      "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=sendonly\r\na=candidate:1 1 udp 123 192.0.2.2 5001 typ host\r\n";
     let allowed = initialAllowed;
     let speaking = false;
     window.addEventListener("fixture-speak", () => {
@@ -96,7 +96,10 @@ async function fixture(
         return { type: "offer", sdp: offer };
       }
       async createAnswer() {
-        return { type: "answer", sdp: "fixture-answer" };
+        return {
+          type: "answer",
+          sdp: "fixture-answer\r\na=candidate:1 1 udp 123 192.0.2.2 5001 typ host\r\n",
+        };
       }
       async setLocalDescription(value: RTCSessionDescriptionInit) {
         this.localDescription = value;
@@ -106,8 +109,9 @@ async function fixture(
           window.addEventListener(
             "fixture-release-offer",
             () => {
-              this.iceGatheringState = "complete";
-              this.dispatchEvent(new Event("icegatheringstatechange"));
+              this.localDescription!.sdp +=
+                "a=candidate:2 1 udp 123 192.0.2.3 5002 typ srflx\r\na=candidate:3 1 udp 123 192.0.2.4 5003 typ relay\r\n";
+              this.dispatchEvent(new Event("icecandidate"));
             },
             { once: true },
           );

@@ -121,7 +121,7 @@ const localId = "183cac1d-78fe-4d42-9871-0ddb2332812c";
 const remoteId = "2c309fe6-1d2a-4f0d-8a8a-8d8f6a5b4c3d";
 const publicationId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const offerSdp =
-  "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=sendonly\r\n";
+  "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=sendonly\r\na=candidate:1 1 udp 123 192.0.2.2 5001 typ host\r\n";
 
 type VoiceRequest = Parameters<
   ConstructorParameters<typeof VoiceConnection>[0]["request"]
@@ -174,7 +174,10 @@ class FixturePeer extends EventTarget {
   }
 
   async createAnswer(): Promise<RTCSessionDescriptionInit> {
-    return { type: "answer", sdp: "fixture-answer" };
+    return {
+      type: "answer",
+      sdp: "fixture-answer\r\na=candidate:1 1 udp 123 192.0.2.2 5001 typ host\r\n",
+    };
   }
 
   async setLocalDescription(value: RTCSessionDescriptionInit): Promise<void> {
@@ -673,17 +676,96 @@ function startGathering() {
   return { voice, sent, updates };
 }
 
-test("waits for slow gathering and connection without replacing the peer", async () => {
+function addCandidate(peer: FixturePeer, type: RTCIceCandidateType) {
+  const description = peer.localDescription!;
+  description.sdp += `a=candidate:1 1 udp 123 192.0.2.1 5000 typ ${type}\r\n`;
+  peer.dispatchEvent(new Event("icecandidate"));
+}
+
+test.each(["srflx", "relay"] as const)(
+  "submits a lone %s candidate at 1500 ms",
+  async (type) => {
+    const { voice, sent } = startGathering();
+    await vi.advanceTimersByTimeAsync(100);
+    addCandidate(peers[0], type);
+    await vi.advanceTimersByTimeAsync(1399);
+    expect(sent.map((command) => command.type)).toEqual([
+      "voice.turn.credentials",
+    ]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent.some((command) => command.type === "voice.publish")).toBe(true);
+    voice.dispose();
+  },
+);
+
+test("pooled receivers answer with both paths immediately while the publisher waits for a late relay", async () => {
+  const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+  const { voice, sent } = startGathering();
+  await vi.advanceTimersByTimeAsync(0);
+  voice.synchronize(true, [session(remoteId, publicationId)]);
+  await vi.advanceTimersByTimeAsync(0);
+  const [sender, receiver] = peers;
+  expect(
+    peers.map((peer) => peer.getConfiguration().iceCandidatePoolSize),
+  ).toEqual([1, 1]);
+  addCandidate(receiver, "srflx");
+  await vi.advanceTimersByTimeAsync(100);
+  addCandidate(receiver, "relay");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(
+    sent.filter((command) => command.type === "voice.renegotiate"),
+  ).toHaveLength(1);
+  expect(debug).toHaveBeenCalledWith(
+    "Voice ICE gathering",
+    expect.objectContaining({
+      description: "answer",
+      srflxMs: 0,
+      relayMs: 100,
+      elapsedMs: 100,
+    }),
+  );
+  expect(JSON.stringify(debug.mock.calls)).not.toContain("192.0.2.1");
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(sent.some((command) => command.type === "voice.connect")).toBe(false);
+  addCandidate(sender, "relay");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sent.some((command) => command.type === "voice.publish")).toBe(true);
+  voice.dispose();
+});
+
+test.each(["complete", "deadline"])(
+  "rejects candidate-free SDP at %s and recovers only the failed peer",
+  async (end) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { voice, sent } = startGathering();
+    await vi.advanceTimersByTimeAsync(0);
+    const peer = peers[0];
+    peer.localDescription!.sdp = "v=0\r\n";
+    if (end === "complete") {
+      peer.iceGatheringState = "complete";
+      peer.dispatchEvent(new Event("icegatheringstatechange"));
+    } else await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(settings.voiceRecoveryIntervalMs);
+    expect(peer.close).toHaveBeenCalledOnce();
+    expect(peers).toHaveLength(2);
+    expect(sent.map((command) => command.type)).toEqual([
+      "voice.turn.credentials",
+      "voice.turn.credentials",
+    ]);
+    voice.dispose();
+  },
+);
+test("sends host-only SDP at 10 seconds without restarting a slow connection", async () => {
   vi.spyOn(FixturePeer.prototype, "setRemoteDescription").mockResolvedValue();
   const { voice, sent, updates } = startGathering();
   await vi.advanceTimersByTimeAsync(0);
   const peer = peers[0]!;
   peer.dispatchEvent(new Event("icecandidateerror"));
-  await vi.advanceTimersByTimeAsync(30_000);
+  await vi.advanceTimersByTimeAsync(9_999);
   expect(peers).toHaveLength(1);
   expect(sent.map(({ type }) => type)).toEqual(["voice.turn.credentials"]);
-  peer.iceGatheringState = "complete";
-  peer.dispatchEvent(new Event("icegatheringstatechange"));
+  await vi.advanceTimersByTimeAsync(1);
+  expect(sent.some((command) => command.type === "voice.publish")).toBe(true);
   await vi.advanceTimersByTimeAsync(30_000);
   expect(sent.slice(0, 3).map(({ type }) => type)).toEqual([
     "voice.turn.credentials",
@@ -753,7 +835,7 @@ test.each(["gathering", "answer"])(
     await vi.advanceTimersByTimeAsync(0);
     if (phase === "gathering") {
       expect(peers[0]?.iceGatheringState).toBe("gathering");
-      expect(vi.getTimerCount()).toBe(0);
+      expect(vi.getTimerCount()).toBe(2);
       voice.dispose();
     }
     expect(track.stop).toHaveBeenCalledOnce();

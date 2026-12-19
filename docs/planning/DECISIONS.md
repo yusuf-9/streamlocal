@@ -103,3 +103,7 @@ Prioritize subscriptions when joining or recovering. If a remote publication arr
 ## Independent voice streams — 2026-12-20
 
 The owner approved one RTCPeerConnection and Cloudflare SFU session per stream. This amends decisions 125–128 and supersedes the single-connection and subscription-priority rules. Publish once per live microphone and receive each remote publication independently. Keep one public voice summary per participant. Keep session IDs private and scope failures, retries and cleanup to the owning stream. See ADR 0004.
+
+## Adaptive ICE gathering — 2026-12-20
+
+The owner approved candidate pooling, adaptive gathering and timing diagnostics for publication and subscription (VOICE §§126–128). This supersedes waiting indefinitely for complete gathering. Prefer both server-reflexive and relay candidates, accept either after 1.5 seconds and use any available candidate at 10 seconds. The deadlines apply only to gathering the local SDP. Keep established peers and the existing event-driven transport recovery policy.

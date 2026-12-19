@@ -356,7 +356,7 @@ export class VoiceConnection {
 
   private createPublisher(iceServers: RTCIceServer[]): RTCPeerConnection {
     this.connectionUncertain = false;
-    const peer = new RTCPeerConnection({ iceServers });
+    const peer = new RTCPeerConnection({ iceServers, iceCandidatePoolSize: 1 });
     this.peer = peer;
     const onConnectionChange = () => {
       if (this.peer !== peer || this.failurePending) return;

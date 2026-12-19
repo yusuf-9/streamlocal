@@ -172,7 +172,7 @@ export class VoiceReceivers {
     const { signal } = attempt.lifetime;
     const iceServers = await this.dependencies.iceServers();
     signal.throwIfAborted();
-    const peer = new RTCPeerConnection({ iceServers });
+    const peer = new RTCPeerConnection({ iceServers, iceCandidatePoolSize: 1 });
     attempt.peer = peer;
     const changed = () => {
       if (signal.aborted) return;
