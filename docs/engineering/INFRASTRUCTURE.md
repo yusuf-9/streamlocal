@@ -8,7 +8,9 @@ Maintain local development and production only. Manually provision Cloudflare Re
 
 Use separate local and production credentials. Store local secrets in gitignored `.dev.vars`; provide `.dev.vars.example` with placeholders. Configure production secrets with `wrangler secret put`. Never expose infrastructure credentials in client configuration. Deploy manually with `wrangler deploy` (or the npm deploy script). No GitHub Actions or CI/CD pipeline in V1.
 
-For a deployed bucket, allow the exact browser origin, methods `GET` and `PUT`, and request headers `Content-Type`, `Cache-Control`, and `Range` in R2 CORS. Set the bucket name on the Worker's `MEDIA` binding. The S3 signer takes its bucket name from that binding's configuration. A private bucket does not need an R2 public URL or custom domain. Configure a bucket lifecycle expiry rule for the `rooms/` prefix with an age longer than the configured room lifetime as a backstop for media that arrives after the delayed cleanup sweep. Room alarms still perform normal deletion. See [R2 lifecycle rules](https://developers.cloudflare.com/r2/buckets/object-lifecycles/).
+For a deployed bucket, allow the exact browser origin, methods `GET` and `PUT`, and request headers `Content-Type`, `Cache-Control`, `Range`, and `Authorization` in R2 CORS. Safari can request permission for `Authorization` during preflight after the Worker’s 307 redirect. The participant JWT must stay on the Worker request. The signed URL authorizes the R2 GET.
+
+Set the bucket name on the Worker's `MEDIA` binding. The S3 signer takes its bucket name from that binding's configuration. A private bucket does not need an R2 public URL or custom domain. Configure a bucket lifecycle expiry rule for the `rooms/` prefix with an age longer than the configured room lifetime as a backstop for media that arrives after the delayed cleanup sweep. Room alarms still perform normal deletion. See [R2 lifecycle rules](https://developers.cloudflare.com/r2/buckets/object-lifecycles/).
 
 ## Local quality gates
 

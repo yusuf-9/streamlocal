@@ -62,10 +62,17 @@ Use a Cloudflare account with access to Workers, SQLite Durable Objects, R2, Tur
   {
     "AllowedOrigins": ["https://watch.example.org"],
     "AllowedMethods": ["GET", "PUT"],
-    "AllowedHeaders": ["Content-Type", "Cache-Control", "Range"]
+    "AllowedHeaders": [
+      "Content-Type",
+      "Cache-Control",
+      "Range",
+      "Authorization"
+    ]
   }
 ]
 ```
+
+List `Authorization` explicitly. Without it, R2 can reject Safari’s preflight for the redirected `playlist.m3u8` request with HTTP 403. HLS.js may report this as `manifestLoadError` with code `0`.
 
 6. Set an [object lifecycle rule](https://developers.cloudflare.com/r2/buckets/object-lifecycles/) to expire the `rooms/` prefix after **longer than the maximum room lifetime** (for example two days for the one-day default). Verify the deployed rule. A signed PUT can recreate an object after immediate deletion and the delayed sweep. The lifecycle rule covers late writes.
 7. Generate a separate random `JWT_SECRET` with at least 256 bits of entropy for each environment. Changing it invalidates active credentials. Keep secrets out of logs, source control and client configuration.
