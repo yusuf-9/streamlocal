@@ -59,12 +59,17 @@ test("membership uses current lifecycle, scope and grace", () => {
   ).toBe(false);
 });
 
-test("upload authorization requires an active upload owned by the current host", () => {
+test("grant delivery requires an active upload owned by the current host", () => {
   const auth = new RoomAuthorization(100);
   const upload = { participantId: "participant", status: "UPLOADING" as const };
-  expect(auth.activeUpload(principal, view, upload, 499)).toBe(true);
+  for (const status of ["PROCESSING", "INTERRUPTED", "COMPLETED"] as const) {
+    expect(
+      auth.canDeliverGrant(principal, view, { ...upload, status }, 499),
+    ).toBe(false);
+  }
+  expect(auth.canDeliverGrant(principal, view, upload, 499)).toBe(true);
   expect(
-    auth.activeUpload(
+    auth.canDeliverGrant(
       principal,
       { ...view, room: { ...view.room, hostParticipantId: "successor" } },
       upload,
@@ -72,7 +77,7 @@ test("upload authorization requires an active upload owned by the current host",
     ),
   ).toBe(false);
   expect(
-    auth.activeUpload(
+    auth.canDeliverGrant(
       principal,
       view,
       { ...upload, participantId: "prior-host" },
@@ -80,7 +85,7 @@ test("upload authorization requires an active upload owned by the current host",
     ),
   ).toBe(false);
   expect(
-    auth.activeUpload(
+    auth.canDeliverGrant(
       principal,
       view,
       { ...upload, status: "DISCARDING" },

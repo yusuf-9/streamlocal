@@ -4,7 +4,9 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
-import { expect, test } from "vitest";
+import Config from "../../worker/core/config";
+import * as r2 from "../../worker/services/r2-signer";
+import { expect, test, vi } from "vitest";
 import { NOW, FIXTURE_SECRET } from "./worker";
 import { SessionService } from "../../worker/core/auth";
 import {
@@ -598,6 +600,177 @@ const uploadStart = () => ({
   subtitleTrack: null,
   startId: crypto.randomUUID(),
 });
+async function prepareGrant() {
+  const admission = await identity("Host");
+  const host = await connect(admission);
+  const viewerAdmission = await identity("Viewer", admission.roomId);
+  const viewer = await connect(viewerAdmission);
+  const stub = env.ROOMS.getByName(admission.roomId);
+  const started = await sendUpload(host, "upload.start", uploadStart());
+  if (started?.type !== "upload.started") throw new Error("Missing start");
+  const videoId = started.payload.video.id;
+  const manifest = {
+    videoId,
+    init: "init.mp4",
+    playlist: "playlist.m3u8",
+    subtitle: null,
+    offset: 0,
+    segments: [{ name: "seg_000.m4s", durationSeconds: 72 }],
+  };
+  return { admission, host, viewerAdmission, viewer, stub, videoId, manifest };
+}
+
+test("an unavailable signer configuration leaves the upload in processing", async () => {
+  const { host, viewer, manifest, stub } = await prepareGrant();
+  const config = vi
+    .spyOn(Config.prototype, "getR2SignerConfig")
+    .mockImplementationOnce(() => {
+      throw new Error("fixture");
+    });
+  try {
+    expect(await sendUpload(host, "upload.authorize", manifest)).toMatchObject({
+      type: "error",
+      payload: { code: "UNAVAILABLE" },
+    });
+    expect(
+      await runInDurableObject(stub, (_room, context) =>
+        context.storage.sql.exec("SELECT status,sweep_at FROM uploads").one(),
+      ),
+    ).toEqual({ status: "PROCESSING", sweep_at: null });
+    expect(host.frames.some((frame) => frame.type === "upload.updated")).toBe(
+      false,
+    );
+  } finally {
+    config.mockRestore();
+    host.socket.close();
+    viewer.socket.close();
+  }
+});
+
+test.each([
+  "replace",
+  "host",
+  "owner",
+  "discard",
+  "terminate",
+  "expire",
+  "failure",
+])("a deferred PUT grant is fenced across %s", async (change) => {
+  const { admission, host, viewerAdmission, viewer, stub, videoId, manifest } =
+    await prepareGrant();
+  const signer = vi.spyOn(r2, "signedR2Url");
+  try {
+    await runInDurableObject(stub, async (room, context) => {
+      const [socket] = context.getWebSockets(admission.participantId);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let replacement: typeof host | undefined;
+      signer.mockImplementation(async () => {
+        await gate;
+        if (change === "failure") throw { detail: "private fixture" };
+        return "https://fixture.r2.cloudflarestorage.com/object";
+      });
+      const pending = room.webSocketMessage(
+        socket,
+        JSON.stringify({
+          type: "upload.authorize",
+          requestId: "pending",
+          payload: manifest,
+        }),
+      );
+      try {
+        expect(signer).toHaveBeenCalled();
+        const { sweep_at } = context.storage.sql
+          .exec<{ sweep_at: number }>("SELECT sweep_at FROM uploads")
+          .one();
+        expect(sweep_at).toBeGreaterThan(NOW + 300000);
+        switch (change) {
+          case "replace":
+            replacement = await connect(admission);
+            break;
+          case "host":
+            context.storage.sql.exec(
+              "UPDATE rooms SET host_participant_id=?",
+              viewerAdmission.participantId,
+            );
+            break;
+          case "owner":
+            context.storage.sql.exec(
+              "UPDATE uploads SET participant_id=?",
+              viewerAdmission.participantId,
+            );
+            break;
+          case "discard":
+            await room.webSocketMessage(
+              socket,
+              JSON.stringify({
+                type: "upload.discard",
+                requestId: "discard",
+                payload: { videoId },
+              }),
+            );
+            break;
+          case "terminate":
+            await room.webSocketMessage(
+              socket,
+              JSON.stringify({
+                type: "room.terminate",
+                requestId: "end",
+                payload: {},
+              }),
+            );
+            break;
+          case "expire":
+            room.setTime(sweep_at - 300000);
+            break;
+        }
+      } finally {
+        release();
+        await pending;
+        if (replacement) {
+          expect(
+            replacement.frames.some(
+              (frame) => frame.type === "upload.authorized",
+            ),
+          ).toBe(false);
+          replacement.socket.close();
+        }
+      }
+    });
+    signer.mockRestore();
+    if (change === "terminate") {
+      await expect.poll(() => host.frames.at(-1)?.type).toBe("room.closed");
+    } else if (change !== "replace") {
+      await expect
+        .poll(() =>
+          host.frames.find(
+            (f) => "requestId" in f && f.requestId === "pending",
+          ),
+        )
+        .toMatchObject({
+          type: "error",
+          payload: { code: change === "failure" ? "UNAVAILABLE" : "FORBIDDEN" },
+        });
+    }
+    for (const connection of [host, viewer]) {
+      expect(
+        connection.frames.some((frame) => frame.type === "upload.authorized"),
+      ).toBe(false);
+    }
+    if (change === "failure") {
+      expect(
+        await sendUpload(host, "upload.authorize", manifest),
+      ).toMatchObject({ type: "upload.authorized" });
+    }
+  } finally {
+    signer.mockRestore();
+    host.socket.close();
+    viewer.socket.close();
+  }
+});
+
 test("host publishes monotonic video once and sweeps late writes after discard", async () => {
   const admission = await identity("Host");
   const host = await connect(admission);

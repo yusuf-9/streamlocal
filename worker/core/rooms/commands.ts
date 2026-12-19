@@ -7,7 +7,10 @@ import {
   type PlaybackCommand,
   type VoiceCommand,
 } from "../../../src/shared/contracts/realtime";
-import type { UploadCommand } from "../../../src/shared/contracts/upload";
+import type {
+  Grants,
+  UploadCommand,
+} from "../../../src/shared/contracts/upload";
 import { errorPayload } from "../server/errors";
 import type { RoomAuthorization, Principal } from "./authorization";
 import type { RoomChat, ChatSendOutcome } from "./chat";
@@ -16,7 +19,7 @@ import type { RoomMembership } from "./membership";
 import type { Playback } from "./playback";
 import type { RoomRepository, Membership } from "./repository";
 import type { RoomSockets } from "./sockets";
-import type { RoomUpload } from "./upload";
+import type { RoomUpload, SigningPlan } from "./upload";
 import type { RoomVoice } from "./voice";
 
 interface CommandContext {
@@ -33,6 +36,7 @@ interface CommandServices {
   membership: RoomMembership;
   playback: Playback;
   upload: RoomUpload;
+  signUpload: (plan: SigningPlan) => Promise<Grants>;
   chat: RoomChat;
   sockets: RoomSockets;
   lifecycle: RoomLifecycle;
@@ -257,32 +261,65 @@ export class RoomCommands {
       if (outcome.events.some((event) => event.type === "playback.reset"))
         this.services.playback.resetReports();
       this.services.sockets.broadcast(outcome.events);
-      if (typeof outcome.reply === "function") {
-        const reply = await outcome.reply();
-        const active = this.services.lifecycle.activeRoom(
-          this.services.clock(),
-        );
-        const upload = active && this.services.upload.snapshot()?.upload;
-        if (
-          !active ||
-          active.hostParticipantId !== identity.participantId ||
-          this.services.sockets.identity(socket)?.participantId !==
-            identity.participantId ||
-          reply.type !== "upload.authorized" ||
-          upload?.videoId !== reply.payload.videoId ||
-          upload.status !== "UPLOADING" ||
-          reply.payload.expiresAt <= this.services.clock()
-        ) {
-          this.replyError(socket, "FORBIDDEN", requestId);
-          return;
-        }
-        this.services.sockets.send(socket, reply);
-      } else this.services.sockets.send(socket, outcome.reply);
+      if ("reply" in outcome) {
+        this.services.sockets.send(socket, outcome.reply);
+        return;
+      }
+      const grant = await this.services.signUpload(outcome.plan);
+      if (!this.currentSocket(socket, identity)) return;
+      if (!this.canDeliverGrant(identity, outcome.plan, grant)) {
+        this.replyError(socket, "FORBIDDEN", requestId);
+        return;
+      }
+      this.services.sockets.send(socket, {
+        type: "upload.authorized",
+        requestId,
+        payload: grant,
+      });
     } catch (error: unknown) {
-      this.replyError(socket, "UNAVAILABLE", requestId);
+      if (this.currentSocket(socket, identity))
+        this.replyError(socket, "UNAVAILABLE", requestId);
       if (!(error instanceof Error))
         console.error("Unexpected upload failure.");
     }
+  }
+
+  private currentSocket(socket: WebSocket, identity: Principal): boolean {
+    return (
+      this.services.sockets.identity(socket)?.participantId ===
+        identity.participantId && socket.readyState === WebSocket.OPEN
+    );
+  }
+
+  /**
+   * Signing yields to other commands, so read membership, host and upload
+   * again before returning credentials to the original connection.
+   */
+  private canDeliverGrant(
+    identity: Principal,
+    plan: SigningPlan,
+    grant: Grants,
+  ): boolean {
+    const now = this.services.clock();
+    const room = this.services.lifecycle.activeRoom(now);
+    if (
+      !room ||
+      grant.expiresAt <= now ||
+      plan.manifest.videoId !== grant.videoId
+    )
+      return false;
+    const upload = this.services.upload.snapshot()?.upload;
+    if (upload?.videoId !== grant.videoId) return false;
+    const participant = this.services.repository.findMembership(
+      room.id,
+      identity.participantId,
+    );
+    return this.services.authorization.canDeliverGrant(
+      identity,
+      { room, participant },
+      upload,
+      now,
+    );
   }
 
   private async handleVoice(
@@ -292,12 +329,7 @@ export class RoomCommands {
     const { requestId } = message;
     const authorized = () => {
       const current = this.services.lifecycle.activeRoom(this.services.clock());
-      return Boolean(
-        current &&
-        this.services.sockets.identity(socket)?.participantId ===
-          identity.participantId &&
-        socket.readyState === WebSocket.OPEN,
-      );
+      return Boolean(current && this.currentSocket(socket, identity));
     };
     try {
       const [reply, error] = await this.services.voice.handle(message, {

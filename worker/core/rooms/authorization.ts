@@ -45,7 +45,11 @@ export class RoomAuthorization {
     );
   }
 
-  activeUpload(
+  /**
+   * Signed grants require an actively uploading owner. Processing and
+   * interrupted uploads must authorize a window before receiving any URL.
+   */
+  canDeliverGrant(
     principal: Principal,
     view: AuthorizationView,
     upload: UploadAccess | null,
@@ -54,7 +58,7 @@ export class RoomAuthorization {
     return (
       this.host(principal, view, now) &&
       upload?.participantId === principal.participantId &&
-      (upload.status === "PROCESSING" || upload.status === "UPLOADING")
+      upload.status === "UPLOADING"
     );
   }
 }

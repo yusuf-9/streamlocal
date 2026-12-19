@@ -1,28 +1,34 @@
-import {
-  videoSchema,
-  uploadSchema,
-  type Room,
-} from "../../../src/shared/contracts/domain";
-import {
-  SIGNING_WINDOW,
-  type Manifest,
-  type UploadCommand,
-  type UploadState,
-  type Grants,
+import type { Room } from "../../../src/shared/contracts/domain";
+import type {
+  Manifest,
+  UploadCommand,
+  UploadState,
+  UploadReply,
 } from "../../../src/shared/contracts/upload";
 import type { ServerMessage } from "../../../src/shared/contracts/realtime";
-import { objectKey, videoPrefix } from "../../../src/shared/media/names";
+import { videoPrefix } from "../../../src/shared/media/names";
 import type Config from "../config";
-import { signedR2Url } from "../../services/r2-signer";
 import type { RoomRepository } from "./repository";
+import type { UploadRepository } from "./upload-repository";
+
+/**
+ * Describes a transient signing window after its durable sweep is committed.
+ */
+export interface SigningPlan {
+  roomId: string;
+  manifest: Manifest;
+  now: number;
+  ttl: number;
+}
 
 type Outcome =
   | "FORBIDDEN"
   | "INVALID_INPUT"
   | {
-      reply: ServerMessage | (() => Promise<ServerMessage>);
       events: ServerMessage[];
-    };
+      reply: Exclude<UploadReply, { type: "upload.authorized" }>;
+    }
+  | { events: ServerMessage[]; plan: SigningPlan };
 
 /**
  * Owns the single room video. Commands commit aggregate state and cleanup
@@ -30,37 +36,21 @@ type Outcome =
  */
 export class RoomUpload {
   constructor(
-    private readonly storage: DurableObjectStorage,
+    private readonly uploads: UploadRepository,
     private readonly repository: RoomRepository,
-    private readonly config: () => Config,
+    private readonly settings: Pick<
+      Config["app"],
+      "maxUploadBytes" | "signedUploadUrlTtlSeconds" | "initialBufferSeconds"
+    >,
     private readonly randomId: () => string,
+    private readonly requireSigner: () => void,
   ) {}
-  private get sql() {
-    return this.storage.sql;
-  }
 
   /**
    * Projects only aggregate, public upload data for the room snapshot.
    */
   snapshot(): UploadState | null {
-    const row = this.sql
-      .exec(
-        `SELECT id,filename,file_size_bytes AS fileSizeBytes,duration_seconds AS durationSeconds,width,height,frame_rate AS frameRate,video_codec AS videoCodec,audio_codec AS audioCodec,has_subtitles AS hasSubtitles,availability,available_duration_seconds AS availableDurationSeconds,created_at AS createdAt FROM videos`,
-      )
-      .toArray()[0];
-    if (!row) return null;
-    const video = videoSchema.parse({
-      ...row,
-      hasSubtitles: Boolean(row.hasSubtitles),
-    });
-    const upload = uploadSchema.parse(
-      this.sql
-        .exec(
-          `SELECT id,video_id AS videoId,participant_id AS participantId,status,total_segments AS totalSegments,uploaded_segments AS uploadedSegments,created_at AS createdAt,updated_at AS updatedAt,completed_at AS completedAt FROM uploads`,
-        )
-        .one(),
-    );
-    return { video, upload, playback: this.repository.playback() };
+    return this.uploads.snapshot();
   }
 
   private current(): UploadState {
@@ -73,11 +63,7 @@ export class RoomUpload {
    * Retains published media on disconnection and permanent departure.
    */
   interrupt(id: string, now: number): ServerMessage[] {
-    const changed = this.sql.exec(
-      "UPDATE uploads SET status='INTERRUPTED', updated_at=? WHERE participant_id=? AND status IN ('PROCESSING','UPLOADING')",
-      now,
-      id,
-    ).rowsWritten;
+    const changed = this.uploads.interrupt(id, now);
     return changed
       ? [{ type: "upload.interrupted", payload: this.current() }]
       : [];
@@ -93,7 +79,7 @@ export class RoomUpload {
     now: number,
   ): Outcome {
     if (room.hostParticipantId !== participant) return "FORBIDDEN";
-    return this.storage.transactionSync(() =>
+    return this.repository.transact(() =>
       this.apply(room, participant, command, now),
     );
   }
@@ -140,43 +126,24 @@ export class RoomUpload {
   ): Outcome {
     const { requestId } = command;
     const events: ServerMessage[] = [];
-    const v = command.payload;
-    if (v.fileSizeBytes > this.config().app.maxUploadBytes)
+    const source = command.payload;
+    if (source.fileSizeBytes > this.settings.maxUploadBytes)
       return "INVALID_INPUT";
     if (state) {
       if (
         state.upload.participantId !== participant ||
         state.upload.status === "DISCARDING" ||
-        !this.sql
-          .exec("SELECT id FROM uploads WHERE start_id=?", v.startId)
-          .toArray().length
+        !this.uploads.hasStart(source.startId)
       )
         return "FORBIDDEN";
     } else {
-      const id = this.randomId();
-      this.sql.exec(
-        `INSERT INTO videos(id,room_id,filename,file_size_bytes,duration_seconds,width,height,frame_rate,video_codec,audio_codec,has_subtitles,availability,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'UNAVAILABLE',?)`,
-        id,
+      this.uploads.insert(
         room.id,
-        v.filename,
-        v.fileSizeBytes,
-        v.durationSeconds,
-        v.width,
-        v.height,
-        v.frameRate,
-        v.videoCodec,
-        v.audioCodec,
-        Number(v.hasSubtitles),
-        now,
-      );
-      this.sql.exec(
-        `INSERT INTO uploads(id,video_id,participant_id,status,created_at,updated_at,start_id) VALUES(?,?,?,'PROCESSING',?,?,?)`,
-        this.randomId(),
-        id,
         participant,
+        this.randomId(),
+        this.randomId(),
+        source,
         now,
-        now,
-        v.startId,
       );
       events.push({ type: "video.created", payload: this.current() });
     }
@@ -197,18 +164,16 @@ export class RoomUpload {
     const events: ServerMessage[] = [];
     if (upload.status === "COMPLETED") return "FORBIDDEN";
     if (upload.status !== "DISCARDING") {
-      this.sql.exec("UPDATE uploads SET status='DISCARDING',updated_at=?", now);
-      this.sql.exec(
-        "UPDATE room_playback SET status='IDLE',position_seconds=0,updated_at=?",
-        now,
-      );
-      this.sql.exec(
-        "INSERT INTO cleanup_tasks(id,resource_type,resource_identifier,next_retry_at,created_at) VALUES(?,'R2_PREFIX',?,?,?)",
+      this.uploads.discard(
         this.randomId(),
         videoPrefix(room.id, video.id),
         now,
-        now,
       );
+      this.repository.savePlayback({
+        status: "IDLE",
+        positionSeconds: 0,
+        updatedAt: now,
+      });
       events.push(
         { type: "playback.reset", payload: this.repository.playback() },
         { type: "upload.updated", payload: this.current() },
@@ -225,8 +190,7 @@ export class RoomUpload {
   }
 
   /**
-   * Persist the expiry fence first. The caller invokes the returned signing
-   * function only after the SQLite transaction has committed.
+   * Persist the expiry fence before handing a signing plan to the caller.
    */
   private authorize(
     room: Room,
@@ -235,8 +199,7 @@ export class RoomUpload {
     state: UploadState,
   ): Outcome {
     const { video, upload } = state;
-    const settings = this.config().app;
-    const { requestId } = command;
+    const settings = this.settings;
     const events: ServerMessage[] = [];
     const manifest = command.payload;
     const count = manifest.segments.length;
@@ -253,25 +216,15 @@ export class RoomUpload {
     // A second pass catches writes that land after the immediate deletion.
     // This grace is a mitigation, not a provider guarantee (OQ-02).
     const sweepAt = now + ttl * 1000 + 300000;
-    const signer = this.config().getR2SignerConfig();
-    this.sql.exec(
-      "UPDATE uploads SET status='UPLOADING',total_segments=?,updated_at=?,sweep_at=MAX(COALESCE(sweep_at,0),?)",
-      count,
-      now,
-      sweepAt,
-    );
+    // Validate configuration before committing a status change. Signing itself
+    // runs only after the delayed sweep is durable.
+    this.requireSigner();
+    this.uploads.reserveWindow(count, now, sweepAt);
     if (upload.status !== "UPLOADING")
       events.push({ type: "upload.updated", payload: this.current() });
     return {
       events,
-      reply: () =>
-        signWindow(room.id, manifest, signer, ttl, now).then(
-          (payload): ServerMessage => ({
-            type: "upload.authorized",
-            requestId,
-            payload,
-          }),
-        ),
+      plan: { roomId: room.id, manifest, ttl, now },
     };
   }
 
@@ -288,7 +241,7 @@ export class RoomUpload {
     state: UploadState,
   ): Outcome {
     const { video, upload } = state;
-    const settings = this.config().app;
+    const settings = this.settings;
     const { requestId } = command;
     const events: ServerMessage[] = [];
     const complete = command.type === "upload.complete";
@@ -306,40 +259,35 @@ export class RoomUpload {
           (duration === video.availableDurationSeconds)
       )
         return "INVALID_INPUT";
-      this.sql.exec(
-        "UPDATE uploads SET status=?,uploaded_segments=?,updated_at=?",
+      this.uploads.progress(
         interrupted
           ? "INTERRUPTED"
           : upload.totalSegments
             ? "UPLOADING"
             : "PROCESSING",
         count,
+        duration,
         now,
       );
-      this.sql.exec("UPDATE videos SET available_duration_seconds=?", duration);
     } else {
       if (upload.totalSegments !== upload.uploadedSegments)
         return "INVALID_INPUT";
-      this.sql.exec(
-        "UPDATE uploads SET status='COMPLETED',completed_at=?,updated_at=?",
-        now,
-        now,
-      );
+      this.uploads.complete(now);
     }
     if (
       complete ||
       this.current().video.availableDurationSeconds >=
         settings.initialBufferSeconds
     ) {
-      this.sql.exec(
-        "UPDATE videos SET availability=?",
+      this.uploads.setAvailability(
         complete ? "FULLY_AVAILABLE" : "PARTIALLY_AVAILABLE",
       );
       if (state.playback.status === "IDLE") {
-        this.sql.exec(
-          "UPDATE room_playback SET status='PLAYING',position_seconds=0,updated_at=?",
-          now,
-        );
+        this.repository.savePlayback({
+          status: "PLAYING",
+          positionSeconds: 0,
+          updatedAt: now,
+        });
         events.push({ type: "playback.started", payload: this.current() });
       }
     }
@@ -361,44 +309,4 @@ export class RoomUpload {
       },
     };
   }
-}
-
-/**
- * Limit grant fanout per request. Media keys always come from the validated
- * canonical manifest and server-generated room and video identifiers.
- */
-async function signWindow(
-  roomId: string,
-  m: Manifest,
-  signer: ReturnType<Config["getR2SignerConfig"]>,
-  ttl: number,
-  now: number,
-): Promise<Grants> {
-  const names: string[] = [m.playlist];
-  if (!m.playlistOnly)
-    names.push(
-      ...m.segments
-        .slice(m.offset, m.offset + SIGNING_WINDOW)
-        .map((s) => s.name),
-    );
-  if (!m.playlistOnly && m.offset === 0)
-    names.push(m.init, ...(m.subtitle ? [m.subtitle] : []));
-
-  const urls: Record<string, string> = {};
-  await Promise.all(
-    names.map(async (name) => {
-      urls[name] = await signedR2Url({
-        ...signer,
-        key: objectKey(roomId, m.videoId, name),
-        method: "PUT",
-        expiresSeconds: ttl,
-        now: new Date(now),
-      });
-    }),
-  );
-  return {
-    videoId: m.videoId,
-    urls,
-    expiresAt: Math.floor(now / 1000) * 1000 + ttl * 1000,
-  };
 }

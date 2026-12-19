@@ -1,3 +1,5 @@
+import { UploadRepository } from "./upload-repository";
+import { signUploadWindow } from "../../services/upload-signer";
 import { Playback } from "./playback";
 import { RoomUpload } from "./upload";
 import { DurableObject } from "cloudflare:workers";
@@ -69,11 +71,13 @@ export class Room extends DurableObject<WorkerBindings> {
     this.repository = new RoomRepository(context.storage);
     this.authorization = new RoomAuthorization(graceMs);
     this.voiceRepository = new VoiceRepository(context.storage);
+    const signerConfig = () => new Config(env).getR2SignerConfig();
     this.upload = new RoomUpload(
-      context.storage,
+      new UploadRepository(context.storage.sql, this.repository),
       this.repository,
-      () => new Config(env),
+      settings,
       randomId,
+      signerConfig,
     );
     this.playback = new Playback(this.repository, this.upload);
     const cleanup = new RoomCleanup(
@@ -130,6 +134,7 @@ export class Room extends DurableObject<WorkerBindings> {
     );
     this.commands = new RoomCommands({
       clock,
+      signUpload: (plan) => signUploadWindow(plan, signerConfig()),
       chat,
       repository: this.repository,
       authorization: this.authorization,

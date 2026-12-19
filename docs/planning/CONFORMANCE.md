@@ -376,3 +376,9 @@ On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed. Th
 M1.4–M1.9 and M4.2–M4.5 retain their status. Manual review traced report removal after commit for both leave and grace expiry. Before the fix, aborting successor adoption preserved SQLite state but lost a transient report. Workerd now verifies rollback, adoption at 12 seconds for a buffering successor, fallback to 7 seconds after eviction and unchanged alarms on membership GET.
 
 On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed alongside 317 unit, 39 local Workerd and 22 Chromium tests with mocked providers.
+
+## Server refactor slice 3 — 2026-12-19
+
+M3.4–M3.10 and M4.3 retain their status. Manual inspection confirmed the sweep deadline commits before signing and manifests stay transient. A deferred Workerd signer exposed a missing owner check. Tests now deny stale grants after owner or host changes, replacement, expiry, discard and termination and cover signing failure and retry.
+
+On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed. The first browser run timed out awaiting a second playlist redirect, as observed in the client release checks. An unchanged full rerun passed 317 unit, 47 local Workerd and 22 Chromium tests with mocked providers. The timeout cause remains unconfirmed.
