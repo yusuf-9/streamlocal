@@ -364,3 +364,9 @@ On Debian 13 with Node 24.24.0, the browser entry mounts or hydrates the applica
 - Typecheck, lint, formatting and the production build passed. Manual inspection confirmed the four public HTML titles, room shell and generated production Worker, Room, assets and media bindings.
 - The full rerun passed 317 unit, 35 local Workerd integration and 22 Chromium tests. The first browser run timed out waiting for the second playlist redirect in the local media test. The unchanged test passed on rerun. The cause remains unconfirmed.
 - Chromium covered public hydration, room recovery, responsive chat, playback, upload and voice with mocked providers. No physical device or live media walkthrough was performed.
+
+## Server refactor slice 1 — 2026-12-19
+
+M1.4–M1.9 and M2.1–M2.4 retain their status. Manual inspection of RoomCommands confirmed membership checks before parsing, acknowledgement before leave closure and separate termination scheduling. Workerd covered replacement, duplicate chat, failed writes and uncorrelated position errors.
+
+On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed. The full suite passed 317 unit, 37 local Workerd and 22 Chromium tests with mocked providers.

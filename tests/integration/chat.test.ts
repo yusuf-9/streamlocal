@@ -4,7 +4,8 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { RoomChat } from "../../worker/core/rooms/chat";
 import { NOW } from "./worker";
 import {
   admissionResponseSchema,
@@ -432,6 +433,40 @@ test("full history keeps chronological order and departed attribution across reu
   } finally {
     hostConnection.socket.close();
     replacementConnection?.socket.close();
+  }
+});
+
+test("a non-Error persistence failure stays private and produces no success", async () => {
+  const host = await identity("Host");
+  const connection = await connect(host);
+  const diagnostic = vi
+    .spyOn(console, "error")
+    .mockImplementation(() => undefined);
+  const send = vi
+    .spyOn(RoomChat.prototype, "send")
+    .mockImplementationOnce(() => {
+      throw { detail: "private fixture" };
+    });
+  try {
+    sendChat(connection.socket, "failure", "failure", "Hello");
+    await expect
+      .poll(() => connection.frames.at(-1))
+      .toMatchObject({
+        type: "error",
+        requestId: "failure",
+        payload: { code: "UNAVAILABLE" },
+      });
+    expect(diagnostic).toHaveBeenCalledExactlyOnceWith(
+      "Unexpected chat failure.",
+    );
+    expect(await rowCount(host.roomId)).toBe(0);
+    expect(connection.frames.some((frame) => frame.type === "chat.sent")).toBe(
+      false,
+    );
+  } finally {
+    send.mockRestore();
+    diagnostic.mockRestore();
+    connection.socket.close();
   }
 });
 

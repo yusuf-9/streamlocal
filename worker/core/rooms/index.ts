@@ -6,15 +6,11 @@ import {
   type AdmissionMetadata,
   type ErrorCode,
 } from "../../../src/shared/contracts/http";
-import {
-  ROOM_PROTOCOL,
-  parseClientFrame,
-  type ServerMessage,
-} from "../../../src/shared/contracts/realtime";
+import { ROOM_PROTOCOL } from "../../../src/shared/contracts/realtime";
 import { workerDeployment } from "../config/deployment";
 import { deleteR2Prefix } from "../../services/r2-storage";
 import type { WorkerBindings } from "../../types";
-import { errorPayload, errorResponse } from "../server/errors";
+import { errorResponse } from "../server/errors";
 import { RoomRepository } from "./repository";
 import { RoomLifecycle } from "./lifecycle";
 import { RoomCleanup } from "./cleanup";
@@ -24,22 +20,14 @@ import Config from "../config";
 import { CloudflareRealtimeSfu } from "../../services/realtime-sfu";
 import { CloudflareTurnCredentials } from "../../services/turn";
 
-import { RoomChat, type ChatSendOutcome } from "./chat";
+import { RoomCommands } from "./commands";
+import { RoomChat } from "./chat";
 import { RoomMembership } from "./membership";
 import { RoomSockets, principalSchema } from "./sockets";
 import { RoomAuthorization, type Principal } from "./authorization";
 import { authorizeRoomMedia, type MediaGrant } from "./media-authorization";
 
 type AdmissionOutcome = { admission: AdmissionMetadata } | { error: ErrorCode };
-
-/**
- * Rejects a client command that has no handler. The `never` parameter turns an
- * unhandled client message into a compile-time error, so an unrecognised host
- * frame can never fall through to room termination.
- */
-function unhandledCommand(command: never): never {
-  throw new Error(`Unhandled client command: ${String(command)}`);
-}
 
 /**
  * Composes a room's admission, persistence and hibernating connections.
@@ -53,7 +41,7 @@ export class Room extends DurableObject<WorkerBindings> {
   private readonly membership: RoomMembership;
   private readonly playback: Playback;
   private readonly upload: RoomUpload;
-  private readonly chat: RoomChat;
+  private readonly commands: RoomCommands;
   private readonly sockets: RoomSockets;
   private readonly lifecycle: RoomLifecycle;
   private readonly voiceRepository: VoiceRepository;
@@ -125,7 +113,11 @@ export class Room extends DurableObject<WorkerBindings> {
       (id, now) => this.upload.interrupt(id, now),
       (id, now) => this.playback.adopt(id, now),
     );
-    this.chat = new RoomChat(this.repository, settings.chatMaxLength, randomId);
+    const chat = new RoomChat(
+      this.repository,
+      settings.chatMaxLength,
+      randomId,
+    );
     this.sockets = new RoomSockets(context);
     this.lifecycle = new RoomLifecycle(
       context,
@@ -134,6 +126,18 @@ export class Room extends DurableObject<WorkerBindings> {
       this.sockets,
       cleanup,
     );
+    this.commands = new RoomCommands({
+      clock,
+      chat,
+      repository: this.repository,
+      authorization: this.authorization,
+      membership: this.membership,
+      playback: this.playback,
+      upload: this.upload,
+      sockets: this.sockets,
+      lifecycle: this.lifecycle,
+      voice: this.voice,
+    });
   }
 
   /**
@@ -266,215 +270,11 @@ export class Room extends DurableObject<WorkerBindings> {
    * Dispatches validated frames in arrival order. Current socket identity and
    * room authorization are checked even though the upgrade was authenticated.
    */
-  async webSocketMessage(
+  webSocketMessage(
     socket: WebSocket,
     frame: string | ArrayBuffer,
   ): Promise<void> {
-    const identity = this.sockets.identity(socket);
-    if (!identity || socket.readyState !== WebSocket.OPEN) return;
-    const now = this.clock();
-    const room = this.lifecycle.activeRoom(now);
-    if (!room) {
-      if (this.sockets.identity(socket))
-        this.sockets.close(socket, 1008, "Room unavailable");
-      return;
-    }
-    const participant = this.repository.findMembership(
-      room.id,
-      identity.participantId,
-    );
-    const view = { room, participant };
-    if (!this.authorization.member(identity, view, now)) {
-      this.sockets.close(socket, 1008, "Room unavailable");
-      await this.lifecycle.schedule(room);
-      return;
-    }
-
-    const parsed = parseClientFrame(frame);
-    if (!parsed.ok) {
-      this.replyError(socket, "INVALID_INPUT", parsed.requestId);
-    } else {
-      if (parsed.message.type === "playback.position") {
-        const report = this.playback.report(
-          room,
-          identity.participantId,
-          parsed.message.payload,
-          now,
-        );
-        if (report)
-          this.sockets.broadcast(
-            [{ type: "participant.playback.updated", payload: report }],
-            identity.participantId,
-          );
-        else this.replyError(socket, "INVALID_INPUT");
-        await this.lifecycle.schedule(room);
-        return;
-      }
-      const { requestId } = parsed.message;
-      switch (parsed.message.type) {
-        case "room.leave": {
-          const events = this.membership.leave(
-            room,
-            identity.participantId,
-            now,
-          );
-          this.sockets.send(socket, {
-            type: "room.left",
-            requestId,
-            payload: {},
-          });
-          this.sockets.close(socket, 1000, "Left");
-          this.sockets.broadcast(events);
-          break;
-        }
-        case "room.terminate": {
-          if (!this.authorization.host(identity, view, now)) {
-            this.replyError(socket, "FORBIDDEN", requestId);
-            break;
-          }
-          await this.lifecycle.terminate(room, now, { socket, requestId });
-          return;
-        }
-        case "playback.play":
-        case "playback.pause":
-        case "playback.seek":
-        case "playback.end": {
-          if (!this.authorization.host(identity, view, now)) {
-            this.replyError(socket, "FORBIDDEN", requestId);
-            break;
-          }
-          const payload = this.playback.command(parsed.message, now);
-          if (!payload) {
-            this.replyError(socket, "INVALID_INPUT", requestId);
-            break;
-          }
-          this.sockets.send(socket, {
-            type: "playback.updated",
-            requestId,
-            payload,
-          });
-          this.sockets.broadcast(
-            [{ type: "playback.changed", payload }],
-            identity.participantId,
-          );
-          break;
-        }
-        case "upload.start":
-        case "upload.progress":
-        case "upload.authorize":
-        case "upload.discard":
-        case "upload.complete": {
-          try {
-            const outcome = this.upload.handle(
-              room,
-              identity.participantId,
-              parsed.message,
-              now,
-            );
-            if (typeof outcome === "string") {
-              this.replyError(socket, outcome, requestId);
-              break;
-            }
-            if (outcome.events.some((event) => event.type === "playback.reset"))
-              this.playback.positions.clear();
-            this.sockets.broadcast(outcome.events);
-            if (typeof outcome.reply === "function") {
-              const reply = await outcome.reply();
-              const active = this.lifecycle.activeRoom(this.clock());
-              const upload = active && this.upload.snapshot()?.upload;
-              if (
-                !active ||
-                active.hostParticipantId !== identity.participantId ||
-                this.sockets.identity(socket)?.participantId !==
-                  identity.participantId ||
-                reply.type !== "upload.authorized" ||
-                upload?.videoId !== reply.payload.videoId ||
-                upload.status !== "UPLOADING" ||
-                reply.payload.expiresAt <= this.clock()
-              ) {
-                this.replyError(socket, "FORBIDDEN", requestId);
-                break;
-              }
-              this.sockets.send(socket, reply);
-            } else this.sockets.send(socket, outcome.reply);
-          } catch (error: unknown) {
-            this.replyError(socket, "UNAVAILABLE", requestId);
-            if (!(error instanceof Error))
-              console.error("Unexpected upload failure.");
-          }
-          break;
-        }
-        case "chat.send": {
-          let outcome: ChatSendOutcome;
-          try {
-            outcome = this.chat.send(
-              identity.participantId,
-              parsed.message.payload,
-              now,
-            );
-          } catch {
-            // Persistence failed before commit, so no acknowledgement or
-            // broadcast is produced. The socket remains usable for a retry.
-            this.replyError(socket, "UNAVAILABLE", requestId);
-            break;
-          }
-          const [delivery, error] = outcome;
-          if (!delivery) {
-            this.replyError(socket, error, requestId);
-            break;
-          }
-          this.sockets.send(socket, {
-            type: "chat.sent",
-            requestId,
-            payload: delivery.message,
-          });
-          if (delivery.isNew)
-            this.sockets.broadcast(
-              [{ type: "chat.message", payload: delivery.message }],
-              identity.participantId,
-            );
-          break;
-        }
-        case "voice.connect":
-        case "voice.publish":
-        case "voice.subscribe":
-        case "voice.renegotiate":
-        case "voice.turn.credentials":
-        case "voice.mute":
-        case "voice.status": {
-          const authorized = () => {
-            const current = this.lifecycle.activeRoom(this.clock());
-            return Boolean(
-              current &&
-              this.sockets.identity(socket)?.participantId ===
-                identity.participantId &&
-              socket.readyState === WebSocket.OPEN,
-            );
-          };
-          try {
-            const [reply, error] = await this.voice.handle(parsed.message, {
-              participantId: identity.participantId,
-              authorized,
-              broadcast: (event) =>
-                this.sockets.broadcast([event], identity.participantId),
-            });
-            if (!authorized()) break;
-            if (reply) this.sockets.send(socket, reply);
-            else this.replyError(socket, error, requestId);
-          } catch (error: unknown) {
-            // The provider or persistence operation failed. The browser can
-            // replace uncertain negotiation state without losing membership.
-            if (authorized()) this.replyError(socket, "UNAVAILABLE", requestId);
-            if (!(error instanceof Error))
-              console.error("Voice command failed with an unexpected value.");
-          }
-          break;
-        }
-        default:
-          unhandledCommand(parsed.message);
-      }
-    }
-    await this.lifecycle.schedule(room);
+    return this.commands.dispatch(socket, frame);
   }
 
   /**
@@ -501,19 +301,6 @@ export class Room extends DurableObject<WorkerBindings> {
    */
   alarm(): Promise<void> {
     return this.lifecycle.alarm(this.clock());
-  }
-
-  private replyError(
-    socket: WebSocket,
-    code: ErrorCode,
-    requestId?: string,
-  ): void {
-    const message: ServerMessage = {
-      type: "error",
-      ...(requestId === undefined ? {} : { requestId }),
-      payload: errorPayload(code),
-    };
-    this.sockets.send(socket, message);
   }
 
   /**

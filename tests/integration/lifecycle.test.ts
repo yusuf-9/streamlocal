@@ -90,6 +90,20 @@ test("a host receives a snapshot before a correlated leave and cannot reuse the 
         voiceSessions: [],
       },
     });
+    const order: string[] = [];
+    socket.addEventListener("message", () => {
+      order.push("message");
+    });
+    const closed = new Promise<void>((resolve) =>
+      socket.addEventListener(
+        "close",
+        () => {
+          order.push("close");
+          resolve();
+        },
+        { once: true },
+      ),
+    );
     const acknowledgement = receive();
     socket.send(
       JSON.stringify({ type: "room.leave", requestId: "leave", payload: {} }),
@@ -99,6 +113,8 @@ test("a host receives a snapshot before a correlated leave and cannot reuse the 
       requestId: "leave",
       payload: {},
     });
+    await closed;
+    expect(order).toEqual(["message", "close"]);
     expect((await connect()).status).toBe(403);
     expect((await admit("Host", host.roomId)).status).toBe(201);
   } finally {
@@ -333,6 +349,27 @@ test("a replacement socket fences stale callbacks and viewers cannot terminate",
     first.socket.close();
     replacement.socket.close();
     observer.socket.close();
+  }
+});
+
+test("a position report before playback returns an uncorrelated error", async () => {
+  const connection = await connect(await identity("Host"));
+  try {
+    connection.socket.send(
+      JSON.stringify({
+        type: "playback.position",
+        payload: { status: "PAUSED", positionSeconds: 0 },
+      }),
+    );
+    await expect
+      .poll(() => connection.frames.at(-1))
+      .toMatchObject({
+        type: "error",
+        payload: { code: "INVALID_INPUT" },
+      });
+    expect(connection.frames.at(-1)).not.toHaveProperty("requestId");
+  } finally {
+    connection.socket.close();
   }
 });
 
