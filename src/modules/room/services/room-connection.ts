@@ -1,3 +1,4 @@
+import { reportError } from "@/common/services/error-reporting";
 import {
   uploadResponses,
   type UploadReply,
@@ -410,6 +411,7 @@ export class RoomConnection {
     } catch (error: unknown) {
       if (error instanceof DOMException && error.name === "NetworkError") {
         if (!this.openFailureLogged) {
+          reportError("socket", error);
           console.warn("Room connection could not be opened. Retrying.");
           this.openFailureLogged = true;
         }
@@ -419,6 +421,7 @@ export class RoomConnection {
           Math.min(RETRY_DELAY_MS, remaining),
         );
       } else {
+        reportError("socket", error);
         console.error("Room connection could not be opened.");
         this.finish("unavailable");
       }
@@ -436,11 +439,12 @@ export class RoomConnection {
           this.pending.get(id)?.finish([true, null]);
         this.finish("left");
       } else if (event.code === 1008) {
+        reportError("socket", event);
         console.warn("Room connection was rejected.", event.code);
         this.finish("unavailable");
       } else {
         console.warn("Room connection closed.", event.code);
-        this.lost(attempt);
+        this.lost(attempt, event);
       }
     };
     const socketError = () => console.error("Room socket error.");
@@ -493,6 +497,7 @@ export class RoomConnection {
       return;
     }
     if (frame.type === "error" && frame.requestId === undefined) {
+      reportError("socket", frame.payload);
       console.warn(
         "Room server reported an uncorrelated error.",
         frame.payload.code,
@@ -598,11 +603,12 @@ export class RoomConnection {
     return true;
   }
 
-  private lost(attempt: Attempt): void {
+  private lost(attempt: Attempt, error?: unknown): void {
     if (this.active !== attempt) return;
     const { admission, clock, graceMs, later, update } = this.dependencies;
     const now = clock();
     if (!this.lossLogged) {
+      reportError("socket", error);
       console.warn(
         "Room connection lost.",
         attempt.ready ? "established connection" : "connection attempt",

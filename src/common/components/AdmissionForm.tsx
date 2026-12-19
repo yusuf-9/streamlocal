@@ -19,7 +19,7 @@ export default function AdmissionForm(props: Props) {
   const labelId = useId();
   const hintId = useId();
   const errorId = useId();
-  const { challenge, pending, error, submit } = useAdmission(props);
+  const { challenge, pending, error, reference, submit } = useAdmission(props);
   return (
     <form className="admission-form" onSubmit={submit}>
       <label className="sr-only" htmlFor={labelId}>
@@ -54,6 +54,7 @@ export default function AdmissionForm(props: Props) {
           {error}
         </p>
       )}
+      {reference && <small>Error code: {reference}</small>}
     </form>
   );
 }

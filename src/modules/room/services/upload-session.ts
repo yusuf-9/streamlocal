@@ -1,3 +1,4 @@
+import { reportError, withReference } from "@/common/services/error-reporting";
 import type { RoomSnapshot } from "@/shared/contracts/domain";
 import type { PublicSettings } from "@/shared/config/settings";
 import { ERROR_MESSAGES, type ErrorCode } from "@/shared/contracts/http";
@@ -87,9 +88,12 @@ export class UploadSession {
         }
         if (controller.signal.aborted) return;
         failed(
-          error instanceof UploadRequestError
-            ? `Upload failed: ${ERROR_MESSAGES[error.code]} Retry or discard this video.`
-            : "Upload interrupted. Retry or discard this video.",
+          withReference(
+            error instanceof UploadRequestError
+              ? `Upload failed: ${ERROR_MESSAGES[error.code]} Retry or discard this video.`
+              : "Upload interrupted. Retry or discard this video.",
+            reportError("upload", error),
+          ),
         );
       })
       .finally(() => {

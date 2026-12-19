@@ -4,6 +4,7 @@ declare global {
   namespace Cloudflare {
     interface Env {
       ROOMS: DurableObjectNamespace<TestRoom>;
+      CLIENT_ERRORS: D1Database;
       MEDIA: R2Bucket;
     }
 

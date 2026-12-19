@@ -38,7 +38,7 @@ Default source file limit 2 GB, configurable; configurable participant capacity;
 
 ## 142 — Logging
 
-Structured operational logging is deferred to v2. Sensitive credentials, JWTs and signed URLs must never be logged. Avoid logging raw authentication headers or payloads containing secrets. No new structured logging subsystem in v1.
+Decision 142 as amended by OQ-19 permits sanitized client error reports only. Use the strict shared schema on both sides, including for original JSON fields. Never record credentials, JWTs, signed URLs, headers, stacks, arbitrary messages, identifiers of participants or rooms, or private content. Treat pre-admission submissions as untrusted. Other structured operational logging remains deferred.
 
 ## 143 — Revocation
 

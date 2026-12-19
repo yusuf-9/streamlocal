@@ -1,3 +1,4 @@
+import { reportError, withReference } from "@/common/services/error-reporting";
 import type { PublicSettings } from "@/shared/config/settings";
 import type { RoomSnapshot } from "@/shared/contracts/domain";
 import { ERROR_MESSAGES } from "@/shared/contracts/http";
@@ -182,7 +183,12 @@ export class VideoUploadController {
     } catch (error: unknown) {
       this.logInspectionFailure(error);
       if (this.isCurrentInspection(generation, worker))
-        this.patchView({ message: INSPECT_FAILURE });
+        this.patchView({
+          message: withReference(
+            INSPECT_FAILURE,
+            reportError("inspection", error),
+          ),
+        });
     } finally {
       worker.terminate();
       if (this.processor === worker) this.processor = null;
@@ -231,8 +237,10 @@ export class VideoUploadController {
     } catch (error: unknown) {
       this.logStartFailure(error);
       this.patchView({
-        message:
+        message: withReference(
           error instanceof Error ? error.message : "Choose a supported file.",
+          reportError("upload", error),
+        ),
       });
     }
   }
@@ -264,7 +272,10 @@ export class VideoUploadController {
       if (error) {
         console.warn("Video discard failed.", error);
         this.patchView({
-          message: `Could not discard video. ${ERROR_MESSAGES[error]}`,
+          message: withReference(
+            `Could not discard video. ${ERROR_MESSAGES[error]}`,
+            reportError("discard", { code: error }),
+          ),
         });
         return;
       }
@@ -274,7 +285,12 @@ export class VideoUploadController {
         console.warn("Video discard failed.", error.name || "Error");
       else console.error("Video discard failed with an unexpected value.");
       if (!this.disposed)
-        this.patchView({ message: "Discard not confirmed. Try again." });
+        this.patchView({
+          message: withReference(
+            "Discard not confirmed. Try again.",
+            reportError("discard", error),
+          ),
+        });
     }
   }
 

@@ -40,6 +40,15 @@ export default function Privacy() {
         room database does not store IP addresses, fingerprints or passwords.
       </p>
 
+      <h2>Error reports</h2>
+      <p>
+        When something fails, including before you join, the app may send a
+        random error code, browser and platform family, the failed operation and
+        selected technical error fields to Cloudflare D1. Reports exclude room
+        identifiers, credentials, chat and media. They are stored separately
+        from rooms and scheduled for deletion after 30 days. You can share the
+        error code when asking for help.
+      </p>
       <h2>What stays in your browser</h2>
       <p>
         Your room admission credential is kept in this tab’s sessionStorage so a

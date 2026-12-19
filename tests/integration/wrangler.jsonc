@@ -1,5 +1,12 @@
 {
   "name": "streamlocal-integration",
+  "d1_databases": [
+    {
+      "binding": "CLIENT_ERRORS",
+      "database_name": "test-errors",
+      "database_id": "local-errors",
+    },
+  ],
   "main": "worker.ts",
   "compatibility_date": "2026-12-09",
   "compatibility_flags": ["nodejs_compat"],

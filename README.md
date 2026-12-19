@@ -98,3 +98,25 @@ Check account-specific quotas before deployment. Reference figures checked 2026-
 See [release evidence](docs/planning/CONFORMANCE.md) for remaining acceptance work. Report issues with browser version, steps and sanitized symptoms. Omit invitations, media URLs, authentication headers and credentials.
 
 Licensed under [MIT](LICENSE).
+
+## Client error reports
+
+Self-hosters should create one Cloudflare D1 database per environment with `npx wrangler d1 create <name>`. Replace the database names and IDs for the `CLIENT_ERRORS` bindings in `wrangler.jsonc`, including the default development binding. Apply migrations before starting locally or deploying.
+
+```sh
+npx wrangler d1 migrations apply CLIENT_ERRORS --env development --local
+npx wrangler d1 migrations apply CLIENT_ERRORS --env development --remote
+npx wrangler d1 migrations apply CLIENT_ERRORS --env production --remote
+```
+
+To investigate an error, use the correct database in the Cloudflare D1 console. Replace the sample UUID with the complete code from the participant.
+
+```sql
+SELECT datetime(received_at / 1000, 'unixepoch') AS received_utc,
+       release, json_extract(payload, '$.operation') AS operation,
+       json_extract(payload, '$.rawError') AS raw_error, payload
+FROM client_errors
+WHERE id = '00000000-0000-4000-8000-000000000000';
+```
+
+Delivery is best effort. The app can display a reference offline. The Worker accepts reports before admission, so treat them as unverified. The hourly Worker cron deletes rows aged 30 days or older. Monitor cron failures and D1 usage, including writes for indexes and deletions.

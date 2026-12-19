@@ -122,3 +122,7 @@ Final M0 local gates passed on 2026-12-14. `npm run typecheck`, `npm run lint`, 
 ## M6 release validation — 2026-12-15
 
 - **OQ-04 and OQ-08.** The generated production Worker retained the required security headers, packaged assets and CSP-compatible browser validation. Against development R2, an unconditional PUT preflight returned HTTP 204 for `http://localhost:5173` and HTTP 403 for `http://127.0.0.1:5173`; this confirms origin-specific behavior, not a general CORS result. The deployed production bucket CORS policy and lifecycle expiry backstop remain unverified.
+
+## OQ-19 — Client error reporting in v1 — 2026-12-20
+
+Resolved by owner approval on 2026-12-20. Use separate Cloudflare D1 databases with 30-day retention. Include original JSON fields subject to the credential and content exclusions in [ADR 0003](../adr/0003-client-error-reporting.md).

@@ -170,5 +170,5 @@ M3 local acceptance and the outstanding provider checks are recorded in [CONFORM
 - No application-level rate limiting, accounts, moderation, global room cap, transcoding, recording or persistent media library.
 - No new infrastructure, persistent model or major dependency without an approved ADR.
 - No CI/CD pipeline in v1; local quality gates and manual deployment only.
-- No structured logging subsystem in v1; never log credentials.
+- Only sanitized client error reporting under OQ-19 is approved. Never log credentials.
 - Feature failures must remain isolated: chat, voice and video must not take each other down.

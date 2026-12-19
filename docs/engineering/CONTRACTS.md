@@ -104,3 +104,7 @@ Zod schemas in `src/shared/contracts/` for HTTP, WS and shared domain types; inf
 Provider and release verification remains tracked in [OPEN_QUESTIONS.md](../planning/OPEN_QUESTIONS.md). The application uses strict schemas in `src/shared/contracts`. Leave and terminate requests and acknowledgements carry empty payload objects. Request IDs have 1–128 characters. M1 lifecycle requests are limited to 4096 UTF-8 bytes. The client uses the configured request timeout and rejects pending requests on disconnection.
 
 HTTP errors use INVALID_INPUT (400), UNAUTHORIZED (401), CHALLENGE_FAILED or FORBIDDEN (403), NOT_FOUND or ROOM_UNAVAILABLE (404), ROOM_FULL or NAME_TAKEN (409), and UNAVAILABLE (503). Malformed socket requests receive INVALID_INPUT with a valid request ID when available. Unauthorized termination receives FORBIDDEN.
+
+## Client errors (OQ-19)
+
+`POST /api/client-errors` accepts same-origin JSON up to 4096 bytes before or after admission. The client sends no credentials. [The shared schema](../../src/shared/contracts/client-errors.ts) defines the UUID, operation, platform, browser, optional HTTP status and original allowlisted fields in `rawError`. A successful insert or duplicate returns 204. Errors use the standard HTTP envelope. A failed report never triggers another report.

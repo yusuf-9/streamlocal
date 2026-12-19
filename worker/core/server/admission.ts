@@ -20,6 +20,23 @@ type BodyStatus = 400 | 413;
 export async function readAdmission(
   request: Request,
 ): Promise<Result<AdmissionRequest, BodyStatus>> {
+  return readBoundedJson(
+    request,
+    ADMISSION_MAX_BYTES,
+    admissionRequestSchema,
+    "Admission",
+  );
+}
+
+/**
+ * Share streaming byte limits across JSON endpoints, including chunked bodies.
+ */
+export async function readBoundedJson<T>(
+  request: Request,
+  limit: number,
+  schema: import("zod").ZodType<T>,
+  label: "Admission" | "Client error",
+): Promise<Result<T, BodyStatus>> {
   const reader = request.body?.getReader();
   if (!reader) return [null, 400];
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -30,7 +47,7 @@ export async function readAdmission(
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > ADMISSION_MAX_BYTES) {
+      if (size > limit) {
         try {
           await reader.cancel();
         } catch (error: unknown) {
@@ -38,8 +55,10 @@ export async function readAdmission(
           // upstream stream refuses cancellation.
           console.warn(
             error instanceof Error
-              ? "Admission body cancellation failed."
-              : "Unexpected admission body cancellation failure.",
+              ? label + " body cancellation failed."
+              : "Unexpected " +
+                  label.toLowerCase() +
+                  " body cancellation failure.",
           );
         }
         return [null, 413];
@@ -52,9 +71,7 @@ export async function readAdmission(
       bytes.set(chunk, offset);
       offset += chunk.length;
     }
-    const parsed = admissionRequestSchema.safeParse(
-      JSON.parse(decoder.decode(bytes)),
-    );
+    const parsed = schema.safeParse(JSON.parse(decoder.decode(bytes)));
     return parsed.success ? [parsed.data, null] : [null, 400];
   } catch {
     return [null, 400];

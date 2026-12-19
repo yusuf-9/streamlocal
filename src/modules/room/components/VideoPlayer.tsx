@@ -60,6 +60,7 @@ export default function VideoPlayer({
     playing,
     captions,
     subtitleError,
+    subtitleReference,
     error,
     blocked,
     buffering,
@@ -221,6 +222,7 @@ export default function VideoPlayer({
           {subtitleError && !error && (
             <p className="video-notice" role="status">
               Subtitles unavailable. Toggle them to retry.
+              {subtitleReference && " Error code: " + subtitleReference}
             </p>
           )}
         </div>

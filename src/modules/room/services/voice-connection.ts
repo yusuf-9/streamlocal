@@ -1,3 +1,4 @@
+import { reportError } from "@/common/services/error-reporting";
 import type { PublicSettings } from "@/shared/config/settings";
 import type { VoiceSession } from "@/shared/contracts/domain";
 import type { ErrorCode, Result } from "@/shared/contracts/http";
@@ -29,6 +30,8 @@ export interface VoiceView {
   status: VoiceStatus;
   capture: Capture;
   captureIssue: CaptureIssue | null;
+  captureReference?: string;
+  voiceReference?: string;
   muted: boolean;
   audioBlocked: boolean;
   subscriptionUnavailable: boolean;
@@ -154,7 +157,12 @@ export class VoiceConnection {
   private lastStatus: VoiceStatus | null = null;
   private view: Pick<
     VoiceView,
-    "status" | "capture" | "captureIssue" | "muted"
+    | "status"
+    | "capture"
+    | "captureIssue"
+    | "muted"
+    | "voiceReference"
+    | "captureReference"
   > = {
     status: "CONNECTING",
     capture: "pending",
@@ -204,6 +212,7 @@ export class VoiceConnection {
               this.patch({
                 capture: "unavailable",
                 captureIssue: "disconnected",
+                captureReference: reportError("microphone"),
               });
               this.enqueue();
             },
@@ -228,7 +237,11 @@ export class VoiceConnection {
           console.warn("Microphone capture failed.", error.name || "Error");
         else
           console.error("Microphone capture failed with an unexpected value.");
-        this.patch({ capture: "unavailable", captureIssue: issue });
+        this.patch({
+          capture: "unavailable",
+          captureIssue: issue,
+          captureReference: reportError("microphone", error),
+        });
         this.enqueue();
       },
     );
@@ -253,7 +266,7 @@ export class VoiceConnection {
     }
     this.retries = 0;
     this.connectionUncertain = true;
-    this.patch({ status: "RECONNECTING" });
+    this.patch({ status: "RECONNECTING", voiceReference: undefined });
     this.enqueue();
   }
 
@@ -339,7 +352,7 @@ export class VoiceConnection {
         if (this.stopped) return;
         logVoiceFailure("Voice negotiation failed.", error);
         this.connectionUncertain = true;
-        this.scheduleRecovery();
+        this.scheduleRecovery(error);
       }
     });
   }
@@ -382,7 +395,7 @@ export class VoiceConnection {
       if (this.peer !== peer || this.failurePending) return;
       if (peer.connectionState === "connected") {
         this.cancelSetup();
-        this.patch({ status: "CONNECTED" });
+        this.patch({ status: "CONNECTED", voiceReference: undefined });
         this.enqueue();
       } else if (
         peer.connectionState === "failed" ||
@@ -502,6 +515,7 @@ export class VoiceConnection {
         if (this.stopped) return;
         if (!(error instanceof VoiceSignalingError)) throw error;
         if (error.code === "FORBIDDEN") {
+          reportError("subscription", error);
           console.warn("Voice subscription was rejected.", error.code);
           this.subscriptionRetries.delete(publicationId);
           continue;
@@ -509,6 +523,7 @@ export class VoiceConnection {
         if (error.code !== "NOT_FOUND") throw error;
         console.warn("Voice subscription could not be restored.", error.code);
         const failures = (retry?.failures ?? 0) + 1;
+        if (failures === 1) reportError("subscription", error);
         this.subscriptionRetries.set(publicationId, {
           failures,
           nextAttempt:
@@ -657,7 +672,10 @@ export class VoiceConnection {
     if (this.initialExchange) return;
     this.initialExchange = true;
     if (peer.connectionState !== "connected")
-      this.setup = setTimeout(() => this.scheduleRecovery(), SETUP_TIMEOUT_MS);
+      this.setup = setTimeout(
+        () => this.scheduleRecovery({ name: "TimeoutError" }),
+        SETUP_TIMEOUT_MS,
+      );
   }
 
   private cancelSetup(): void {
@@ -665,11 +683,14 @@ export class VoiceConnection {
     this.setup = null;
   }
 
-  private scheduleRecovery(): void {
+  private scheduleRecovery(error?: unknown): void {
     if (this.stopped || this.recovery !== null || this.failurePending) return;
     this.cancelSetup();
     this.connectionUncertain = true;
-    this.patch({ status: "RECONNECTING" });
+    this.patch({
+      status: "RECONNECTING",
+      voiceReference: this.view.voiceReference ?? reportError("voice", error),
+    });
     if (this.retries >= this.dependencies.settings.maxVoiceRecoveryAttempts) {
       this.failurePending = true;
       this.patch({ status: "FAILED" });
@@ -711,6 +732,7 @@ export class VoiceConnection {
         if (error instanceof DOMException)
           console.warn("Remote audio playback failed.", error.name);
         else console.error("Remote audio playback failed.");
+        reportError("audio", error);
         this.blockedAudio.add(audio);
         this.emit();
       },

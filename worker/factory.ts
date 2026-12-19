@@ -11,6 +11,7 @@ import { CloudflareTurnstileVerifier } from "./services/turnstile";
 import type { WorkerBindings } from "./types";
 
 type RequestBindings = Record<string, unknown> & {
+  CLIENT_ERRORS?: D1Database;
   ASSETS: ServerDependencies["assets"];
   ROOMS: Pick<WorkerBindings["ROOMS"], "getByName">;
   JWT_SECRET: string;
@@ -45,6 +46,7 @@ function createServer(env: RequestBindings, options: WorkerOptions): Server {
   const clock = options.clock ?? Date.now;
   const config = new Config(env);
   return new Server({
+    clientErrors: env.CLIENT_ERRORS,
     assets: env.ASSETS,
     sessions: new SessionService(config.jwt.secret, clock),
     rooms: roomTransport(env.ROOMS),

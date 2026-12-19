@@ -1,3 +1,4 @@
+import { reportError, withReference } from "@/common/services/error-reporting";
 import type { RoomSnapshot } from "@/shared/contracts/domain";
 import type { PlaybackInput } from "@/shared/contracts/realtime";
 import {
@@ -18,6 +19,7 @@ export interface PlaybackView {
   playing: boolean;
   captions: boolean;
   subtitleError: boolean;
+  subtitleReference?: string;
   error: string;
   blocked: boolean;
   buffering: boolean;
@@ -223,11 +225,15 @@ export class PlaybackSession {
       this.media,
       this.options.path,
       this.options.token,
-      () => {
+      (subtitleReference) => {
         if (this.disposed) return;
         this.captionsCleanup?.();
         this.captionsCleanup = undefined;
-        this.patchView({ captions: false, subtitleError: true });
+        this.patchView({
+          captions: false,
+          subtitleError: true,
+          subtitleReference,
+        });
       },
     );
   }
@@ -350,12 +356,15 @@ export class PlaybackSession {
       if (this.disposed || this.generation !== id) return;
       this.intent = false;
       this.patchView({ playing: false });
+      const reference = reportError("play", reason);
       if (reason instanceof DOMException && reason.name === "NotAllowedError")
         this.patchView({ blocked: true });
       else
         this.patchView({
-          error:
+          error: withReference(
             "Video could not play. Retry playback or use a compatible browser.",
+            reference,
+          ),
         });
       this.report();
     });
@@ -395,7 +404,10 @@ export class PlaybackSession {
     this.bufferingTimer = setTimeout(() => {
       if (this.disposed) return;
       this.patchView({
-        error: "Video could not load in time. Check your connection and retry.",
+        error: withReference(
+          "Video could not load in time. Check your connection and retry.",
+          reportError("buffer"),
+        ),
       });
     }, BUFFERING_TIMEOUT_MS);
   }

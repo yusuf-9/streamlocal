@@ -6,7 +6,9 @@ import {
   SOCKET_PATH_PATTERN,
 } from "../../../src/shared/contracts/paths";
 
+import { CLIENT_ERRORS_PATH } from "../../../src/shared/contracts/client-errors";
 export type ApiRoute =
+  | { kind: "clientError" }
   | { kind: "socket"; roomId: string }
   | { kind: "membership"; roomId: string }
   | { kind: "media"; roomId: string; videoId: string; name: string }
@@ -17,6 +19,7 @@ export type ApiRoute =
  * Malformed identifiers still reach the edge for canonical validation errors.
  */
 export function apiRoute(path: string): ApiRoute | null {
+  if (path === CLIENT_ERRORS_PATH) return { kind: "clientError" };
   if (path === CREATE_AND_JOIN_PATH) return { kind: "admission" };
   const join = JOIN_PATH_PATTERN.exec(path);
   if (join) return { kind: "admission", roomId: join[1] };

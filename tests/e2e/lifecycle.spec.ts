@@ -159,7 +159,20 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
       };
     });
     await viewer.goto(invitation);
+    const delivery = viewer.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/client-errors") &&
+        response.request().postDataJSON().operation === "join",
+    );
     await admit(viewer, "ADA", "Join room");
+    const response = await delivery;
+    expect(response.status()).toBe(204);
+    const report = response.request().postDataJSON();
+    expect(report.rawError).toEqual({
+      code: "NAME_TAKEN",
+      message: "This display name is already in use.",
+    });
+    await expect(viewer.getByText("Error code: " + report.id)).toBeVisible();
     await expect(viewer.getByRole("alert")).toHaveText(
       "This display name is already in use.",
     );

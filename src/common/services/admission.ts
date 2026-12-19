@@ -1,3 +1,5 @@
+import { failureReferences } from "./fetch";
+import { reportError } from "./error-reporting";
 import type { RoomsApi } from "@/common/api/rooms";
 import type { RoomIdentity } from "@/common/services/identity";
 import { AdmissionChallengeError } from "@/common/services/turnstile";
@@ -53,8 +55,8 @@ interface AdmitInput {
 export type AdmissionAttemptResult =
   | { kind: "admitted"; admission: AdmissionResponse }
   | { kind: "unavailable" }
-  | { kind: "failed"; message: string }
-  | { kind: "timed-out" }
+  | { kind: "failed"; message: string; reference?: string }
+  | { kind: "timed-out"; reference?: string }
   | { kind: "cancelled" }
   | { kind: "busy" };
 
@@ -122,25 +124,42 @@ export class AdmissionService {
       const payload = { displayName: name.data, turnstileToken };
       deadline = this.requestDeadline();
       const signal = AbortSignal.any([controller.signal, deadline]);
-      const [admission, failure] =
+      const result =
         input.roomId === undefined
           ? await this.ports.roomsApi.create(payload, signal)
           : await this.ports.roomsApi.join(input.roomId, payload, signal);
       if (controller.signal.aborted) return { kind: "cancelled" };
-      if (deadline.aborted) return { kind: "timed-out" };
+      if (deadline.aborted)
+        return {
+          kind: "timed-out",
+          reference:
+            failureReferences.get(result) ??
+            reportError("api", deadline.reason),
+        };
+      const [admission, failure] = result;
       if (admission) return { kind: "admitted", admission };
       if (failure === "ROOM_UNAVAILABLE" && input.roomId !== undefined)
         return { kind: "unavailable" };
       return {
         kind: "failed",
+        reference: failureReferences.get(result),
         message: ERROR_MESSAGES[failure ?? "UNAVAILABLE"],
       };
     } catch (error: unknown) {
       if (controller.signal.aborted) return { kind: "cancelled" };
-      if (deadline?.aborted) return { kind: "timed-out" };
+      if (deadline?.aborted)
+        return {
+          kind: "timed-out",
+          reference: reportError("api", deadline.reason),
+        };
+      const reference = reportError("challenge", error);
       if (error instanceof AdmissionChallengeError)
-        return { kind: "failed", message: error.message };
-      return { kind: "failed", message: reportAdmissionFailure(error) };
+        return { kind: "failed", reference, message: error.message };
+      return {
+        kind: "failed",
+        reference,
+        message: reportAdmissionFailure(error),
+      };
     } finally {
       if (this.attempt === controller) this.attempt = null;
     }

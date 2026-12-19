@@ -1,0 +1,51 @@
+import { compiledAppVersion } from "../../../src/shared/config/build-settings";
+import { clientErrorSchema } from "../../../src/shared/contracts/client-errors";
+import { readBoundedJson } from "./admission";
+import { errorResponse } from "./errors";
+
+/**
+ * Reports may precede admission. Origin checking protects browser callers,
+ * but the entire report is still untrusted and conveys no identity.
+ */
+export async function storeClientError(
+  request: Request,
+  db: D1Database | undefined,
+  clock: () => number,
+) {
+  if (request.method !== "POST") return errorResponse("INVALID_INPUT", 405);
+  if (request.headers.get("Origin") !== new URL(request.url).origin)
+    return errorResponse("FORBIDDEN");
+  if (
+    request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase() !==
+    "application/json"
+  )
+    return errorResponse("INVALID_INPUT", 415);
+  const [event, status] = await readBoundedJson(
+    request,
+    4096,
+    clientErrorSchema,
+    "Client error",
+  );
+  if (!event) return errorResponse("INVALID_INPUT", status);
+  if (!db) return errorResponse("UNAVAILABLE");
+  await db
+    .prepare(
+      "INSERT INTO client_errors(id,received_at,release,payload) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",
+    )
+    .bind(event.id, clock(), compiledAppVersion(), JSON.stringify(event))
+    .run();
+  return new Response(null, {
+    status: 204,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
+/**
+ * The hourly trigger uses the indexed server receipt time, never client time.
+ */
+export async function purgeErrors(db: D1Database, now: number) {
+  await db
+    .prepare("DELETE FROM client_errors WHERE received_at <= ?")
+    .bind(now - 30 * 86400000)
+    .run();
+}

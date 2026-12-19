@@ -28,10 +28,10 @@ function roomStorage(browser: Window): Storage | null {
  */
 export function createBrowserDependencies(
   browser: Window & typeof globalThis,
+  http = new FetchAdapter(browser.fetch.bind(browser), browser.location.origin),
 ): AppDependencies {
   const origin = browser.location.origin;
   const identity = createRoomIdentity(roomStorage(browser));
-  const http = new FetchAdapter(browser.fetch.bind(browser), origin);
 
   return {
     roomsApi: new RoomsApi(http, identity),

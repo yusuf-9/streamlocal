@@ -1,8 +1,16 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "streamlocal-development",
+  "d1_databases": [
+    {
+      "binding": "CLIENT_ERRORS",
+      "database_name": "streamlocal-errors-development",
+      "database_id": "37a5a5f5-366d-45cb-bef5-cc4e34ff91a0",
+    },
+  ],
   "main": "./worker/index.ts",
   "compatibility_date": "2026-12-09",
+  "triggers": { "crons": ["17 * * * *"] },
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "./dist/client/client",
@@ -65,6 +73,13 @@
   "env": {
     "development": {
       "name": "streamlocal-development",
+      "d1_databases": [
+        {
+          "binding": "CLIENT_ERRORS",
+          "database_name": "streamlocal-errors-development",
+          "database_id": "37a5a5f5-366d-45cb-bef5-cc4e34ff91a0",
+        },
+      ],
       "vars": {
         "APP_SETTINGS": {
           "TURNSTILE_SITE_KEY": "0x4AAAAAAGpfCTERCByMIkJk",
@@ -87,6 +102,13 @@
     },
     "production": {
       "name": "streamlocal-production",
+      "d1_databases": [
+        {
+          "binding": "CLIENT_ERRORS",
+          "database_name": "streamlocal-errors-production",
+          "database_id": "b38444a8-3bc3-4259-87f8-e251bccfc1b9",
+        },
+      ],
       "vars": {
         "APP_SETTINGS": {
           "APP_ENV": "production",

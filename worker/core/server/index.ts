@@ -6,6 +6,7 @@ import {
   publicPages,
 } from "../../../src/shared/contracts/paths";
 import { readBearer, readSocketOffer } from "../auth";
+import { storeClientError } from "./client-errors";
 import { errorResponse } from "./errors";
 import { readAdmission, admitParticipant } from "./admission";
 import { prepareMediaRedirect } from "./media";
@@ -42,6 +43,12 @@ export class Server {
     route: ApiRoute | null,
   ): Promise<Response> {
     if (!route) return publicResponse(request, this.dependencies.assets);
+    if (route.kind === "clientError")
+      return storeClientError(
+        request,
+        this.dependencies.clientErrors,
+        this.dependencies.clock,
+      );
     if (request.method !== (route.kind === "admission" ? "POST" : "GET"))
       return errorResponse("INVALID_INPUT", 405);
     if (

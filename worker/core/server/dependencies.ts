@@ -28,6 +28,7 @@ export interface RoomTransport {
 }
 
 export interface ServerDependencies {
+  clientErrors?: D1Database;
   assets: Pick<Fetcher, "fetch">;
   sessions: SessionService;
   rooms: RoomTransport;

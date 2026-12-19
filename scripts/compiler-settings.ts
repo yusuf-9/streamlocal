@@ -83,6 +83,7 @@ export function versionDefines() {
  */
 export function workerDefines(target: DeploymentTarget) {
   return {
+    ...versionDefines(),
     __STREAMLOCAL_WORKER_CONFIG__: JSON.stringify(deploymentSettings(target)),
   };
 }

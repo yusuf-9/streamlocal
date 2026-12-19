@@ -23,12 +23,14 @@ export function useAdmission(options: Options): {
   challenge: React.RefObject<HTMLDivElement | null>;
   pending: boolean;
   error: string | null;
+  reference?: string;
   submit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
 } {
   const dependencies = useContext(DependencyContext);
   const challenge = useRef<HTMLDivElement>(null);
   const service = useRef<AdmissionService | null>(null);
   const [pending, setPending] = useState(false);
+  const [reference, setReference] = useState<string>();
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -52,6 +54,7 @@ export function useAdmission(options: Options): {
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (pending) return;
+    setReference(undefined);
     const name = displayNameSchema.safeParse(
       new FormData(event.currentTarget).get("displayName"),
     );
@@ -85,15 +88,18 @@ export function useAdmission(options: Options): {
       )
         return;
       setPending(false);
-      if (result.kind === "timed-out")
+      if (result.kind === "timed-out") {
+        setReference(result.reference);
         setError(
           "Admission timed out. Your room entry could not be confirmed.",
         );
-      else if (result.kind === "admitted") options.admitted(result.admission);
+      } else if (result.kind === "admitted") options.admitted(result.admission);
       else if (result.kind === "unavailable" && options.unavailable)
         options.unavailable();
-      else if (result.kind === "failed") setError(result.message);
-      else setError("This room is unavailable.");
+      else if (result.kind === "failed") {
+        setReference(result.reference);
+        setError(result.message);
+      } else setError("This room is unavailable.");
     } catch (error: unknown) {
       if (service.current !== admission) return;
       setPending(false);
@@ -101,5 +107,5 @@ export function useAdmission(options: Options): {
     }
   }
 
-  return { challenge, pending, error, submit };
+  return { challenge, pending, error, reference, submit };
 }

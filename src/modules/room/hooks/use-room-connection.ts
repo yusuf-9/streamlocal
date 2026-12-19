@@ -1,3 +1,4 @@
+import { withReference } from "@/common/services/error-reporting";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
@@ -197,7 +198,7 @@ function presentChatNotice(notice: ChatServiceNotice): void {
       toast.error(ERROR_MESSAGES.CHAT_INVALID);
       return;
     case "send-failed":
-      toast.error(ERROR_MESSAGES[notice.code]);
+      toast.error(withReference(ERROR_MESSAGES[notice.code], notice.reference));
   }
 }
 

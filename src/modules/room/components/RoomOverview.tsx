@@ -107,6 +107,8 @@ export default function RoomOverview({
             <p className="room-notice">
               Video and chat are still available while the voice connection is
               unavailable.
+              {voice.view.voiceReference &&
+                " Error code: " + voice.view.voiceReference}
             </p>
           )}
           {voice.view?.audioBlocked && (
@@ -121,6 +123,8 @@ export default function RoomOverview({
           {voice.view?.capture === "unavailable" && (
             <p className="room-notice" role="status">
               {microphoneNotice(voice.view.captureIssue)}
+              {voice.view.captureReference &&
+                " Error code: " + voice.view.captureReference}
             </p>
           )}
         </div>

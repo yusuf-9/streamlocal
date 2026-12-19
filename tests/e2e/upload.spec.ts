@@ -560,3 +560,47 @@ test.describe("touch fullscreen", () => {
     }
   });
 });
+
+test("a fatal HLS error shows the same reference stored by the Worker", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("No origin");
+  await mockChallenge(context, baseURL);
+  await page.route("https://fixture.r2.cloudflarestorage.com/**", (route) =>
+    route.fulfill({
+      status: 200,
+      headers: { "Access-Control-Allow-Origin": "*" },
+    }),
+  );
+  await page.route("**/media/playlist.m3u8", (route) =>
+    route.fulfill({ status: 403, body: "private response" }),
+  );
+  await page.goto("/");
+  await admit(page, "Ada", "Create room");
+  await page
+    .getByLabel("Choose video")
+    .setInputFiles("tests/e2e/fixtures/silent.mp4");
+  const delivery = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/client-errors") &&
+      response.request().postDataJSON().operation === "hls",
+  );
+  await page.getByRole("button", { name: "Start upload" }).click();
+  const response = await delivery;
+  expect(response.status()).toBe(204);
+  const event = response.request().postDataJSON();
+  expect(event.rawError).toMatchObject({
+    fatal: true,
+    type: "networkError",
+    details: "manifestLoadError",
+    response: { code: 403 },
+  });
+  expect(JSON.stringify(event)).not.toMatch(
+    /private response|playlist\.m3u8|Bearer|https?:/,
+  );
+  await expect(page.getByRole("alert")).toContainText(
+    "Error code: " + event.id,
+  );
+});

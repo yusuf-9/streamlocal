@@ -1,3 +1,4 @@
+import { reportError } from "@/common/services/error-reporting";
 import type { StoreApi } from "zustand/vanilla";
 import { isChatBodyValid } from "@/shared/chat/body";
 import type { ChatMessage } from "@/shared/contracts/domain";
@@ -11,7 +12,7 @@ import type { RoomState } from "../store/room.store";
 export type ChatServiceNotice =
   | { type: "unavailable" }
   | { type: "invalid" }
-  | { type: "send-failed"; code: ErrorCode };
+  | { type: "send-failed"; code: ErrorCode; reference?: string };
 
 interface ChatServiceOptions {
   store: StoreApi<RoomState>;
@@ -105,18 +106,24 @@ export class ChatService {
 
   private fail(clientMessageId: string, code: ErrorCode): void {
     this.options.store.getState().failChat(clientMessageId);
+    const reference = reportError("chat", { code });
     console.warn("Chat message failed.", code);
-    this.options.onNotice({ type: "send-failed", code });
+    this.options.onNotice({ type: "send-failed", code, reference });
   }
 
   private failUnexpected(clientMessageId: string, error: unknown): void {
     this.options.store.getState().failChat(clientMessageId);
+    const reference = reportError("chat", error);
     if (error instanceof Error)
       console.error(
         "Chat message failed with an unexpected error.",
         error.name || "Error",
       );
     else console.error("Chat message failed with an unexpected value.");
-    this.options.onNotice({ type: "send-failed", code: "UNAVAILABLE" });
+    this.options.onNotice({
+      type: "send-failed",
+      reference,
+      code: "UNAVAILABLE",
+    });
   }
 }
