@@ -96,6 +96,8 @@ When host disconnects, authoritative state remains and PLAYING position advances
 
 ## 8. Voice session
 
+One participant voice summary covers an optional microphone transport and a separate receiving transport for each remote publication. A receiver failure can affect only one speaker while other audio continues.
+
 | State        | Meaning                                             |
 | ------------ | --------------------------------------------------- |
 | CONNECTING   | Establishing voice                                  |

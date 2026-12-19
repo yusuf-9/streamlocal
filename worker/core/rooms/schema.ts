@@ -103,6 +103,25 @@ export const roomMigrations = [
       "ALTER TABLE uploads ADD COLUMN sweep_at INTEGER",
     ],
   },
+  {
+    version: 5,
+    statements: [
+      "DROP TABLE voice_subscriptions",
+      "DELETE FROM voice_sessions WHERE sfu_session_id IS NOT NULL",
+      "ALTER TABLE voice_sessions DROP COLUMN awaiting_answer",
+      `CREATE TABLE voice_subscriptions (
+        participant_id TEXT NOT NULL REFERENCES voice_sessions(participant_id),
+        publisher_id TEXT NOT NULL REFERENCES participants(id),
+        publication_id TEXT NOT NULL,
+        subscription_id TEXT NOT NULL,
+        sfu_session_id TEXT NOT NULL,
+        mid TEXT,
+        awaiting_answer INTEGER NOT NULL CHECK (awaiting_answer IN (0,1)),
+        PRIMARY KEY (participant_id,publication_id),
+        UNIQUE (participant_id,publisher_id)
+      )`,
+    ],
+  },
 ] as const;
 
 export const currentRoomSchemaVersion =

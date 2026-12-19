@@ -11,6 +11,7 @@ import {
   timestampSchema,
   type Room,
 } from "../../../src/shared/contracts/domain";
+import { CleanupRepository } from "./cleanup-repository";
 import { currentRoomSchemaVersion, roomMigrations } from "./schema";
 
 export interface InitialRoom {
@@ -104,10 +105,50 @@ export class RoomRepository {
     const sql = this.storage.sql;
     for (const migration of roomMigrations) {
       if (migration.version <= version) continue;
+      if (migration.version === 5) this.retireSharedVoiceSessions();
       for (const statement of migration.statements) sql.exec(statement);
       sql.exec(
         "INSERT INTO schema_migrations (version) VALUES (?)",
         migration.version,
+      );
+    }
+  }
+
+  /**
+   * Version 5 cannot reuse a shared transport as a dedicated receiver.
+   * Journal all old mids and uncertain allocations before dropping the mappings.
+   */
+  private retireSharedVoiceSessions(): void {
+    const sql = this.storage.sql;
+    const cleanup = new CleanupRepository(sql, () => crypto.randomUUID());
+    const sessions = sql
+      .exec<{
+        participant_id: string;
+        sfu_session_id: string;
+        audio_mid: string | null;
+        pending_track_id: string | null;
+        awaiting_answer: number;
+        updated_at: number;
+      }>("SELECT * FROM voice_sessions WHERE sfu_session_id IS NOT NULL")
+      .toArray();
+    for (const row of sessions) {
+      const mids = sql
+        .exec<{ mid: string }>(
+          "SELECT mid FROM voice_subscriptions WHERE participant_id=?",
+          row.participant_id,
+        )
+        .toArray()
+        .map(({ mid }) => mid);
+      if (row.audio_mid) mids.push(row.audio_mid);
+      cleanup.queueVoice(
+        {
+          sessionId: row.sfu_session_id,
+          mids,
+          pendingTrackId: row.awaiting_answer
+            ? undefined
+            : (row.pending_track_id ?? undefined),
+        },
+        row.updated_at,
       );
     }
   }

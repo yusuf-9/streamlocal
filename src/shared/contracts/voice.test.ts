@@ -46,3 +46,27 @@ test("speaking flags and permanent provider credentials are absent from voice co
     ),
   ).not.toBeNull();
 });
+
+test("receiver creation, removal and answers require a scoped attempt and reject SFU IDs", () => {
+  const publicationId = crypto.randomUUID();
+  const participantId = crypto.randomUUID();
+  const subscriptionId = crypto.randomUUID();
+  for (const [type, payload] of [
+    ["voice.subscribe", { participantId, publicationId, remove: false }],
+    ["voice.subscribe", { participantId, publicationId, remove: true }],
+    [
+      "voice.renegotiate",
+      { publicationId, description: { type: "answer", sdp: "answer" } },
+    ],
+  ] as const) {
+    expect(parseClientFrame(frame(type, payload)).ok).toBe(false);
+    expect(
+      parseClientFrame(frame(type, { ...payload, subscriptionId })).ok,
+    ).toBe(true);
+    expect(
+      parseClientFrame(
+        frame(type, { ...payload, subscriptionId, sessionId: "foreign" }),
+      ).ok,
+    ).toBe(false);
+  }
+});

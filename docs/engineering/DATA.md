@@ -101,12 +101,13 @@ Initialize one record on room creation. Persist host commands, host reassignment
 | publication_id        | TEXT    | Nullable UUID; also the SFU track name      |
 | audio_mid             | TEXT    | Nullable; required for forced closure       |
 | pending_track_id      | TEXT    | Nullable UUID of an unresolved allocation   |
-| awaiting_answer       | INTEGER | Boolean                                     |
 | status                | TEXT    | CONNECTING, CONNECTED, RECONNECTING, FAILED |
 | mic_status            | TEXT    | UNAVAILABLE, MUTED, UNMUTED                 |
 | updated_at            | INTEGER |                                             |
 
-At most one record per participant. `voice_subscriptions` stores the participant and publication key together with its receiving mid, which is scoped to the receiver's SFU session. These locators allow subscription deduplication and forced closure. Version 2 adds both tables transactionally to existing recognized databases. Version 3 adds the pending track locator. A lookup of a missing room stays read-only. Departing participants' voice rows and subscriptions are deleted. A durable SFU cleanup task retains the retired session ID, its known mids and the publication UUID of any unresolved allocation. When inspection discovers the allocated mids, the task stores them and clears the unresolved UUID before external closure. The snapshot maps to the public voice session and does not include provider session IDs, SDP, ICE candidates or TURN credentials. Speaking detection is entirely client-side.
+Each participant has at most one voice summary. Its SFU fields belong only to the microphone. A listener can have a summary without a publisher session. Schema version 5 journals legacy shared tracks for closure and removes their provider mappings before installing the per-stream table.
+
+`voice_subscriptions` uses the composite key `(participant_id, publication_id)` and a unique constraint on `(participant_id, publisher_id)`. It stores the receiver attempt UUID `subscription_id`, private `sfu_session_id`, nullable receiving `mid` and Boolean `awaiting_answer`. A null mid records an unresolved allocation. A mid belongs to that SFU session only. A lookup of a missing room stays read-only. Departing participants' voice rows and subscriptions are deleted. A durable SFU cleanup task retains the retired session ID, its known mids and the publication UUID of any unresolved allocation. When inspection discovers the allocated mids, the task stores them and clears the unresolved UUID before external closure. The snapshot maps to the public voice session and does not include provider session IDs, SDP, ICE candidates or TURN credentials. Speaking detection is entirely client-side.
 
 ## R2 object keys (93)
 

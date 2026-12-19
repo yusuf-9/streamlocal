@@ -270,7 +270,7 @@ function installVoiceMedia(getUserMedia: () => Promise<MediaStream>): void {
 
 type VoiceFixtureResult = [
   { type: string; payload: unknown } | null,
-  "NOT_FOUND" | "UNAVAILABLE" | null,
+  "NOT_FOUND" | "UNAVAILABLE" | "FORBIDDEN" | null,
 ];
 
 function voiceSession(
@@ -351,7 +351,7 @@ function successfulSignaling(sent: VoiceRequest[]) {
   };
 }
 
-test("waits for a publication after microphone denial and reuses the listening session for capture", async () => {
+test("waits for a publication after microphone denial and keeps the listening session during capture", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   let allowed = false;
   const track = new FixtureTrack();
@@ -373,18 +373,15 @@ test("waits for a publication after microphone denial and reuses the listening s
       }),
     ),
   );
-  await vi.waitFor(() => expect(peers).toHaveLength(1));
-  expect(sent.map(({ type }) => type)).toEqual(["voice.turn.credentials"]);
+  expect(peers).toHaveLength(0);
+  expect(sent).toEqual([]);
   voice.synchronize(true, [session(remoteId, publicationId)]);
   await vi.waitFor(() =>
     expect(updates.at(-1)?.subscribedParticipantIds.has(remoteId)).toBe(true),
   );
-  expect(sent.slice(0, 4).map(({ type }) => type)).toEqual([
-    "voice.turn.credentials",
-    "voice.connect",
-    "voice.subscribe",
-    "voice.renegotiate",
-  ]);
+  expect(
+    sent.map(({ type }) => type).filter((type) => type !== "voice.status"),
+  ).toEqual(["voice.turn.credentials", "voice.subscribe", "voice.renegotiate"]);
   expect(sent.some(({ type }) => type === "voice.publish")).toBe(false);
   expect(peers).toHaveLength(1);
 
@@ -394,7 +391,8 @@ test("waits for a publication after microphone denial and reuses the listening s
     expect(sent.filter(({ type }) => type === "voice.publish")).toHaveLength(1),
   );
   expect(sent.filter(({ type }) => type === "voice.connect")).toHaveLength(1);
-  expect(peers).toHaveLength(1);
+  expect(peers).toHaveLength(2);
+  expect(peers[0].close).not.toHaveBeenCalled();
   expect(updates.at(-1)).toEqual(
     expect.objectContaining({ capture: "available", published: true }),
   );
@@ -405,7 +403,7 @@ test("waits for a publication after microphone denial and reuses the listening s
   voice.dispose();
 });
 
-test("can subscribe while permission is pending and publish later on the same peer", async () => {
+test("can subscribe while permission is pending and publish later on a different peer", async () => {
   vi.useFakeTimers();
   let grant!: (stream: MediaStream) => void;
   installVoiceMedia(
@@ -419,7 +417,7 @@ test("can subscribe while permission is pending and publish later on the same pe
   const voice = voiceSession(successfulSignaling(sent), updates);
   voice.synchronize(true, []);
   await vi.advanceTimersByTimeAsync(0);
-  expect(sent.map(({ type }) => type)).toEqual(["voice.turn.credentials"]);
+  expect(sent).toEqual([]);
   voice.synchronize(true, [session(remoteId, publicationId)]);
   await vi.advanceTimersByTimeAsync(0);
   expect(updates.at(-1)?.subscribedParticipantIds.has(remoteId)).toBe(true);
@@ -431,12 +429,13 @@ test("can subscribe while permission is pending and publish later on the same pe
       .filter((type) => type !== "voice.mute" && type !== "voice.status"),
   ).toEqual([
     "voice.turn.credentials",
-    "voice.connect",
     "voice.subscribe",
     "voice.renegotiate",
+    "voice.turn.credentials",
+    "voice.connect",
     "voice.publish",
   ]);
-  expect(peers).toHaveLength(1);
+  expect(peers).toHaveLength(2);
   expect(updates.at(-1)?.subscribedParticipantIds.has(remoteId)).toBe(true);
   voice.dispose();
 });
@@ -544,13 +543,14 @@ test("keeps mute across a publication snapshot update without replacing the peer
     expect(updates.at(-1)?.subscribedParticipantIds.has(remoteId)).toBe(true),
   );
   expect(updates.at(-1)?.muted).toBe(true);
-  expect(peers).toHaveLength(1);
+  expect(peers).toHaveLength(2);
+  expect(peers[0].close).not.toHaveBeenCalled();
   expect(sent.filter(({ type }) => type === "voice.connect")).toHaveLength(1);
   voice.dispose();
 });
 
 test.each(["snapshot", "gathering"])(
-  "prioritizes incoming audio during %s and keeps capture",
+  "receives independently during %s and keeps capture",
   async (phase) => {
     vi.useFakeTimers();
     const track = new FixtureTrack();
@@ -578,7 +578,11 @@ test.each(["snapshot", "gathering"])(
     voice.synchronize(true, remote);
     await vi.advanceTimersByTimeAsync(0);
     if (phase === "gathering") {
-      expect(peers[0].close).toHaveBeenCalledOnce();
+      expect(peers[0].close).not.toHaveBeenCalled();
+      expect(updates.at(-1)?.subscribedParticipantIds.has(remoteId)).toBe(true);
+      expect(sent.some((command) => command.type === "voice.connect")).toBe(
+        false,
+      );
       expect(peers[1].getConfiguration().iceServers).toEqual([
         { urls: "stun:fixture.invalid" },
       ]);
@@ -587,18 +591,22 @@ test.each(["snapshot", "gathering"])(
       await vi.advanceTimersByTimeAsync(0);
       expect(track.enabled).toBe(false);
     }
-    expect(peers).toHaveLength(phase === "gathering" ? 2 : 1);
+    expect(peers).toHaveLength(2);
     expect(
       sent
-        .map(({ type }) => type)
-        .filter((type) => type !== "voice.mute" && type !== "voice.status"),
-    ).toEqual([
-      "voice.turn.credentials",
-      "voice.connect",
-      "voice.subscribe",
-      "voice.renegotiate",
-      "voice.publish",
-    ]);
+        .filter(
+          ({ type }) => type === "voice.connect" || type === "voice.publish",
+        )
+        .map(({ type }) => type),
+    ).toEqual(["voice.connect", "voice.publish"]);
+    expect(
+      sent
+        .filter(
+          ({ type }) =>
+            type === "voice.subscribe" || type === "voice.renegotiate",
+        )
+        .map(({ type }) => type),
+    ).toEqual(["voice.subscribe", "voice.renegotiate"]);
     expect(updates.at(-1)?.subscribedParticipantIds.has(remoteId)).toBe(true);
     expect(updates.at(-1)?.published).toBe(true);
     expect(updates.some((view) => view.status === "RECONNECTING")).toBe(false);
@@ -608,7 +616,7 @@ test.each(["snapshot", "gathering"])(
   },
 );
 
-test("a submitted publication finishes before a new subscription", async () => {
+test("a subscription completes while a publication is awaiting its answer", async () => {
   vi.useFakeTimers();
   installVoiceMedia(
     async () =>
@@ -633,13 +641,16 @@ test("a submitted publication finishes before a new subscription", async () => {
     "voice.turn.credentials",
     "voice.connect",
     "voice.publish",
+    "voice.turn.credentials",
+    "voice.subscribe",
+    "voice.renegotiate",
   ]);
   release();
   await vi.advanceTimersByTimeAsync(0);
   expect(sent.filter(({ type }) => type === "voice.renegotiate")).toHaveLength(
     1,
   );
-  expect(peers).toHaveLength(1);
+  expect(peers).toHaveLength(2);
   voice.dispose();
 });
 
@@ -802,3 +813,127 @@ test("releases capture, playback and the peer connection on disposal", async () 
   voice.synchronize(true, []);
   expect(updates).toHaveLength(updatesAfterDispose);
 });
+
+test("two receiving peers isolate identical mids and recover independently of the microphone", async () => {
+  vi.useFakeTimers();
+  const track = new FixtureTrack();
+  installVoiceMedia(
+    async () => new FixtureStream([track]) as unknown as MediaStream,
+  );
+  const sent: VoiceRequest[] = [];
+  const updates: VoiceView[] = [];
+  const voice = voiceSession(successfulSignaling(sent), updates);
+  voice.synchronize(true, []);
+  await vi.advanceTimersByTimeAsync(0);
+  const other = crypto.randomUUID();
+  voice.synchronize(true, [
+    session(remoteId, publicationId),
+    session(other, crypto.randomUUID()),
+  ]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(peers).toHaveLength(3);
+  expect(updates.at(-1)?.subscribedParticipantIds).toEqual(
+    new Set([remoteId, other]),
+  );
+  const [mic, first, second] = peers;
+  first.connectionState = "failed";
+  first.dispatchEvent(new Event("connectionstatechange"));
+  await vi.advanceTimersByTimeAsync(settings.voiceRecoveryIntervalMs);
+  expect(peers).toHaveLength(4);
+  expect(first.close).toHaveBeenCalledOnce();
+  expect(mic.close).not.toHaveBeenCalled();
+  expect(second.close).not.toHaveBeenCalled();
+  expect(
+    sent.filter((command) => command.type === "voice.publish"),
+  ).toHaveLength(1);
+  expect(updates.at(-1)?.subscribedParticipantIds).toEqual(
+    new Set([remoteId, other]),
+  );
+  mic.connectionState = "failed";
+  mic.dispatchEvent(new Event("connectionstatechange"));
+  await vi.advanceTimersByTimeAsync(settings.voiceRecoveryIntervalMs);
+  expect(
+    sent.filter((command) => command.type === "voice.publish"),
+  ).toHaveLength(2);
+  expect(second.close).not.toHaveBeenCalled();
+  expect(peers[3].close).not.toHaveBeenCalled();
+  expect(track.stop).not.toHaveBeenCalled();
+  voice.dispose();
+  for (const peer of peers) expect(peer.close).toHaveBeenCalledOnce();
+});
+
+test("signals nineteen independent receivers within the room request budget", async () => {
+  vi.useFakeTimers();
+  installVoiceMedia(() => new Promise<MediaStream>(() => {}));
+  const sent: VoiceRequest[] = [];
+  const updates: VoiceView[] = [];
+  const signal = successfulSignaling(sent);
+  let active = 0;
+  let peak = 0;
+  const voice = voiceSession(async (command) => {
+    active++;
+    peak = Math.max(active, peak);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    active--;
+    return signal(command);
+  }, updates);
+  voice.synchronize(
+    true,
+    Array.from({ length: 19 }, () =>
+      session(crypto.randomUUID(), crypto.randomUUID()),
+    ),
+  );
+  await vi.advanceTimersByTimeAsync(500);
+  expect(peak).toBeLessThan(16);
+  expect(peak).toBeGreaterThan(1);
+  expect(peers).toHaveLength(19);
+  expect(updates.at(-1)?.subscribedParticipantIds.size).toBe(19);
+  expect(sent.filter((c) => c.type === "voice.renegotiate")).toHaveLength(19);
+  voice.dispose();
+});
+
+test.each(["offline", "unexpected", "denied"])(
+  "handles a %s receiver cleanup failure without dropping the publisher",
+  async (mode) => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    installVoiceMedia(
+      async () =>
+        new FixtureStream([new FixtureTrack()]) as unknown as MediaStream,
+    );
+    const sent: VoiceRequest[] = [];
+    const signal = successfulSignaling(sent);
+    const updates: VoiceView[] = [];
+    const removals: VoiceRequest[] = [];
+    const voice = voiceSession(async (command) => {
+      if (command.type === "voice.subscribe" && command.payload.remove) {
+        removals.push(command);
+        if (removals.length === 1) {
+          if (mode === "unexpected") throw "private";
+          if (mode === "denied") return [null, "FORBIDDEN"];
+          return [null, "UNAVAILABLE"];
+        }
+      }
+      return signal(command);
+    }, updates);
+    voice.synchronize(true, [session(remoteId, publicationId)]);
+    await vi.advanceTimersByTimeAsync(0);
+    voice.synchronize(true, []);
+    await vi.advanceTimersByTimeAsync(0);
+    if (mode === "offline") voice.synchronize(false, []);
+    await vi.advanceTimersByTimeAsync(settings.voiceRecoveryIntervalMs);
+    if (mode === "offline") {
+      expect(removals).toHaveLength(1);
+      voice.synchronize(true, []);
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(removals).toHaveLength(mode === "denied" ? 1 : 2);
+    if (mode !== "denied") expect(removals[0]).toEqual(removals[1]);
+    expect(updates.at(-1)?.published).toBe(true);
+    expect(updates.at(-1)?.subscribedParticipantIds.size).toBe(0);
+    expect(sent.filter((c) => c.type === "voice.publish")).toHaveLength(1);
+    voice.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);

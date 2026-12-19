@@ -56,9 +56,14 @@ const voiceRequests = {
   "voice.subscribe": z.strictObject({
     participantId: uuidSchema,
     publicationId: uuidSchema,
+    subscriptionId: uuidSchema,
     remove: z.boolean(),
   }),
-  "voice.renegotiate": z.strictObject({ description: voiceAnswerSchema }),
+  "voice.renegotiate": z.strictObject({
+    publicationId: uuidSchema,
+    subscriptionId: uuidSchema,
+    description: voiceAnswerSchema,
+  }),
   "voice.turn.credentials": emptyPayload,
   "voice.mute": z.strictObject({ micStatus: micStatusSchema }),
   "voice.status": z.strictObject({ status: voiceStatusSchema }),

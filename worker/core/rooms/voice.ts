@@ -11,7 +11,11 @@ import {
 import type { TurnCredentialService } from "../../services/turn";
 import type { CleanupRepository } from "./cleanup-repository";
 import type { RoomRepository } from "./repository";
-import type { VoiceRepository, StoredVoiceSession } from "./voice-repository";
+import type {
+  VoiceRepository,
+  StoredVoiceSession,
+  StoredReceiver,
+} from "./voice-repository";
 
 export interface VoiceProviders {
   sfu(): RealtimeSfuService;
@@ -37,7 +41,7 @@ interface CommandContext {
 
 /**
  * Validates the publication offer's media intent before forwarding it. A room
- * microphone may send one audio mid. Existing receivers may remain in SDP.
+ * microphone publishes exactly one sending audio section.
  */
 function isMicrophoneOffer(sdp: string, mid: string): boolean {
   const lines = sdp.split(/\r?\n/u);
@@ -46,23 +50,20 @@ function isMicrophoneOffer(sdp: string, mid: string): boolean {
     if (line.startsWith("m=")) media.push([]);
     if (media.length > 0) media[media.length - 1].push(line);
   }
-  let publishing = 0;
-  for (const section of media) {
-    const [kind, port] = section[0].split(/\s+/u);
-    if (kind !== "m=audio") return false;
-    if (port === "0") continue;
-    const direction = section.find((line) =>
-      /^a=(sendrecv|sendonly|recvonly|inactive)$/u.test(line),
-    );
-    if (direction === "a=recvonly" || direction === "a=inactive") continue;
-    if (!section.includes(`a=mid:${mid}`)) return false;
-    publishing += 1;
-  }
-  return publishing === 1;
+  if (media.length !== 1) return false;
+  const [section] = media;
+  const [kind, port] = section[0].split(/\s+/u);
+  return (
+    kind === "m=audio" &&
+    port !== "0" &&
+    section.includes(`a=mid:${mid}`) &&
+    !section.includes("a=recvonly") &&
+    !section.includes("a=inactive")
+  );
 }
 
 /**
- * Maps authenticated voice commands to one provider session per participant.
+ * Routes each authenticated stream to its own provider session.
  * Each request rechecks the socket after a provider await. Subscription and
  * retirement ownership are resolved through the room's SQLite projections.
  */
@@ -96,17 +97,34 @@ export class RoomVoice {
   retire(participantId: string, now: number): ServerMessage[] {
     const session = this.sessions.find(participantId);
     if (!session) return [];
-    const mids = this.sessions.remove(session);
+    for (const receiver of this.sessions.receivers(participantId))
+      this.retireReceiver(receiver, now);
+    this.sessions.remove(participantId);
+    return this.retirePublisher(session, now);
+  }
+
+  private retireReceiver(receiver: StoredReceiver, now: number): void {
+    if (!this.sessions.dropReceiver(receiver)) return;
+    this.cleanup.queueVoice(
+      {
+        sessionId: receiver.sessionId,
+        mids: receiver.mid ? [receiver.mid] : [],
+        pendingTrackId: receiver.mid ? undefined : receiver.publicationId,
+      },
+      now,
+    );
+  }
+
+  private retirePublisher(
+    session: StoredVoiceSession,
+    now: number,
+  ): ServerMessage[] {
     if (session.sessionId)
       this.cleanup.queueVoice(
         {
           sessionId: session.sessionId,
-          mids,
-          // An abandoned negotiation with a known mid already queued its
-          // closure. Only uncertain allocation still requires inspection.
-          pendingTrackId: session.awaitingAnswer
-            ? undefined
-            : (session.pendingTrackId ?? undefined),
+          mids: session.mid ? [session.mid] : [],
+          pendingTrackId: session.pendingTrackId ?? undefined,
         },
         now,
       );
@@ -125,7 +143,7 @@ export class RoomVoice {
   }
 
   /**
-   * Admits one mutation at a time across hibernation callbacks. An outstanding
+   * Admits one mutation per stream across hibernation callbacks. An outstanding
    * SFU offer is recorded without retaining its SDP, fencing later mutations
    * until the client answers or replaces the connection.
    */
@@ -134,12 +152,19 @@ export class RoomVoice {
     context: CommandContext,
   ): Promise<VoiceOutcome> {
     const { participantId } = context;
-    if (this.busy.has(participantId)) return [null, "busy"];
-    this.busy.add(participantId);
+    const scope =
+      command.type === "voice.subscribe" || command.type === "voice.renegotiate"
+        ? command.payload.publicationId
+        : command.type === "voice.turn.credentials"
+          ? "turn"
+          : "publisher";
+    const key = participantId + ":" + scope;
+    if (this.busy.has(key)) return [null, "busy"];
+    this.busy.add(key);
     try {
       return await this.dispatch(command, context);
     } finally {
-      this.busy.delete(participantId);
+      this.busy.delete(key);
     }
   }
 
@@ -150,6 +175,10 @@ export class RoomVoice {
     const { requestId } = command;
     if (command.type === "voice.turn.credentials")
       return this.credentials(requestId, context);
+    if (command.type === "voice.subscribe")
+      return this.subscribe(command, context);
+    if (command.type === "voice.renegotiate")
+      return this.renegotiate(command, context);
     const session = this.sessions.find(context.participantId);
     if (command.type === "voice.connect")
       return this.connect(requestId, context, session);
@@ -164,21 +193,15 @@ export class RoomVoice {
       );
       return [{ type: "voice.status.updated", requestId, payload }, null];
     }
-    if (!session?.sessionId) return [null, "missing-session"];
+    if (!session) return [null, "missing-session"];
     if (command.type === "voice.status" || command.type === "voice.mute")
       return this.assign(command, session, context);
+    if (!session.sessionId) return [null, "missing-session"];
     // Negotiation must wait until the session is replaced or the allocation
     // is definitively resolved. Status and mute do not touch SDP.
     if (session.pendingTrackId) return [null, "pending-track"];
     const connected = { ...session, sessionId: session.sessionId };
-    switch (command.type) {
-      case "voice.publish":
-        return this.publish(command, connected, context);
-      case "voice.subscribe":
-        return this.subscribe(command, connected, context);
-      case "voice.renegotiate":
-        return this.renegotiate(command, connected, context);
-    }
+    return this.publish(command, connected, context);
   }
 
   private async credentials(
@@ -210,7 +233,7 @@ export class RoomVoice {
     const payload = this.replaceSession(
       context,
       sessionId,
-      session ? "RECONNECTING" : "CONNECTING",
+      session?.sessionId ? "RECONNECTING" : "CONNECTING",
     );
     return [{ type: "voice.connected", requestId, payload }, null];
   }
@@ -231,13 +254,13 @@ export class RoomVoice {
       publicationId: null,
       mid: null,
       pendingTrackId: null,
-      awaitingAnswer: 0,
       status,
       micStatus: "UNAVAILABLE",
       updatedAt: now,
     };
     const events = this.rooms.transact(() => {
-      const events = this.retire(participantId, now);
+      const previous = this.sessions.find(participantId);
+      const events = previous ? this.retirePublisher(previous, now) : [];
       this.sessions.save(replacement);
       return events;
     });
@@ -254,7 +277,7 @@ export class RoomVoice {
   ): Promise<VoiceOutcome> {
     const { requestId } = command;
     const { mid, description } = command.payload;
-    if (session.mid || session.awaitingAnswer) return [null, "FORBIDDEN"];
+    if (session.mid) return [null, "FORBIDDEN"];
     if (!isMicrophoneOffer(description.sdp, mid))
       return [null, "INVALID_INPUT"];
     const publicationId = this.randomId();
@@ -266,9 +289,17 @@ export class RoomVoice {
         { mid, trackName: publicationId },
       ]);
     if (!authorized()) {
-      this.resolveAllocation(session, publicationId, {
-        kind: "publication",
-        mid,
+      this.rooms.transact(() => {
+        if (
+          this.sessions.find(session.participantId)?.sessionId ===
+          session.sessionId
+        ) {
+          this.sessions.save({ ...session, sessionId: null });
+          this.cleanup.queueVoice(
+            { sessionId: session.sessionId, mids: [mid] },
+            this.clock(),
+          );
+        } else this.settleRetired(session.sessionId, publicationId, mid);
       });
       return [null, "FORBIDDEN"];
     }
@@ -293,21 +324,30 @@ export class RoomVoice {
 
   private async renegotiate(
     command: Command<"voice.renegotiate">,
-    session: ConnectedSession,
-    { authorized }: CommandContext,
+    context: CommandContext,
   ): Promise<VoiceOutcome> {
-    const { requestId } = command;
-    if (!session.awaitingAnswer) return [null, "FORBIDDEN"];
-    await this.providers
-      .sfu()
-      .renegotiate(session.sessionId, command.payload.description);
-    if (!authorized()) return [null, "FORBIDDEN"];
-    this.sessions.save({
-      ...session,
-      awaitingAnswer: 0,
-      updatedAt: this.clock(),
-    });
-    return [{ type: "voice.renegotiated", requestId, payload: {} }, null];
+    const { publicationId, subscriptionId, description } = command.payload;
+    const receiver = this.sessions.receiver(
+      context.participantId,
+      publicationId,
+    );
+    if (
+      !receiver ||
+      receiver.subscriptionId !== subscriptionId ||
+      !receiver.awaitingAnswer ||
+      !receiver.mid
+    )
+      return [null, "FORBIDDEN"];
+    // Consume the answer before calling the SFU. A lost response must not
+    // allow the same answer to be applied again after room eviction.
+    this.sessions.saveReceiver({ ...receiver, awaitingAnswer: 0 });
+    await this.providers.sfu().renegotiate(receiver.sessionId, description);
+    if (!context.authorized() || !this.current(receiver))
+      return [null, "FORBIDDEN"];
+    return [
+      { type: "voice.renegotiated", requestId: command.requestId, payload: {} },
+      null,
+    ];
   }
 
   private assign(
@@ -339,87 +379,98 @@ export class RoomVoice {
     ];
   }
 
+  private current(receiver: StoredReceiver): boolean {
+    return (
+      this.sessions.receiver(receiver.participantId, receiver.publicationId)
+        ?.sessionId === receiver.sessionId
+    );
+  }
+
   /**
-   * A definitive rejection or abandoned success settles the original journal
-   * even when the requester is gone. Never recreate a retired session or
-   * publish a stale allocation. Unknown outcomes still require inspection.
+   * Complete a journal entry if a provider result arrives after room exit
+   * or replacement. An uncertain outcome still needs provider inspection.
    */
-  private resolveAllocation(
-    session: ConnectedSession,
+  private settleRetired(
+    sessionId: string,
     trackId: string,
-    result:
-      | { kind: "rejected" }
-      | { kind: "publication" | "subscription"; mid: string },
+    mid?: string,
   ): void {
-    const { sessionId, participantId } = session;
-    const mids = result.kind === "rejected" ? [] : [result.mid];
-    this.rooms.transact(() => {
-      if (
-        this.sessions.settleAllocation(
-          participantId,
-          sessionId,
-          trackId,
-          result.kind,
-        )
-      ) {
-        if (mids.length)
-          this.cleanup.queueVoice({ sessionId, mids }, this.clock());
-        return;
-      }
-      const retired = this.cleanup.retiredAllocation(sessionId, trackId);
-      if (!retired) return;
-      const known = [...new Set([...retired.voice.mids, ...mids])];
-      if (known.length === 0) this.cleanup.complete(retired.id);
-      else this.cleanup.saveVoice(retired.id, { sessionId, mids: known });
-    });
+    const retired = this.cleanup.retiredAllocation(sessionId, trackId);
+    if (!retired) return;
+    const known = new Set(retired.voice.mids);
+    if (mid) known.add(mid);
+    if (!known.size) this.cleanup.complete(retired.id);
+    else this.cleanup.saveVoice(retired.id, { sessionId, mids: [...known] });
   }
 
-  private async removeSubscription(
-    session: ConnectedSession,
-    context: CommandContext,
-    command: Command<"voice.subscribe">,
-    existing: string | null,
-  ): Promise<VoiceOutcome> {
-    const {
-      payload: { publicationId },
-      requestId,
-    } = command;
-    if (existing)
-      await this.providers.sfu().closeTracks(session.sessionId, [existing]);
-    if (!context.authorized()) return [null, "FORBIDDEN"];
-    this.sessions.dropSubscription(context.participantId, publicationId);
-    return [{ type: "voice.subscribed", requestId, payload: null }, null];
-  }
-
+  /**
+   * Reserve exactly one private receiver per publisher. A fresh attempt
+   * retires the old transport without touching the microphone or other feeds.
+   */
   private async subscribe(
     command: Command<"voice.subscribe">,
-    session: ConnectedSession,
     context: CommandContext,
   ): Promise<VoiceOutcome> {
-    const { participantId, publicationId, remove } = command.payload;
-    const existing = this.sessions.subscription(
-      context.participantId,
+    const { requestId, payload } = command;
+    const {
       publicationId,
-    );
-    const { requestId } = command;
-    if (session.awaitingAnswer) return [null, "FORBIDDEN"];
-    if (remove)
-      return this.removeSubscription(session, context, command, existing);
-    const target = this.sessions.find(participantId);
+      subscriptionId,
+      participantId: publisherId,
+    } = payload;
+    const { participantId } = context;
+    const existing = this.sessions.receiver(participantId, publicationId);
+    if (payload.remove) {
+      if (
+        existing?.subscriptionId === subscriptionId &&
+        existing.publisherId === publisherId
+      )
+        this.rooms.transact(() => this.retireReceiver(existing, this.clock()));
+      return [{ type: "voice.subscribed", requestId, payload: null }, null];
+    }
+    const target = this.sessions.find(publisherId);
     if (
       !target?.sessionId ||
       target.publicationId !== publicationId ||
-      participantId === context.participantId
+      publisherId === participantId
     )
       return [null, "FORBIDDEN"];
-    if (existing) return [null, "INVALID_INPUT"];
-    // A remote mid is allocated by the SFU. Persist the publication locator
-    // first so retirement can discover a mid even if no response arrives.
+    if (existing?.subscriptionId === subscriptionId)
+      return [null, existing.mid ? "FORBIDDEN" : "pending-track"];
     const provider = this.providers.sfu();
-    this.sessions.save({ ...session, pendingTrackId: publicationId });
+    const { sessionId } = await provider.createSession();
+    if (
+      !context.authorized() ||
+      this.sessions.find(publisherId)?.publicationId !== publicationId
+    )
+      return [null, "FORBIDDEN"];
+    const receiver: StoredReceiver = {
+      participantId,
+      publisherId,
+      publicationId,
+      subscriptionId,
+      sessionId,
+      mid: null,
+      awaitingAnswer: 0,
+    };
+    this.rooms.transact(() => {
+      if (!this.sessions.find(participantId))
+        this.sessions.save({
+          participantId,
+          sessionId: null,
+          publicationId: null,
+          mid: null,
+          pendingTrackId: null,
+          status: "CONNECTING",
+          micStatus: "UNAVAILABLE",
+          updatedAt: this.clock(),
+        });
+      const previous = this.sessions.forPublisher(participantId, publisherId);
+      if (previous) this.retireReceiver(previous, this.clock());
+      this.sessions.saveReceiver(receiver);
+    });
     let result: Awaited<ReturnType<RealtimeSfuService["subscribeTracks"]>>;
     try {
-      result = await provider.subscribeTracks(session.sessionId, [
+      result = await provider.subscribeTracks(sessionId, [
         { sessionId: target.sessionId, trackName: publicationId },
       ]);
     } catch (error: unknown) {
@@ -428,21 +479,22 @@ export class RoomVoice {
         error.reason !== "subscription-rejected"
       )
         throw error;
-      const current = context.authorized();
-      this.resolveAllocation(session, publicationId, { kind: "rejected" });
-      return [null, current ? "NOT_FOUND" : "FORBIDDEN"];
+      this.rooms.transact(() => {
+        if (!this.sessions.dropReceiver(receiver))
+          this.settleRetired(sessionId, publicationId);
+      });
+      return [null, context.authorized() ? "NOT_FOUND" : "FORBIDDEN"];
     }
     const mid = result.tracks[0].mid;
-    if (!context.authorized()) {
-      this.resolveAllocation(session, publicationId, {
-        kind: "subscription",
-        mid,
+    if (!context.authorized() || !this.current(receiver)) {
+      this.rooms.transact(() => {
+        if (this.sessions.dropReceiver(receiver))
+          this.cleanup.queueVoice({ sessionId, mids: [mid] }, this.clock());
+        else this.settleRetired(sessionId, publicationId, mid);
       });
       return [null, "FORBIDDEN"];
     }
-    // Even when the publisher retired during the provider call, complete the
-    // handshake before closing this receiver through the next reconciliation.
-    this.sessions.addSubscription(context.participantId, publicationId, mid);
+    this.sessions.saveReceiver({ ...receiver, mid, awaitingAnswer: 1 });
     return [
       {
         type: "voice.subscribed",

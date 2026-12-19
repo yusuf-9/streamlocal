@@ -10,6 +10,7 @@ export function voiceFixture(
   beforeSubscribe: () => void | Promise<void> = () => undefined,
   findTrackMids: RealtimeSfuService["findTrackMids"] = async () => [],
   beforePublish: () => Promise<void> = async () => undefined,
+  renegotiate: RealtimeSfuService["renegotiate"] = async () => undefined,
 ): VoiceProviders {
   return {
     sfu: () => ({
@@ -25,7 +26,7 @@ export function voiceFixture(
           tracks: [{ ...publication, mid: "1" }],
         };
       },
-      renegotiate: async () => undefined,
+      renegotiate,
       findTrackMids,
       closeTracks: closure,
     }),

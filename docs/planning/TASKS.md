@@ -104,7 +104,7 @@ Local M2 implementation and evidence are recorded in [CONFORMANCE.md](CONFORMANC
 | ---- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | M5.1 | Finalize provider contract from OQ-05                                                    | Documented request/response schemas and provider limits approved                         |
 | M5.2 | Move voice signaling onto the room WebSocket                                             | Contract tests for connect/publish/subscribe/renegotiate/TURN/mute/status                |
-| M5.3 | Implement one SFU session and PeerConnection per participant                             | Integration test with mocked provider; subscription targets validated against membership |
+| M5.3 | Implement one SFU session and PeerConnection per stream                                  | Integration test with mocked provider; subscription targets validated against membership |
 | M5.4 | Implement listen-only, default-unmuted permission flow, mute without unpublish and retry | Component/E2E tests for denied permission, later capture and mute persistence            |
 | M5.5 | Remove server-side speaking state and events; implement local RMS detection              | No speaking fields or events in contracts, persistence or broadcast                      |
 | M5.6 | Align TURN TTL (86,400s default) and recovery limits with `VOICE.md`                     | Config tests; mocked failure/retry tests; manual provider check                          |

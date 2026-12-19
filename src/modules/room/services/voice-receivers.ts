@@ -1,0 +1,332 @@
+import { reportError } from "@/common/services/error-reporting";
+import type { PublicSettings } from "@/shared/config/settings";
+import type { VoiceSession } from "@/shared/contracts/domain";
+import {
+  gatherCandidates,
+  logVoiceFailure,
+  needsRecovery,
+  VoiceSignalingError,
+  type SignalVoice,
+} from "./voice-transport";
+
+// Leave room for publication, chat and playback inside the 16-command socket limit.
+const MAX_RECEIVER_REQUESTS = 8;
+
+interface ReceiverDependencies {
+  settings: PublicSettings;
+  request: SignalVoice;
+  iceServers: () => Promise<RTCIceServer[]>;
+  attach: (participantId: string, track: MediaStreamTrack) => void;
+  detach: (participantId: string) => void;
+  changed: () => void;
+}
+
+interface Stream {
+  participantId: string;
+  publicationId: string;
+  failures: number;
+  retry?: ReturnType<typeof setTimeout>;
+  attempt?: Attempt;
+}
+
+interface Attempt {
+  id: string;
+  lifetime: AbortController;
+  peer?: RTCPeerConnection;
+  track?: MediaStreamTrack;
+  confirmed: boolean;
+  requested: boolean;
+}
+
+interface Removal {
+  participantId: string;
+  publicationId: string;
+  subscriptionId: string;
+}
+
+/**
+ * Each publication owns an independent transport and retry budget. The
+ * attempt ID prevents late answers or removals crossing a replacement.
+ */
+export class VoiceReceivers {
+  private readonly streams = new Map<string, Stream>();
+  private readonly removals = new Map<string, Removal>();
+  private readonly waiting: Array<() => void> = [];
+  private inFlight = 0;
+  private removing = false;
+  private cleanupTimer?: ReturnType<typeof setTimeout>;
+  private available = false;
+  private stopped = false;
+
+  constructor(private readonly dependencies: ReceiverDependencies) {}
+
+  get active(): boolean {
+    return this.streams.size > 0;
+  }
+  get connected(): boolean {
+    return [...this.streams.values()].some(
+      ({ attempt }) =>
+        attempt?.confirmed && attempt.peer?.connectionState === "connected",
+    );
+  }
+  get unavailable(): boolean {
+    return [...this.streams.values()].some(
+      (stream) =>
+        stream.failures > this.dependencies.settings.maxVoiceRecoveryAttempts,
+    );
+  }
+
+  /**
+   * Preserve established audio during socket loss. On restoration retire
+   * removed publications before attaching replacements for the same person.
+   */
+  synchronize(available: boolean, sessions: VoiceSession[]): void {
+    this.available = available;
+    if (!available || this.stopped) return;
+    const wanted = new Set(sessions.map((session) => session.publicationId));
+    for (const stream of this.streams.values()) {
+      if (wanted.has(stream.publicationId)) continue;
+      this.streams.delete(stream.publicationId);
+      clearTimeout(stream.retry);
+      this.close(stream, true);
+    }
+    for (const { participantId, publicationId } of sessions) {
+      if (!publicationId) continue;
+      const stream = this.streams.get(publicationId) ?? {
+        participantId,
+        publicationId,
+        failures: 0,
+      };
+      this.streams.set(publicationId, stream);
+      this.start(stream);
+    }
+    this.flushRemovals();
+    this.dependencies.changed();
+  }
+
+  /** Retry only failed receivers without disrupting active audio. */
+  retry(): void {
+    for (const stream of this.streams.values()) {
+      if (stream.attempt) continue;
+      clearTimeout(stream.retry);
+      stream.retry = undefined;
+      stream.failures = 0;
+      this.start(stream);
+    }
+  }
+
+  /** Room departure owns server cleanup. Cancel local waits and timers. */
+  dispose(): void {
+    this.stopped = true;
+    clearTimeout(this.cleanupTimer);
+    this.removals.clear();
+    for (const stream of this.streams.values()) {
+      clearTimeout(stream.retry);
+      this.close(stream, false);
+    }
+    this.streams.clear();
+  }
+
+  private start(stream: Stream): void {
+    if (
+      !this.available ||
+      this.stopped ||
+      stream.attempt ||
+      stream.retry !== undefined ||
+      stream.failures > this.dependencies.settings.maxVoiceRecoveryAttempts
+    )
+      return;
+    const attempt: Attempt = {
+      id: crypto.randomUUID(),
+      lifetime: new AbortController(),
+      confirmed: false,
+      requested: false,
+    };
+    stream.attempt = attempt;
+    void this.negotiate(stream, attempt).catch((error: unknown) =>
+      this.fail(stream, attempt, error),
+    );
+  }
+
+  /**
+   * Only a request awaiting its WebSocket reply holds a slot. ICE gathering
+   * and playback cannot delay another stream's signaling.
+   */
+  private async withSlot<T>(
+    signal: AbortSignal,
+    send: () => Promise<T>,
+  ): Promise<T> {
+    if (this.inFlight < MAX_RECEIVER_REQUESTS) this.inFlight++;
+    else await new Promise<void>((resolve) => this.waiting.push(resolve));
+    try {
+      signal.throwIfAborted();
+      return await send();
+    } finally {
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.inFlight--;
+    }
+  }
+
+  private async negotiate(stream: Stream, attempt: Attempt): Promise<void> {
+    const { signal } = attempt.lifetime;
+    const iceServers = await this.dependencies.iceServers();
+    signal.throwIfAborted();
+    const peer = new RTCPeerConnection({ iceServers });
+    attempt.peer = peer;
+    const changed = () => {
+      if (signal.aborted) return;
+      if (needsRecovery(peer))
+        this.fail(stream, attempt, new VoiceSignalingError("UNAVAILABLE"));
+      else if (attempt.confirmed && peer.connectionState === "connected") {
+        stream.failures = 0;
+        this.dependencies.changed();
+      }
+    };
+    peer.addEventListener("connectionstatechange", changed, { signal });
+    peer.addEventListener("iceconnectionstatechange", changed, { signal });
+    const { participantId, publicationId } = stream;
+    const subscriptionId = attempt.id;
+    const offer = await this.withSlot(signal, () => {
+      attempt.requested = true;
+      return this.dependencies.request(
+        {
+          type: "voice.subscribe",
+          payload: {
+            participantId,
+            publicationId,
+            subscriptionId,
+            remove: false,
+          },
+        },
+        "voice.subscribed",
+      );
+    });
+    signal.throwIfAborted();
+    if (!offer) throw new VoiceSignalingError("UNAVAILABLE");
+    peer.addEventListener(
+      "track",
+      ({ track, transceiver }) => {
+        if (
+          signal.aborted ||
+          track.kind !== "audio" ||
+          transceiver.mid !== offer.mid
+        )
+          return;
+        attempt.track = track;
+        this.dependencies.attach(participantId, track);
+      },
+      { signal },
+    );
+    await peer.setRemoteDescription(offer.description);
+    signal.throwIfAborted();
+    await peer.setLocalDescription(await peer.createAnswer());
+    await gatherCandidates(peer, signal);
+    signal.throwIfAborted();
+    const sdp = peer.localDescription?.sdp;
+    if (!sdp) throw new VoiceSignalingError("UNAVAILABLE");
+    await this.withSlot(signal, () =>
+      this.dependencies.request(
+        {
+          type: "voice.renegotiate",
+          payload: {
+            publicationId,
+            subscriptionId,
+            description: { type: "answer", sdp },
+          },
+        },
+        "voice.renegotiated",
+      ),
+    );
+    signal.throwIfAborted();
+    attempt.confirmed = true;
+    changed();
+  }
+
+  private fail(stream: Stream, attempt: Attempt, error: unknown): void {
+    if (this.stopped || stream.attempt !== attempt) return;
+    const denied =
+      error instanceof VoiceSignalingError && error.code === "FORBIDDEN";
+    const rejected =
+      error instanceof VoiceSignalingError && error.code === "NOT_FOUND";
+    this.close(stream, !denied && !rejected);
+    logVoiceFailure("Voice subscription failed.", error);
+    if (!stream.failures) reportError("subscription", error);
+    if (denied) {
+      stream.failures = this.dependencies.settings.maxVoiceRecoveryAttempts + 1;
+    } else if (
+      this.available &&
+      ++stream.failures <= this.dependencies.settings.maxVoiceRecoveryAttempts
+    ) {
+      stream.retry = setTimeout(() => {
+        stream.retry = undefined;
+        this.start(stream);
+      }, this.dependencies.settings.voiceRecoveryIntervalMs);
+    }
+    this.dependencies.changed();
+  }
+
+  private close(stream: Stream, remove: boolean): void {
+    const attempt = stream.attempt;
+    if (!attempt) return;
+    stream.attempt = undefined;
+    attempt.lifetime.abort();
+    attempt.peer?.close();
+    attempt.track?.stop();
+    this.dependencies.detach(stream.participantId);
+    if (remove && attempt.requested) {
+      this.removals.set(attempt.id, {
+        participantId: stream.participantId,
+        publicationId: stream.publicationId,
+        subscriptionId: attempt.id,
+      });
+      this.flushRemovals();
+    }
+  }
+
+  /**
+   * A lost removal acknowledgement is safe to retry by attempt ID. Never
+   * block new streams on cleanup or send it after leaving the room.
+   */
+  private flushRemovals(): void {
+    if (
+      this.stopped ||
+      !this.available ||
+      this.removing ||
+      this.cleanupTimer !== undefined
+    )
+      return;
+    const [next] = this.removals.values();
+    if (!next) return;
+    this.removing = true;
+    void this.dependencies
+      .request(
+        { type: "voice.subscribe", payload: { ...next, remove: true } },
+        "voice.subscribed",
+      )
+      .then(
+        () => {
+          this.removing = false;
+          this.removals.delete(next.subscriptionId);
+          this.flushRemovals();
+        },
+        (error: unknown) => {
+          this.removing = false;
+          if (this.stopped) return;
+          logVoiceFailure("Voice receiver cleanup failed.", error);
+          if (
+            error instanceof VoiceSignalingError &&
+            error.code === "FORBIDDEN"
+          ) {
+            this.removals.delete(next.subscriptionId);
+            this.flushRemovals();
+            return;
+          }
+          this.cleanupTimer = setTimeout(() => {
+            this.cleanupTimer = undefined;
+            this.flushRemovals();
+          }, this.dependencies.settings.voiceRecoveryIntervalMs);
+        },
+      );
+  }
+}

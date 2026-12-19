@@ -49,6 +49,21 @@ async function fixture(
       holdOffer = true;
     });
 
+    const activePeers = new Set<FixturePeer>();
+    window.addEventListener("fixture-fail-one-receiver", () => {
+      const receiver = [...activePeers].find(
+        (peer) => peer.localDescription?.type === "answer",
+      );
+      if (receiver) {
+        receiver.connectionState = "failed";
+        receiver.dispatchEvent(new Event("connectionstatechange"));
+      }
+    });
+    window.addEventListener("fixture-count-peers", () => {
+      document.body.dataset.peerCounts = JSON.stringify(
+        [...activePeers].map((peer) => peer.localDescription?.type).sort(),
+      );
+    });
     class FixturePeer extends EventTarget {
       connectionState = "new";
       iceGatheringState = "complete";
@@ -56,11 +71,16 @@ async function fixture(
 
       constructor(private readonly configuration: RTCConfiguration) {
         super();
+        activePeers.add(this);
         window.addEventListener("fixture-connect-voice", () =>
           this.connected(),
         );
         window.addEventListener("fixture-fail-voice", () => {
-          if (this.connectionState === "closed") return;
+          if (
+            this.connectionState === "closed" ||
+            this.localDescription?.type !== "offer"
+          )
+            return;
           this.connectionState = "failed";
           this.dispatchEvent(new Event("connectionstatechange"));
         });
@@ -83,6 +103,14 @@ async function fixture(
         if (value.type === "offer" && holdOffer) {
           holdOffer = false;
           this.iceGatheringState = "gathering";
+          window.addEventListener(
+            "fixture-release-offer",
+            () => {
+              this.iceGatheringState = "complete";
+              this.dispatchEvent(new Event("icegatheringstatechange"));
+            },
+            { once: true },
+          );
           window.dispatchEvent(new Event("fixture-offer-gathering"));
         }
         if (value.type === "answer") this.connected();
@@ -94,6 +122,7 @@ async function fixture(
         if (value.type === "offer") this.receiveRemoteAudio(value.sdp);
       }
       close() {
+        activePeers.delete(this);
         this.connectionState = "closed";
       }
 
@@ -300,7 +329,7 @@ test("a listener enables the microphone later and keeps mute after voice replace
     expect(sent.filter(({ type }) => type === "voice.subscribe")).toHaveLength(
       2,
     );
-    expect(sent.filter(({ type }) => type === "voice.connect")).toHaveLength(1);
+    expect(sent.filter(({ type }) => type === "voice.connect")).toHaveLength(0);
 
     await guest.evaluate(() =>
       window.dispatchEvent(new Event("fixture-allow-microphone")),
@@ -495,11 +524,9 @@ test("a denied-microphone listener subscribes when another participant publishes
     await expect(
       host.getByRole("button", { name: "Enable microphone" }),
     ).toBeVisible();
-    await expect
-      .poll(() =>
-        hostFrames.some(({ type }) => type === "voice.turn.credentials"),
-      )
-      .toBe(true);
+    expect(
+      hostFrames.some(({ type }) => type === "voice.turn.credentials"),
+    ).toBe(false);
     expect(hostFrames.some(({ type }) => type === "voice.connect")).toBe(false);
     expect(hostFrames.some(({ type }) => type === "voice.publish")).toBe(false);
 
@@ -515,11 +542,11 @@ test("a denied-microphone listener subscribes when another participant publishes
     expect(
       hostFrames
         .map(({ type }) => type)
-        .filter((type) => type?.startsWith("voice."))
-        .slice(0, 4),
+        .filter(
+          (type) => type?.startsWith("voice.") && type !== "voice.status",
+        ),
     ).toEqual([
       "voice.turn.credentials",
-      "voice.connect",
       "voice.subscribe",
       "voice.renegotiate",
     ]);
@@ -538,7 +565,7 @@ test("a denied-microphone listener subscribes when another participant publishes
   }
 });
 
-test("a new speaker interrupts initial microphone gathering before the host opens an SFU session", async ({
+test("a new speaker connects while the microphone peer is still gathering", async ({
   browser,
   baseURL,
 }) => {
@@ -576,6 +603,11 @@ test("a new speaker interrupts initial microphone gathering before the host open
     await guest.goto(host.url());
     await guest.getByRole("textbox", { name: "Display name" }).fill("Guest");
     await guest.getByRole("button", { name: "Join room" }).click();
+    await expect.poll(() => commands.includes("voice.renegotiate")).toBe(true);
+    expect(commands).not.toContain("voice.connect");
+    await host.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-release-offer")),
+    );
     await expect(
       host
         .locator("header.room-header")
@@ -588,9 +620,10 @@ test("a new speaker interrupts initial microphone gathering before the host open
       ),
     ).toEqual([
       "voice.turn.credentials",
-      "voice.connect",
+      "voice.turn.credentials",
       "voice.subscribe",
       "voice.renegotiate",
+      "voice.connect",
       "voice.publish",
     ]);
     await expect(
@@ -601,5 +634,74 @@ test("a new speaker interrupts initial microphone gathering before the host open
     ).toBeVisible();
   } finally {
     await Promise.all([hostContext.close(), guestContext.close()]);
+  }
+});
+
+test("three speakers have one sender and two receivers each and replace only the failed receiver", async ({
+  browser,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("Expected a loopback test origin.");
+  const contexts = await Promise.all(
+    Array.from({ length: 3 }, () => browser.newContext({ baseURL })),
+  );
+  try {
+    await Promise.all(
+      contexts.map((context) => fixture(context, baseURL, true)),
+    );
+    const pages = await Promise.all(
+      contexts.map((context) => context.newPage()),
+    );
+    const [host] = pages;
+    const publications: string[] = [];
+    let connects = 0;
+    host.on("websocket", (socket) =>
+      socket.on("framesent", ({ payload }) => {
+        const frame = JSON.parse(payload.toString());
+        if (frame.type === "voice.connect") connects++;
+        if (frame.type === "voice.subscribe" && !frame.payload.remove)
+          publications.push(frame.payload.publicationId);
+      }),
+    );
+    for (const [index, page] of pages.entries()) {
+      await page.goto(index === 0 ? "/" : host.url());
+      await page
+        .getByRole("textbox", { name: "Display name" })
+        .fill("Speaker " + index);
+      await page
+        .getByRole("button", {
+          name: index === 0 ? "Create room" : "Join room",
+        })
+        .click();
+      await expect(
+        page
+          .locator("header.room-header")
+          .getByRole("button", { name: "Mute microphone" }),
+      ).toBeVisible();
+    }
+    const checkPeers = async () => {
+      for (const page of pages) {
+        await expect
+          .poll(() =>
+            page.evaluate(() => {
+              window.dispatchEvent(new Event("fixture-count-peers"));
+              return document.body.dataset.peerCounts;
+            }),
+          )
+          .toBe(JSON.stringify(["answer", "answer", "offer"]));
+      }
+    };
+    await checkPeers();
+    expect(new Set(publications).size).toBe(2);
+    expect(publications).toHaveLength(2);
+    await host.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-fail-one-receiver")),
+    );
+    await expect.poll(() => publications.length).toBe(3);
+    await checkPeers();
+    expect(new Set(publications).size).toBe(2);
+    expect(connects).toBe(1);
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
   }
 });

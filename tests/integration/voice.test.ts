@@ -133,6 +133,7 @@ test("signaling derives targets in the room and keeps provider-only data out of 
       payload: {
         participantId: host.participantId,
         publicationId,
+        subscriptionId: crypto.randomUUID(),
         remove: false,
       },
     } as const;
@@ -153,7 +154,11 @@ test("signaling derives targets in the room and keeps provider-only data out of 
     );
     listener.send("answer", {
       type: "voice.renegotiate",
-      payload: { description: answer },
+      payload: {
+        publicationId,
+        subscriptionId: subscription.payload.subscriptionId,
+        description: answer,
+      },
     });
     await listener.waitFor("voice.renegotiated", "answer");
 
@@ -267,6 +272,7 @@ async function prepareSubscription() {
     payload: {
       participantId: host.participantId,
       publicationId,
+      subscriptionId: crypto.randomUUID(),
       remove: false,
     },
   } as const;
@@ -298,14 +304,17 @@ test("an unexpected subscription failure releases the guard and keeps the locato
         (_room, context) =>
           context.storage.sql
             .exec(
-              "SELECT pending_track_id FROM voice_sessions WHERE participant_id=?",
+              "SELECT publication_id AS pending_track_id FROM voice_subscriptions WHERE mid IS NULL AND participant_id=?",
               guest.participantId,
             )
             .one().pending_track_id,
       ),
     ).toBe(publicationId);
-    listener.send("restart", { type: "voice.connect", payload: {} });
-    await listener.waitFor("voice.connected", "restart");
+    listener.send("remove", {
+      ...request,
+      payload: { ...request.payload, remove: true },
+    });
+    await listener.waitFor("voice.subscribed", "remove");
     await stub.setDiscoveredVoiceMids(["lost"]);
     await runDurableObjectAlarm(stub);
     expect(await stub.closedVoiceMids()).toEqual(["lost"]);
@@ -320,13 +329,13 @@ async function exerciseConcurrentCommands(
   room: TestRoom,
   receiver: WebSocket,
   sender: WebSocket,
+  request: Awaited<ReturnType<typeof prepareSubscription>>["request"],
 ) {
   await room.webSocketMessage(
     receiver,
     JSON.stringify({
-      type: "voice.connect",
+      ...request,
       requestId: "busy",
-      payload: {},
     }),
   );
   await room.webSocketMessage(
@@ -396,15 +405,17 @@ test.each([
         );
         let replacement: typeof listener | undefined;
         try {
-          expect(
-            context.storage.sql
-              .exec(
-                "SELECT pending_track_id FROM voice_sessions WHERE participant_id=?",
-                guest.participantId,
-              )
-              .one().pending_track_id,
-          ).toBe(publicationId);
-          await exerciseConcurrentCommands(room, receiver, sender);
+          await vi.waitFor(() =>
+            expect(
+              context.storage.sql
+                .exec(
+                  "SELECT publication_id AS pending_track_id FROM voice_subscriptions WHERE mid IS NULL AND participant_id=?",
+                  guest.participantId,
+                )
+                .one().pending_track_id,
+            ).toBe(publicationId),
+          );
+          await exerciseConcurrentCommands(room, receiver, sender, request);
           switch (change) {
             case "receiver replaced":
               replacement = await connect(guest);
@@ -454,7 +465,11 @@ test.each([
         ).toBe("1");
         listener.send("answer", {
           type: "voice.renegotiate",
-          payload: { description: answer },
+          payload: {
+            publicationId: request.payload.publicationId,
+            subscriptionId: request.payload.subscriptionId,
+            description: answer,
+          },
         });
         await listener.waitFor("voice.renegotiated", "answer");
         listener.send("remove", {
@@ -464,7 +479,8 @@ test.each([
         expect(
           (await listener.waitFor("voice.subscribed", "remove")).payload,
         ).toBeNull();
-        expect(await stub.closedVoiceMids()).toEqual(["1"]);
+        await runDurableObjectAlarm(stub);
+        expect(await stub.allClosedVoiceMids()).toContain("1");
       } else {
         expect(
           listener.frames.some((frame) => frame.type === "voice.subscribed"),
@@ -517,6 +533,14 @@ test.each([
         );
         let replacement: typeof listener | undefined;
         try {
+          if (result !== "published")
+            await vi.waitFor(() =>
+              expect(
+                context.storage.sql
+                  .exec("SELECT mid FROM voice_subscriptions")
+                  .toArray(),
+              ).toEqual([{ mid: null }]),
+            );
           if (change === "leave")
             await room.webSocketMessage(
               socket,
@@ -533,34 +557,45 @@ test.each([
         }
         if (replacement) {
           try {
-            if (result !== "rejected") {
-              replacement.send(
-                "blocked",
-                result === "published" ? publish : request,
-              );
+            if (result === "published") {
+              replacement.send("blocked", publish);
               expect(
                 (await replacement.waitFor("error", "blocked")).payload.code,
               ).toBe("UNAVAILABLE");
+            }
+            if (result !== "rejected") {
               replacement.send("blocked-answer", {
                 type: "voice.renegotiate",
-                payload: { description: answer },
+                payload: {
+                  publicationId: request.payload.publicationId,
+                  subscriptionId: request.payload.subscriptionId,
+                  description: answer,
+                },
               });
               expect(
                 (await replacement.waitFor("error", "blocked-answer")).payload
                   .code,
-              ).toBe("UNAVAILABLE");
+              ).toBe("FORBIDDEN");
             }
             replacement.send("restart", { type: "voice.connect", payload: {} });
             await replacement.waitFor("voice.connected", "restart");
             if (result !== "rejected") {
-              replacement.send("recover", request);
+              const freshId = crypto.randomUUID();
+              replacement.send("recover", {
+                ...request,
+                payload: { ...request.payload, subscriptionId: freshId },
+              });
               expect(
                 (await replacement.waitFor("voice.subscribed", "recover"))
                   .payload?.mid,
               ).toBe("1");
               replacement.send("answer", {
                 type: "voice.renegotiate",
-                payload: { description: answer },
+                payload: {
+                  publicationId: request.payload.publicationId,
+                  subscriptionId: freshId,
+                  description: answer,
+                },
               });
               await replacement.waitFor("voice.renegotiated", "answer");
             }
@@ -777,5 +812,147 @@ test("publication failures explain the cause and log only safe correlation field
   } finally {
     log.mockRestore();
     peer.socket.close();
+  }
+});
+
+test("one microphone and two subscriptions own three sessions even with identical receiving mids", async () => {
+  const { host, guest, publisher, listener, stub, request, publicationId } =
+    await prepareSubscription();
+  const other = await admit("Other", host.roomId);
+  const third = await connect(other);
+  const microphone = {
+    type: "voice.publish",
+    payload: { mid: "0", description: offer },
+  } as const;
+  try {
+    third.send("start", { type: "voice.connect", payload: {} });
+    await third.waitFor("voice.connected", "start");
+    third.send("mic", microphone);
+    const second = (await third.waitFor("voice.published", "mic")).payload
+      .session.publicationId!;
+    const firstId = crypto.randomUUID(),
+      secondId = crypto.randomUUID();
+    const first = {
+      ...request,
+      payload: { ...request.payload, subscriptionId: firstId },
+    };
+    listener.send("first", first);
+    listener.send("second", {
+      type: "voice.subscribe",
+      payload: {
+        participantId: other.participantId,
+        publicationId: second,
+        subscriptionId: secondId,
+        remove: false,
+      },
+    });
+    listener.send("own", microphone);
+    const own = (await listener.waitFor("voice.published", "own")).payload
+      .session.publicationId;
+    for (const name of ["first", "second"])
+      expect(
+        (await listener.waitFor("voice.subscribed", name)).payload?.mid,
+      ).toBe("1");
+    const sessions = () =>
+      runInDurableObject(stub, (_room, context) =>
+        context.storage.sql
+          .exec(
+            "SELECT sfu_session_id, publication_id FROM voice_sessions WHERE participant_id=? UNION ALL SELECT sfu_session_id, publication_id FROM voice_subscriptions WHERE participant_id=?",
+            guest.participantId,
+            guest.participantId,
+          )
+          .toArray(),
+      );
+    const initial = await sessions();
+    expect(new Set(initial.map((row) => row.sfu_session_id)).size).toBe(3);
+    listener.send("wrong", {
+      type: "voice.renegotiate",
+      payload: { publicationId, subscriptionId: secondId, description: answer },
+    });
+    expect((await listener.waitFor("error", "wrong")).payload.code).toBe(
+      "FORBIDDEN",
+    );
+    for (const [id, sub] of [
+      [second, secondId],
+      [publicationId, firstId],
+    ]) {
+      listener.send(id, {
+        type: "voice.renegotiate",
+        payload: {
+          publicationId: id,
+          subscriptionId: sub,
+          description: answer,
+        },
+      });
+      await listener.waitFor("voice.renegotiated", id);
+    }
+    listener.send("replace", {
+      ...first,
+      payload: { ...first.payload, subscriptionId: crypto.randomUUID() },
+    });
+    await listener.waitFor("voice.subscribed", "replace");
+    listener.send("late", {
+      ...first,
+      payload: { ...first.payload, remove: true },
+    });
+    await listener.waitFor("voice.subscribed", "late");
+    const after = await sessions();
+    expect(after).toHaveLength(3);
+    for (const row of initial) {
+      if (row.publication_id === publicationId)
+        expect(after).not.toContainEqual(row);
+      else expect(after).toContainEqual(row);
+    }
+    expect(after.some((row) => row.publication_id === own)).toBe(true);
+    listener.send("leave", { type: "room.leave", payload: {} });
+    await listener.waitFor("room.left", "leave");
+    await runDurableObjectAlarm(stub);
+    expect((await stub.allClosedVoiceMids()).sort()).toEqual([
+      "0",
+      "1",
+      "1",
+      "1",
+    ]);
+  } finally {
+    publisher.socket.close();
+    listener.socket.close();
+    third.socket.close();
+  }
+});
+
+test("an uncertain receiver answer cannot be replayed even after eviction", async () => {
+  const { publisher, listener, stub, request, publicationId } =
+    await prepareSubscription();
+  try {
+    listener.send("receive", request);
+    await listener.waitFor("voice.subscribed", "receive");
+    await stub.failAnswer();
+    const command = {
+      type: "voice.renegotiate",
+      payload: {
+        publicationId,
+        subscriptionId: request.payload.subscriptionId,
+        description: answer,
+      },
+    } as const;
+    listener.send("answer", command);
+    expect((await listener.waitFor("error", "answer")).payload.code).toBe(
+      "UNAVAILABLE",
+    );
+    await evictDurableObject(stub);
+    listener.send("replay", command);
+    expect((await listener.waitFor("error", "replay")).payload.code).toBe(
+      "FORBIDDEN",
+    );
+    listener.send("fresh", {
+      ...request,
+      payload: { ...request.payload, subscriptionId: crypto.randomUUID() },
+    });
+    expect(
+      (await listener.waitFor("voice.subscribed", "fresh")).payload?.mid,
+    ).toBe("1");
+  } finally {
+    listener.socket.close();
+    publisher.socket.close();
   }
 });
