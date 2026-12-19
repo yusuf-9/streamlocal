@@ -18,7 +18,11 @@ export interface VoiceProviders {
   turn(): TurnCredentialService;
 }
 
-type VoiceOutcome = Result<VoiceReply, ErrorCode>;
+export type VoiceGuard = "busy" | "missing-session" | "pending-track";
+type VoiceOutcome = Result<
+  VoiceReply,
+  Exclude<ErrorCode, "UNAVAILABLE"> | VoiceGuard
+>;
 type ConnectedSession = StoredVoiceSession & { sessionId: string };
 type Command<T extends VoiceCommand["type"]> = Extract<
   VoiceCommand,
@@ -130,7 +134,7 @@ export class RoomVoice {
     context: CommandContext,
   ): Promise<VoiceOutcome> {
     const { participantId } = context;
-    if (this.busy.has(participantId)) return [null, "UNAVAILABLE"];
+    if (this.busy.has(participantId)) return [null, "busy"];
     this.busy.add(participantId);
     try {
       return await this.dispatch(command, context);
@@ -160,12 +164,12 @@ export class RoomVoice {
       );
       return [{ type: "voice.status.updated", requestId, payload }, null];
     }
-    if (!session?.sessionId) return [null, "UNAVAILABLE"];
+    if (!session?.sessionId) return [null, "missing-session"];
     if (command.type === "voice.status" || command.type === "voice.mute")
       return this.assign(command, session, context);
     // Negotiation must wait until the session is replaced or the allocation
     // is definitively resolved. Status and mute do not touch SDP.
-    if (session.pendingTrackId) return [null, "UNAVAILABLE"];
+    if (session.pendingTrackId) return [null, "pending-track"];
     const connected = { ...session, sessionId: session.sessionId };
     switch (command.type) {
       case "voice.publish":

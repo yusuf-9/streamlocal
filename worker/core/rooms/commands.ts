@@ -20,6 +20,7 @@ import type { Playback } from "./playback";
 import type { RoomRepository, Membership } from "./repository";
 import type { RoomSockets } from "./sockets";
 import type { RoomUpload, SigningPlan } from "./upload";
+import { reportVoiceFailure } from "./voice-errors";
 import type { RoomVoice } from "./voice";
 
 interface CommandContext {
@@ -327,6 +328,7 @@ export class RoomCommands {
     message: VoiceCommand,
   ): Promise<void> {
     const { requestId } = message;
+    const startedAt = this.services.clock();
     const authorized = () => {
       const now = this.services.clock();
       const room = this.services.lifecycle.activeRoom(now);
@@ -350,13 +352,28 @@ export class RoomCommands {
       });
       if (!authorized()) return;
       if (reply) this.services.sockets.send(socket, reply);
-      else this.replyError(socket, error, requestId);
+      else if (
+        error === "busy" ||
+        error === "missing-session" ||
+        error === "pending-track"
+      ) {
+        const explanation = reportVoiceFailure(
+          message,
+          this.services.clock() - startedAt,
+          { guard: error },
+        );
+        this.replyError(socket, "UNAVAILABLE", requestId, explanation);
+      } else this.replyError(socket, error, requestId);
     } catch (error: unknown) {
       // The provider or persistence operation failed. The browser can
       // replace uncertain negotiation state without losing membership.
-      if (authorized()) this.replyError(socket, "UNAVAILABLE", requestId);
-      if (!(error instanceof Error))
-        console.error("Voice command failed with an unexpected value.");
+      const explanation = reportVoiceFailure(
+        message,
+        this.services.clock() - startedAt,
+        { error },
+      );
+      if (authorized())
+        this.replyError(socket, "UNAVAILABLE", requestId, explanation);
     }
   }
 
@@ -364,11 +381,14 @@ export class RoomCommands {
     socket: WebSocket,
     code: ErrorCode,
     requestId?: string,
+    explanation?: string,
   ): void {
     const message: ServerMessage = {
       type: "error",
       ...(requestId === undefined ? {} : { requestId }),
-      payload: errorPayload(code),
+      payload: explanation
+        ? { code, message: explanation }
+        : errorPayload(code),
     };
     this.services.sockets.send(socket, message);
   }

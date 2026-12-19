@@ -418,3 +418,9 @@ Manual acceptance used the local browser fixture database. Look up the duplicate
 The bounded recovery and manual retry row (VOICE §128) remains Conforms. Unit tests held ICE gathering and initial connection open for 30 seconds each on one peer. An individual candidate error did not restart gathering. ICE failure and peer failure each released the pending wait and triggered one replacement after the configured delay.
 
 In a local Chromium 160 loopback check on Linux with Node 24.24.0, hold the reported gathering state at `gathering` for 13.5 seconds after setting the local offer. Confirm one TURN request and one connect request. Release the hold and dispatch the gathering state change. The original peer published once and reached `connected`. This check used simulated microphone input, local signaling and a second browser PeerConnection. It did not exercise live Cloudflare SFU or TURN.
+
+## M5.2 and M5.6 voice diagnostics — 2026-12-20
+
+The room WebSocket signaling and bounded recovery rows remain Conforms. Local Workerd WebSocket tests verified distinct `UNAVAILABLE` explanations for missing sessions, pending allocations and rate limits. They checked UUID correlation, omission of arbitrary request IDs from logs and safe handling of unexpected thrown values. The stable error codes and retry rules are unchanged.
+
+Manual check on Linux with Node 24.24.0. Pass a simulated HTTP 406 with `invalid_session_description` and a private description through the SFU publication adapter and voice reporter. The diagnostic included the UUID, command, duration, status and recognized provider code. The display message explained that the audio connection details were rejected. Neither output included the private description. Live provider failures were not reproduced.

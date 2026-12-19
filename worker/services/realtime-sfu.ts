@@ -20,17 +20,92 @@ const REQUEST_TIMEOUT_MS = 5_000;
 type Offer = z.infer<typeof voiceOfferSchema>;
 type Answer = z.infer<typeof voiceAnswerSchema>;
 
+const providerCodes = z.enum([
+  "unauthorized",
+  "not_found",
+  "invalid_params",
+  "payload_too_large",
+  "invalid_session_description",
+  "session_error",
+  "decoding_error",
+  "not_found_track_error",
+  "empty_track_error",
+  "repeated_local_track_error",
+  "update_track_error",
+  "close_track_error",
+  "internal_error",
+  "retryable_transient_error",
+  "temporarily_unavailable_error",
+  "transport_unavailable_error",
+  "backend_error",
+]);
+
+type SfuFailure =
+  | "timeout"
+  | "network"
+  | "http"
+  | "invalid-json"
+  | "invalid-response"
+  | "track-mismatch"
+  | "track-rejected"
+  | "rejected"
+  | "upstream";
+
+interface SfuErrorOptions extends ErrorOptions {
+  failure?: SfuFailure;
+  providerCode?: string;
+  validationField?: string;
+}
+
+/**
+ * Keeps provider diagnostics separate from exception messages and causes.
+ * Only recognized error codes may pass through to the Worker log.
+ */
 export class SfuRequestError extends Error {
+  readonly failure: SfuFailure;
+  readonly providerCode?: string;
+  readonly validationField?: string;
+
   constructor(
     message: string,
     public readonly upstreamStatus?: number,
     public readonly reason:
       "upstream" | "invalid-batch" | "subscription-rejected" = "upstream",
-    options?: ErrorOptions,
+    options?: SfuErrorOptions,
   ) {
     super(message, options);
     this.name = "SfuRequestError";
+    this.failure = options?.failure ?? (upstreamStatus ? "http" : "upstream");
+    if (options?.providerCode)
+      this.providerCode =
+        providerCodes.safeParse(options.providerCode).data ?? "unknown";
+    this.validationField = options?.validationField;
   }
+}
+
+/**
+ * Only report known schema fields. Issue messages and unknown keys may
+ * contain arbitrary provider values.
+ */
+function invalidResponse(status: number, error: z.ZodError): SfuRequestError {
+  const field = z
+    .enum([
+      "sessionDescription",
+      "tracks",
+      "requiresImmediateRenegotiation",
+      "sessionId",
+      "errorCode",
+    ])
+    .safeParse(error.issues[0]?.path[0]);
+  return new SfuRequestError(
+    "Realtime SFU returned an invalid response.",
+    status,
+    "upstream",
+    {
+      failure: "invalid-response",
+      validationField: field.data ?? "response",
+    },
+  );
 }
 
 export interface RealtimeSfuService {
@@ -62,13 +137,12 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
   }
 
   public async createSession(): Promise<{ sessionId: string }> {
-    const response = await this.request(
+    const { body: response, status } = await this.request(
       `/apps/${encodeURIComponent(this.config.appId)}/sessions/new`,
       { method: "POST" },
     );
     const parsed = z.object({ sessionId: sessionIdSchema }).safeParse(response);
-    if (!parsed.success)
-      throw new Error("Realtime SFU returned an invalid session response.");
+    if (!parsed.success) throw invalidResponse(status, parsed.error);
     return parsed.data;
   }
 
@@ -84,7 +158,7 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
         "invalid-batch",
       );
     }
-    const response = await this.request(
+    const { body: response, status } = await this.request(
       `/apps/${encodeURIComponent(this.config.appId)}/sessions/${encodeURIComponent(sessionId)}/tracks/new`,
       {
         method: "POST",
@@ -94,6 +168,18 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
         }),
       },
     );
+    // A rejected track may omit the answer or mid required on success.
+    const items = z
+      .object({ tracks: z.array(responseEnvelopeSchema) })
+      .safeParse(response);
+    const rejected = items.data?.tracks.find((track) => track.errorCode);
+    if (rejected)
+      throw new SfuRequestError(
+        "Realtime SFU publication failed.",
+        status,
+        "upstream",
+        { failure: "track-rejected", providerCode: rejected.errorCode },
+      );
     const parsed = z
       .object({
         sessionDescription: voiceAnswerSchema,
@@ -101,8 +187,8 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
         requiresImmediateRenegotiation: z.literal(false).optional(),
       })
       .safeParse(response);
+    if (!parsed.success) throw invalidResponse(status, parsed.error);
     if (
-      !parsed.success ||
       tracks.some(
         ({ mid, trackName }) =>
           !parsed.data.tracks.some(
@@ -113,7 +199,12 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
           ),
       )
     )
-      throw new SfuRequestError("Realtime SFU publication failed.");
+      throw new SfuRequestError(
+        "Realtime SFU publication failed.",
+        status,
+        "upstream",
+        { failure: "track-mismatch" },
+      );
     return parsed.data.sessionDescription;
   }
 
@@ -131,7 +222,7 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
         "invalid-batch",
       );
     }
-    const response = await this.request(
+    const { body: response, status } = await this.request(
       `/apps/${encodeURIComponent(this.config.appId)}/sessions/${encodeURIComponent(sessionId)}/tracks/new`,
       {
         method: "POST",
@@ -189,8 +280,8 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
         ),
       })
       .safeParse(response);
+    if (!parsed.success) throw invalidResponse(status, parsed.error);
     if (
-      !parsed.success ||
       publications.length !== parsed.data.tracks.length ||
       publications.some(
         ({ sessionId, trackName }) =>
@@ -200,7 +291,12 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
           ),
       )
     )
-      throw new SfuRequestError("Realtime SFU subscription failed.");
+      throw new SfuRequestError(
+        "Realtime SFU subscription failed.",
+        status,
+        "upstream",
+        { failure: "track-mismatch" },
+      );
     return parsed.data;
   }
 
@@ -246,7 +342,9 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
   ): Promise<string[] | null> {
     const sessionPath = this.sessionPath(sessionId);
     try {
-      const response = await this.request(sessionPath, { method: "GET" });
+      const { body: response } = await this.request(sessionPath, {
+        method: "GET",
+      });
       const inspection = z
         .object({
           tracks: z.array(
@@ -271,7 +369,7 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
   private async closeBatch(sessionPath: string, mids: string[]): Promise<void> {
     let response: unknown;
     try {
-      response = await this.request(
+      ({ body: response } = await this.request(
         `${sessionPath}/tracks/close`,
         {
           method: "PUT",
@@ -281,7 +379,7 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
           }),
         },
         true,
-      );
+      ));
     } catch (error: unknown) {
       // Cloudflare documents 410 on session inspection as positive evidence
       // that the session has ended. Never infer deletion from a 425 or 404.
@@ -332,14 +430,15 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
     path: string,
     init: RequestInit,
     allowItemResults = false,
-  ): Promise<unknown> {
+  ): Promise<{ body: unknown; status: number }> {
     let response: Response;
+    const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
     try {
       response = await this.fetcher(
         `https://rtc.live.cloudflare.com/v1${path}`,
         {
           ...init,
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          signal,
           redirect: "manual",
           headers: {
             Authorization: `Bearer ${this.config.appSecret}`,
@@ -353,29 +452,53 @@ export class CloudflareRealtimeSfu implements RealtimeSfuService {
         "Realtime SFU request failed.",
         undefined,
         "upstream",
-        { cause: error },
+        {
+          cause: error,
+          failure: timedOut(signal, error) ? "timeout" : "network",
+        },
       );
     }
-    if (!response.ok) {
-      throw new SfuRequestError(
-        `Realtime SFU request failed (HTTP ${response.status}).`,
-        response.status,
-      );
-    }
+    const { status } = response;
     let body: unknown;
     try {
       body = await response.json();
     } catch (error: unknown) {
+      if (!response.ok) throw httpFailure(status);
       throw new SfuRequestError(
         "Realtime SFU returned invalid JSON.",
-        undefined,
+        status,
         "upstream",
-        { cause: error },
+        {
+          cause: error,
+          failure: timedOut(signal, error) ? "timeout" : "invalid-json",
+        },
       );
     }
     const parsed = responseEnvelopeSchema.safeParse(body);
-    if (!parsed.success || (parsed.data.errorCode && !allowItemResults))
-      throw new SfuRequestError("Realtime SFU rejected the operation.");
-    return body;
+    if (!response.ok) throw httpFailure(status, parsed.data?.errorCode);
+    if (!parsed.success) throw invalidResponse(status, parsed.error);
+    if (parsed.data.errorCode && !allowItemResults)
+      throw new SfuRequestError(
+        "Realtime SFU rejected the operation.",
+        status,
+        "upstream",
+        { failure: "rejected", providerCode: parsed.data.errorCode },
+      );
+    return { body, status };
   }
+}
+
+function timedOut(signal: AbortSignal, error: unknown): boolean {
+  return (
+    signal.aborted || (error instanceof Error && error.name === "TimeoutError")
+  );
+}
+
+function httpFailure(status: number, providerCode?: string): SfuRequestError {
+  return new SfuRequestError(
+    `Realtime SFU request failed (HTTP ${status}).`,
+    status,
+    "upstream",
+    { providerCode },
+  );
 }

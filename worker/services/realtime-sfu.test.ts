@@ -232,3 +232,54 @@ describe("Cloudflare Realtime SFU adapter", () => {
     expect(error).not.toMatchObject({ upstreamStatus: expect.any(Number) });
   });
 });
+
+it.each([
+  [
+    () => Response.json({ errorCode: "session_error" }, { status: 410 }),
+    { failure: "http", upstreamStatus: 410, providerCode: "session_error" },
+  ],
+  [
+    () => Response.json({ errorCode: "Bearer private" }),
+    { failure: "rejected", providerCode: "unknown" },
+  ],
+  [
+    () => Response.json({ tracks: [{ errorCode: "internal_error" }] }),
+    {
+      failure: "track-rejected",
+      providerCode: "internal_error",
+      upstreamStatus: 200,
+    },
+  ],
+  [
+    () => Response.json({ tracks: [] }),
+    { failure: "invalid-response", validationField: "sessionDescription" },
+  ],
+  [
+    () =>
+      Response.json({
+        sessionDescription: { type: "answer", sdp: "private" },
+        tracks: [],
+      }),
+    { failure: "track-mismatch" },
+  ],
+  [() => new Response("private"), { failure: "invalid-json" }],
+  [
+    () => {
+      throw new DOMException("private", "TimeoutError");
+    },
+    { failure: "timeout" },
+  ],
+  [
+    () => {
+      throw "private";
+    },
+    { failure: "network" },
+  ],
+] as const)("classifies publication errors %#", async (respond, expected) => {
+  const sfu = new CloudflareRealtimeSfu(config, async () => respond());
+  await expect(
+    sfu.publishTracks("session", { type: "offer", sdp: "private" }, [
+      { mid: "0", trackName: "mic" },
+    ]),
+  ).rejects.toMatchObject(expected);
+});

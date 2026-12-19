@@ -15,6 +15,7 @@ export class TestRoom extends Room {
     now: number;
     failCleanup: boolean;
     failVoiceCleanup: boolean;
+    failPublish?: boolean;
     subscriptionFailure: SubscriptionFailure;
     deferredAllocation?: Promise<void>;
     discoveredVoiceMids: string[] | null;
@@ -69,7 +70,11 @@ export class TestRoom extends Room {
               throw new SfuRequestError("Fixture subscription reply lost.");
           },
           async () => fixture.discoveredVoiceMids,
-          async () => fixture.deferredAllocation,
+          async () => {
+            await fixture.deferredAllocation;
+            if (fixture.failPublish)
+              throw new SfuRequestError("private provider detail", 429);
+          },
         ),
       },
     );
@@ -78,6 +83,10 @@ export class TestRoom extends Room {
 
   setTime(now: number): void {
     this.fixture.now = now;
+  }
+
+  failPublication(): void {
+    this.fixture.failPublish = true;
   }
 
   denyVoiceCleanup(fail: boolean): void {

@@ -285,9 +285,13 @@ test("an unexpected subscription failure releases the guard and keeps the locato
     expect((await listener.waitFor("error", "unexpected")).payload.code).toBe(
       "UNAVAILABLE",
     );
-    expect(diagnostic).toHaveBeenCalledExactlyOnceWith(
-      "Voice command failed with an unexpected value.",
-    );
+    expect(diagnostic).toHaveBeenCalledExactlyOnceWith({
+      event: "voice.command.failed",
+      command: "voice.subscribe",
+      category: "unexpected-value",
+      durationMs: 0,
+      code: "UNAVAILABLE",
+    });
     expect(
       await runInDurableObject(
         stub,
@@ -621,9 +625,11 @@ test("an uncertain subscription remains fenced and journals its locator for clea
     );
     await stub.setVoiceSubscriptionFailure(null);
     listener.send("fenced", request);
-    expect((await listener.waitFor("error", "fenced")).payload.code).toBe(
-      "UNAVAILABLE",
-    );
+    expect((await listener.waitFor("error", "fenced")).payload).toEqual({
+      code: "UNAVAILABLE",
+      message:
+        "A previous voice request is unresolved. Reconnect voice to continue.",
+    });
 
     await stub.denyVoiceCleanup(true);
     listener.send("leave", { type: "room.leave", payload: {} });
@@ -720,4 +726,56 @@ test("a missing SFU session completes independently of a malformed locator", asy
         .toArray(),
     ),
   ).toEqual([{ id: malformed, attempt_count: 1, next_retry_at: NOW + 5000 }]);
+});
+
+test("publication failures explain the cause and log only safe correlation fields", async () => {
+  const host = await admit("Host");
+  const peer = await connect(host);
+  const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const publish = {
+    type: "voice.publish",
+    payload: { mid: "0", description: offer },
+  } as const;
+  try {
+    peer.send("private-token", publish);
+    expect((await peer.waitFor("error", "private-token")).payload).toEqual({
+      code: "UNAVAILABLE",
+      message: "No voice session is active. Reconnect voice to continue.",
+    });
+    peer.send("start", { type: "voice.connect", payload: {} });
+    await peer.waitFor("voice.connected", "start");
+    await env.ROOMS.getByName(host.roomId).failPublication();
+    const requestId = crypto.randomUUID();
+    peer.send(requestId, publish);
+    expect((await peer.waitFor("error", requestId)).payload).toEqual({
+      code: "UNAVAILABLE",
+      message:
+        "The voice service is receiving too many requests. Try again shortly.",
+    });
+    expect(log.mock.calls).toEqual([
+      [
+        {
+          event: "voice.command.failed",
+          command: "voice.publish",
+          category: "missing-session",
+          durationMs: 0,
+          code: "UNAVAILABLE",
+        },
+      ],
+      [
+        {
+          event: "voice.command.failed",
+          command: "voice.publish",
+          requestId,
+          category: "http",
+          upstreamStatus: 429,
+          durationMs: 0,
+          code: "UNAVAILABLE",
+        },
+      ],
+    ]);
+  } finally {
+    log.mockRestore();
+    peer.socket.close();
+  }
 });
