@@ -2,8 +2,12 @@ import {
   ADMISSION_MAX_BYTES,
   admissionRequestSchema,
   type AdmissionRequest,
+  type AdmissionResponse,
+  type ErrorCode,
   type Result,
 } from "../../../src/shared/contracts/http";
+
+import type { ServerDependencies } from "./dependencies";
 
 type BodyStatus = 400 | 413;
 
@@ -27,7 +31,17 @@ export async function readAdmission(
       if (done) break;
       size += value.byteLength;
       if (size > ADMISSION_MAX_BYTES) {
-        await reader.cancel().catch(() => undefined);
+        try {
+          await reader.cancel();
+        } catch (error: unknown) {
+          // Overflow is final. Still release the lock below, even if the
+          // upstream stream refuses cancellation.
+          console.warn(
+            error instanceof Error
+              ? "Admission body cancellation failed."
+              : "Unexpected admission body cancellation failure.",
+          );
+        }
         return [null, 413];
       }
       chunks.push(value);
@@ -47,4 +61,36 @@ export async function readAdmission(
   } finally {
     reader.releaseLock();
   }
+}
+
+/**
+ * Verifies one admission challenge and issues a token only for a committed,
+ * unexpired reservation. Never retries a possibly committed admission.
+ */
+export async function admitParticipant(
+  {
+    turnstile,
+    rooms,
+    randomId,
+    clock,
+    sessions,
+  }: Pick<
+    ServerDependencies,
+    "turnstile" | "rooms" | "randomId" | "clock" | "sessions"
+  >,
+  input: AdmissionRequest,
+  roomId?: string,
+): Promise<Result<AdmissionResponse, ErrorCode>> {
+  if (!(await turnstile.verify(input.turnstileToken)))
+    return [null, "CHALLENGE_FAILED"];
+  const participantId = randomId();
+  const [admission, error] =
+    roomId === undefined
+      ? await rooms.create(randomId(), participantId, input.displayName)
+      : await rooms.join(roomId, participantId, input.displayName);
+  if (!admission) return [null, error];
+  if (admission.expiresAt <= clock()) return [null, "ROOM_UNAVAILABLE"];
+  const token = await sessions.issue(admission, admission.expiresAt);
+  if (admission.expiresAt <= clock()) return [null, "ROOM_UNAVAILABLE"];
+  return [{ ...admission, token }, null];
 }

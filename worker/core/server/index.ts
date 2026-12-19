@@ -1,57 +1,17 @@
-import type {
-  AdmissionMetadata,
-  ErrorCode,
-  MembershipResponse,
-  Result,
-} from "../../../src/shared/contracts/http";
-import type { TurnstileVerifier } from "../../services/turnstile";
+import type { MembershipResponse } from "../../../src/shared/contracts/http";
 import { uuidSchema } from "../../../src/shared/contracts/domain";
 import {
-  CREATE_AND_JOIN_PATH,
   ROOM_SHELL_ASSET,
-  JOIN_PATH_PATTERN,
-  MEDIA_PATH_PATTERN,
-  MEMBERSHIP_PATH_PATTERN,
-  SOCKET_PATH_PATTERN,
   ROOM_PATH_PATTERN,
   publicPages,
 } from "../../../src/shared/contracts/paths";
-import { readBearer, readSocketOffer, type SessionService } from "../auth";
-import type { Principal } from "../rooms/authorization";
-import type { MediaGrant } from "../rooms/media-authorization";
+import { readBearer, readSocketOffer } from "../auth";
 import { errorResponse } from "./errors";
-import { readAdmission } from "./admission";
-
-export interface RoomTransport {
-  create(
-    roomId: string,
-    participantId: string,
-    displayName: string,
-  ): Promise<Result<AdmissionMetadata, ErrorCode>>;
-  join(
-    roomId: string,
-    participantId: string,
-    displayName: string,
-  ): Promise<Result<AdmissionMetadata, ErrorCode>>;
-  checkMembership(principal: Principal): Promise<ErrorCode | null>;
-  upgrade(principal: Principal): Promise<Response>;
-  authorizeMedia(
-    principal: Principal,
-    videoId: string,
-    filename: string,
-  ): Promise<MediaGrant | null>;
-}
-
-interface Dependencies {
-  assets: Pick<Fetcher, "fetch">;
-  sessions: SessionService;
-  rooms: RoomTransport;
-  signMedia: (key: string, ttl: number) => Promise<string>;
-  mediaTtlSeconds: number;
-  clock: () => number;
-  randomId: () => string;
-  turnstile: TurnstileVerifier;
-}
+import { readAdmission, admitParticipant } from "./admission";
+import { prepareMediaRedirect } from "./media";
+import { apiRoute, type ApiRoute } from "./routes";
+import type { ServerDependencies } from "./dependencies";
+export type { RoomTransport } from "./dependencies";
 
 const legacyPaths = /^\/(?:rooms|media|playlists)(?:\/|$)/;
 
@@ -60,35 +20,47 @@ const legacyPaths = /^\/(?:rooms|media|playlists)(?:\/|$)/;
  * Expected failures use canonical error codes. Unexpected exceptions are translated without raw diagnostics.
  */
 export class Server {
-  constructor(private readonly dependencies: Dependencies) {}
+  constructor(private readonly dependencies: ServerDependencies) {}
 
-  async fetch(request: Request): Promise<Response> {
+  /**
+   * Accepts a route already recognized by the Worker or resolves it here
+   * when a test fixture constructs the server directly.
+   */
+  async fetch(
+    request: Request,
+    route: ApiRoute | null = apiRoute(new URL(request.url).pathname),
+  ): Promise<Response> {
     try {
-      return await this.route(request);
+      return await this.route(request, route);
     } catch {
       return errorResponse("UNAVAILABLE");
     }
   }
 
-  private async route(request: Request): Promise<Response> {
-    const url = new URL(request.url);
-    const path = url.pathname;
-    const socket = SOCKET_PATH_PATTERN.exec(path);
-    if (socket) return this.socket(request, socket[1]);
-    const membership = MEMBERSHIP_PATH_PATTERN.exec(path);
-    if (membership) return this.membership(request, membership[1]);
-    const media = MEDIA_PATH_PATTERN.exec(path);
-    if (media) return this.media(request, media[1], media[2], media[3]);
-
-    const join = JOIN_PATH_PATTERN.exec(path);
-    if (path === CREATE_AND_JOIN_PATH || join) {
-      if (request.method !== "POST") return errorResponse("INVALID_INPUT", 405);
-      if (join && !uuidSchema.safeParse(join[1]).success)
-        return errorResponse("INVALID_INPUT");
-      return this.admit(request, join?.[1].toLowerCase());
+  private async route(
+    request: Request,
+    route: ApiRoute | null,
+  ): Promise<Response> {
+    if (!route) return publicResponse(request, this.dependencies.assets);
+    if (request.method !== (route.kind === "admission" ? "POST" : "GET"))
+      return errorResponse("INVALID_INPUT", 405);
+    if (
+      route.roomId !== undefined &&
+      !uuidSchema.safeParse(route.roomId).success
+    )
+      return errorResponse("INVALID_INPUT");
+    switch (route.kind) {
+      case "admission":
+        return this.admit(request, route.roomId?.toLowerCase());
+      case "socket":
+        return this.socket(request, route.roomId);
+      case "membership":
+        return this.membership(request, route.roomId);
+      case "media":
+        if (!uuidSchema.safeParse(route.videoId).success)
+          return errorResponse("INVALID_INPUT");
+        return this.media(request, route.roomId, route.videoId, route.name);
     }
-
-    return publicResponse(request, this.dependencies.assets);
   }
 
   /**
@@ -98,39 +70,19 @@ export class Server {
   private async admit(request: Request, roomId?: string): Promise<Response> {
     const [input, status] = await readAdmission(request);
     if (!input) return errorResponse("INVALID_INPUT", status);
-    if (!(await this.dependencies.turnstile.verify(input.turnstileToken)))
-      return errorResponse("CHALLENGE_FAILED");
-
-    const participantId = this.dependencies.randomId();
-    const rooms = this.dependencies.rooms;
-    const [admission, error] =
-      roomId === undefined
-        ? await rooms.create(
-            this.dependencies.randomId(),
-            participantId,
-            input.displayName,
-          )
-        : await rooms.join(roomId, participantId, input.displayName);
-    if (!admission) return errorResponse(error);
-    if (admission.expiresAt <= this.dependencies.clock())
-      return errorResponse("ROOM_UNAVAILABLE");
-    const token = await this.dependencies.sessions.issue(
-      admission,
-      admission.expiresAt,
+    const [response, error] = await admitParticipant(
+      this.dependencies,
+      input,
+      roomId,
     );
-    return Response.json(
-      { ...admission, token },
-      {
-        status: 201,
-        headers: { "Cache-Control": "no-store" },
-      },
-    );
+    if (!response) return errorResponse(error);
+    return Response.json(response, {
+      status: 201,
+      headers: { "Cache-Control": "no-store" },
+    });
   }
 
   private async socket(request: Request, roomId: string): Promise<Response> {
-    if (request.method !== "GET") return errorResponse("INVALID_INPUT", 405);
-    if (!uuidSchema.safeParse(roomId).success)
-      return errorResponse("INVALID_INPUT");
     const token = readSocketOffer(request);
     const principal =
       token &&
@@ -144,9 +96,6 @@ export class Server {
     request: Request,
     roomId: string,
   ): Promise<Response> {
-    if (request.method !== "GET") return errorResponse("INVALID_INPUT", 405);
-    if (!uuidSchema.safeParse(roomId).success)
-      return errorResponse("INVALID_INPUT");
     const token = readBearer(request);
     const principal =
       token &&
@@ -169,38 +118,19 @@ export class Server {
     videoId: string,
     name: string,
   ): Promise<Response> {
-    if (request.method !== "GET") return errorResponse("INVALID_INPUT", 405);
-    if (
-      !uuidSchema.safeParse(roomId).success ||
-      !uuidSchema.safeParse(videoId).success
-    )
-      return errorResponse("INVALID_INPUT");
     const token = readBearer(request);
     const principal =
       token &&
       (await this.dependencies.sessions.verify(token, roomId.toLowerCase()));
     if (!principal) return errorResponse("UNAUTHORIZED");
 
-    const grant = await this.dependencies.rooms.authorizeMedia(
+    const destination = await prepareMediaRedirect(
+      this.dependencies,
       principal,
       videoId,
       name,
     );
-    if (!grant) return errorResponse("FORBIDDEN");
-
-    const ttl = Math.min(
-      this.dependencies.mediaTtlSeconds,
-      Math.floor((grant.expiresAt - this.dependencies.clock()) / 1000),
-    );
-    if (ttl <= 0) return errorResponse("FORBIDDEN");
-    const destination = await this.dependencies.signMedia(grant.key, ttl);
-    const currentGrant = await this.dependencies.rooms.authorizeMedia(
-      principal,
-      videoId,
-      name,
-    );
-    if (!currentGrant || currentGrant.key !== grant.key)
-      return errorResponse("FORBIDDEN");
+    if (!destination) return errorResponse("FORBIDDEN");
     return new Response(null, {
       status: 307,
       headers: {
@@ -212,16 +142,10 @@ export class Server {
   }
 }
 
-export function isApiEndpoint(path: string): boolean {
-  return (
-    path === CREATE_AND_JOIN_PATH ||
-    JOIN_PATH_PATTERN.test(path) ||
-    MEMBERSHIP_PATH_PATTERN.test(path) ||
-    SOCKET_PATH_PATTERN.test(path) ||
-    MEDIA_PATH_PATTERN.test(path)
-  );
-}
-
+/**
+ * Serves public assets and the private room shell without API credentials.
+ * Legacy and unknown API paths never fall through to the SPA.
+ */
 export async function publicResponse(
   request: Request,
   assets: Pick<Fetcher, "fetch">,

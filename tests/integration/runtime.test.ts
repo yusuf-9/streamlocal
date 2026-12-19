@@ -1,6 +1,7 @@
+import { Server } from "../../worker/core/server";
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { SessionService } from "../../worker/core/auth";
 import { RoomRepository } from "../../worker/core/rooms/repository";
 import { mediaPath, socketPath } from "../../src/shared/contracts/paths";
@@ -209,3 +210,53 @@ test("keeps superseded protocol and feature routes unreachable", async () => {
     expect(await response.json()).toMatchObject({ code: "NOT_FOUND" });
   }
 });
+
+test.each(["revocation", "expiry", "signed lifetime"])(
+  "media signing rechecks %s before redirecting",
+  async (change) => {
+    const { roomId, videoId, participantId, stub, token } = await fixture();
+    let now = NOW;
+    let calls = 0;
+    const server = new Server({
+      assets: { fetch: vi.fn() },
+      sessions: tokens,
+      rooms: {
+        create: vi.fn(),
+        join: vi.fn(),
+        checkMembership: vi.fn(),
+        upgrade: vi.fn(),
+        authorizeMedia: (principal, videoId, name) =>
+          stub.authorizeMedia(principal, videoId, name),
+      },
+      mediaTtlSeconds: 10,
+      clock: () => now,
+      randomId: () => crypto.randomUUID(),
+      turnstile: { verify: async () => false },
+      signMedia: async (_key, ttl) => {
+        calls++;
+        expect(ttl).toBe(10);
+        if (change === "revocation") {
+          await runInDurableObject(stub, (_room, context) => {
+            context.storage.sql.exec(
+              "UPDATE participants SET status='LEFT' WHERE id=?",
+              participantId,
+            );
+          });
+        } else {
+          now += change === "expiry" ? 50900 : 10000;
+          await stub.setTime(now);
+        }
+        return "https://media.invalid/private";
+      },
+    });
+    const response = await server.fetch(
+      new Request(origin + mediaPath(roomId, videoId, "captions.vtt"), {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+    );
+    expect(calls).toBe(1);
+    expect(response.status).toBe(403);
+    expect(response.headers.has("Location")).toBe(false);
+    expect(await response.json()).toMatchObject({ code: "FORBIDDEN" });
+  },
+);

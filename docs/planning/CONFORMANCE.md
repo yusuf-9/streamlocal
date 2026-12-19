@@ -394,3 +394,9 @@ On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed alo
 M5.2–M5.7 retain their status. Manual review traced guard release through finally and matching by session and track before cleanup. Deferred Workerd responses reproduced stale membership writes, lost allocation outcomes and negotiation on an abandoned session. Tests now verify replacement before further negotiation, definitive rejection, uncertain allocation recovery, publisher retirement during subscription and private TURN replies.
 
 On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed. The initial run encountered the same second playlist redirect timeout as slice 3. Both subsequent full runs passed 317 unit, 63 local Workerd and 22 Chromium tests with mocked providers.
+
+## Server refactor slice 6 — 2026-12-19
+
+M1.1–M1.4, M3.9 and M6.5 retain their status. Manual review traced the shared route list, separate socket and Bearer parsing and second media authorization. Deferred signing reproduced expired redirects and expired admission responses. Tests verify denial at the deadline without a second admission or challenge, revocation, private no-store redirects and HTTP 413 despite reader cancellation failure.
+
+On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed alongside 320 unit, 66 local Workerd and 22 Chromium tests with mocked providers.

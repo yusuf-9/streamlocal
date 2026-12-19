@@ -3,7 +3,8 @@ import { SessionService } from "./core/auth";
 import Config from "./core/config";
 import { Room } from "./core/rooms";
 import { roomTransport } from "./core/rooms/service";
-import { isApiEndpoint, publicResponse, Server } from "./core/server";
+import { apiRoute } from "./core/server/routes";
+import { publicResponse, Server } from "./core/server";
 import { errorResponse } from "./core/server/errors";
 import { R2PrivateStorage } from "./services/r2-storage";
 import { CloudflareTurnstileVerifier } from "./services/turnstile";
@@ -11,7 +12,8 @@ import type { WorkerBindings } from "./types";
 
 export default {
   fetch(request: Request, env: WorkerBindings): Response | Promise<Response> {
-    if (!isApiEndpoint(new URL(request.url).pathname))
+    const route = apiRoute(new URL(request.url).pathname);
+    if (!route)
       return publicResponse(request, env.ASSETS, developmentAssetFallback());
     try {
       const clock = Date.now;
@@ -30,7 +32,7 @@ export default {
           verify: (token) =>
             new CloudflareTurnstileVerifier(config).verify(token),
         },
-      }).fetch(request);
+      }).fetch(request, route);
     } catch {
       return errorResponse("UNAVAILABLE");
     }

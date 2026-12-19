@@ -1,3 +1,4 @@
+import type { RoomTransport } from "./dependencies";
 import { expect, test, vi } from "vitest";
 import { SessionService } from "../auth";
 import { publicResponse, Server } from "./index";
@@ -91,4 +92,65 @@ test("the public route shell falls back to the Vite entry for development only w
     (await publicResponse(new Request("https://test.invalid/about"), assets))
       .status,
   ).toBe(404);
+});
+
+test("admission expiring during token issuance never returns credentials or retries", async () => {
+  let now = 1000;
+  const clock = () => now;
+  const sessions = new SessionService(
+    "dummy-fixture-credentials-with-32-bytes",
+    clock,
+  );
+  const verify = vi.fn(async () => true);
+  const expiresAt = 2000;
+  const create = vi.fn<RoomTransport["create"]>(
+    async (roomId, participantId) => [
+      { roomId, participantId, createdAt: now, expiresAt, isHost: true },
+      null,
+    ],
+  );
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const issue = vi.spyOn(sessions, "issue").mockImplementation(async () => {
+    await gate;
+    return "fixture.token.value";
+  });
+  const server = new Server({
+    assets: { fetch: vi.fn() },
+    sessions,
+    clock,
+    randomId: () => crypto.randomUUID(),
+    turnstile: { verify },
+    rooms: {
+      create,
+      join: vi.fn(),
+      upgrade: vi.fn(),
+      checkMembership: vi.fn(),
+      authorizeMedia: vi.fn(),
+    },
+    mediaTtlSeconds: 90,
+    signMedia: vi.fn(),
+  });
+  const pending = server.fetch(
+    new Request("https://test.invalid/api/rooms/create-and-join", {
+      method: "POST",
+      body: JSON.stringify({ displayName: "Host", turnstileToken: "fixture" }),
+    }),
+  );
+  try {
+    await expect.poll(() => issue.mock.calls.length).toBe(1);
+    now = expiresAt;
+  } finally {
+    release();
+  }
+  const response = await pending;
+  expect(response.status).toBe(404);
+  const body = await response.json();
+  expect(body).toMatchObject({ code: "ROOM_UNAVAILABLE" });
+  expect(body).not.toHaveProperty("token");
+  expect(create).toHaveBeenCalledOnce();
+  expect(verify).toHaveBeenCalledOnce();
+  expect(issue).toHaveBeenCalledOnce();
 });

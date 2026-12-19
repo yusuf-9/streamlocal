@@ -1,0 +1,36 @@
+import {
+  CREATE_AND_JOIN_PATH,
+  JOIN_PATH_PATTERN,
+  MEDIA_PATH_PATTERN,
+  MEMBERSHIP_PATH_PATTERN,
+  SOCKET_PATH_PATTERN,
+} from "../../../src/shared/contracts/paths";
+
+export type ApiRoute =
+  | { kind: "socket"; roomId: string }
+  | { kind: "membership"; roomId: string }
+  | { kind: "media"; roomId: string; videoId: string; name: string }
+  | { kind: "admission"; roomId?: string };
+
+/**
+ * Recognizes API paths before secret-dependent services are constructed.
+ * Malformed identifiers still reach the edge for canonical validation errors.
+ */
+export function apiRoute(path: string): ApiRoute | null {
+  if (path === CREATE_AND_JOIN_PATH) return { kind: "admission" };
+  const join = JOIN_PATH_PATTERN.exec(path);
+  if (join) return { kind: "admission", roomId: join[1] };
+  const socket = SOCKET_PATH_PATTERN.exec(path);
+  if (socket) return { kind: "socket", roomId: socket[1] };
+  const membership = MEMBERSHIP_PATH_PATTERN.exec(path);
+  if (membership) return { kind: "membership", roomId: membership[1] };
+  const media = MEDIA_PATH_PATTERN.exec(path);
+  if (media)
+    return {
+      kind: "media",
+      roomId: media[1],
+      videoId: media[2],
+      name: media[3],
+    };
+  return null;
+}
