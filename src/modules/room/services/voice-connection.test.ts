@@ -156,9 +156,13 @@ class FixturePeer extends EventTarget {
     this.connectionState = "closed";
   });
 
-  constructor() {
+  constructor(private readonly configuration: RTCConfiguration) {
     super();
     peers.push(this);
+  }
+
+  getConfiguration(): RTCConfiguration {
+    return this.configuration;
   }
 
   addTransceiver(): { mid: string; setCodecPreferences: () => void } {
@@ -347,7 +351,7 @@ function successfulSignaling(sent: VoiceRequest[]) {
   };
 }
 
-test("joins listen-only when the microphone is denied and keeps the session for later capture", async () => {
+test("waits for a publication after microphone denial and reuses the listening session for capture", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   let allowed = false;
   const track = new FixtureTrack();
@@ -369,7 +373,18 @@ test("joins listen-only when the microphone is denied and keeps the session for 
       }),
     ),
   );
-  expect(sent.some(({ type }) => type === "voice.connect")).toBe(true);
+  await vi.waitFor(() => expect(peers).toHaveLength(1));
+  expect(sent.map(({ type }) => type)).toEqual(["voice.turn.credentials"]);
+  voice.synchronize(true, [session(remoteId, publicationId)]);
+  await vi.waitFor(() =>
+    expect(updates.at(-1)?.subscribedParticipantIds.has(remoteId)).toBe(true),
+  );
+  expect(sent.slice(0, 4).map(({ type }) => type)).toEqual([
+    "voice.turn.credentials",
+    "voice.connect",
+    "voice.subscribe",
+    "voice.renegotiate",
+  ]);
   expect(sent.some(({ type }) => type === "voice.publish")).toBe(false);
   expect(peers).toHaveLength(1);
 
@@ -387,6 +402,42 @@ test("joins listen-only when the microphone is denied and keeps the session for 
     "Microphone capture failed.",
     "NotAllowedError",
   );
+  voice.dispose();
+});
+
+test("can subscribe while permission is pending and publish later on the same peer", async () => {
+  vi.useFakeTimers();
+  let grant!: (stream: MediaStream) => void;
+  installVoiceMedia(
+    () =>
+      new Promise<MediaStream>((resolve) => {
+        grant = resolve;
+      }),
+  );
+  const sent: VoiceRequest[] = [];
+  const updates: VoiceView[] = [];
+  const voice = voiceSession(successfulSignaling(sent), updates);
+  voice.synchronize(true, []);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sent.map(({ type }) => type)).toEqual(["voice.turn.credentials"]);
+  voice.synchronize(true, [session(remoteId, publicationId)]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(updates.at(-1)?.subscribedParticipantIds.has(remoteId)).toBe(true);
+  grant(new FixtureStream([new FixtureTrack()]) as unknown as MediaStream);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(
+    sent
+      .map(({ type }) => type)
+      .filter((type) => type !== "voice.mute" && type !== "voice.status"),
+  ).toEqual([
+    "voice.turn.credentials",
+    "voice.connect",
+    "voice.subscribe",
+    "voice.renegotiate",
+    "voice.publish",
+  ]);
+  expect(peers).toHaveLength(1);
+  expect(updates.at(-1)?.subscribedParticipantIds.has(remoteId)).toBe(true);
   voice.dispose();
 });
 
@@ -498,6 +549,100 @@ test("keeps mute across a publication snapshot update without replacing the peer
   voice.dispose();
 });
 
+test.each(["snapshot", "gathering"])(
+  "prioritizes incoming audio during %s and keeps capture",
+  async (phase) => {
+    vi.useFakeTimers();
+    const track = new FixtureTrack();
+    const capture = vi.fn(
+      async () => new FixtureStream([track]) as unknown as MediaStream,
+    );
+    installVoiceMedia(capture);
+    const remote = [session(remoteId, publicationId)];
+    const sent: VoiceRequest[] = [];
+    const updates: VoiceView[] = [];
+    const voice = voiceSession(successfulSignaling(sent), updates);
+    if (phase === "gathering") {
+      vi.spyOn(
+        FixturePeer.prototype,
+        "setLocalDescription",
+      ).mockImplementationOnce(async function (this: FixturePeer, description) {
+        this.localDescription = description;
+        this.iceGatheringState = "gathering";
+      });
+      voice.synchronize(true, []);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(peers[0].iceGatheringState).toBe("gathering");
+      voice.toggleMute();
+    }
+    voice.synchronize(true, remote);
+    await vi.advanceTimersByTimeAsync(0);
+    if (phase === "gathering") {
+      expect(peers[0].close).toHaveBeenCalledOnce();
+      expect(peers[1].getConfiguration().iceServers).toEqual([
+        { urls: "stun:fixture.invalid" },
+      ]);
+      peers[0].iceGatheringState = "complete";
+      peers[0].dispatchEvent(new Event("icegatheringstatechange"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(track.enabled).toBe(false);
+    }
+    expect(peers).toHaveLength(phase === "gathering" ? 2 : 1);
+    expect(
+      sent
+        .map(({ type }) => type)
+        .filter((type) => type !== "voice.mute" && type !== "voice.status"),
+    ).toEqual([
+      "voice.turn.credentials",
+      "voice.connect",
+      "voice.subscribe",
+      "voice.renegotiate",
+      "voice.publish",
+    ]);
+    expect(updates.at(-1)?.subscribedParticipantIds.has(remoteId)).toBe(true);
+    expect(updates.at(-1)?.published).toBe(true);
+    expect(updates.some((view) => view.status === "RECONNECTING")).toBe(false);
+    expect(capture).toHaveBeenCalledOnce();
+    expect(track.stop).not.toHaveBeenCalled();
+    voice.dispose();
+  },
+);
+
+test("a submitted publication finishes before a new subscription", async () => {
+  vi.useFakeTimers();
+  installVoiceMedia(
+    async () =>
+      new FixtureStream([new FixtureTrack()]) as unknown as MediaStream,
+  );
+  const sent: VoiceRequest[] = [];
+  const signal = successfulSignaling(sent);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const voice = voiceSession(async (command) => {
+    const result = signal(command);
+    if (command.type === "voice.publish") await gate;
+    return result;
+  }, []);
+  voice.synchronize(true, []);
+  await vi.advanceTimersByTimeAsync(0);
+  voice.synchronize(true, [session(remoteId, publicationId)]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sent.map(({ type }) => type)).toEqual([
+    "voice.turn.credentials",
+    "voice.connect",
+    "voice.publish",
+  ]);
+  release();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sent.filter(({ type }) => type === "voice.renegotiate")).toHaveLength(
+    1,
+  );
+  expect(peers).toHaveLength(1);
+  voice.dispose();
+});
+
 function startGathering() {
   vi.useFakeTimers();
   installVoiceMedia(
@@ -525,13 +670,16 @@ test("waits for slow gathering and connection without replacing the peer", async
   peer.dispatchEvent(new Event("icecandidateerror"));
   await vi.advanceTimersByTimeAsync(30_000);
   expect(peers).toHaveLength(1);
-  expect(sent.map(({ type }) => type)).toEqual([
-    "voice.turn.credentials",
-    "voice.connect",
-  ]);
+  expect(sent.map(({ type }) => type)).toEqual(["voice.turn.credentials"]);
   peer.iceGatheringState = "complete";
   peer.dispatchEvent(new Event("icegatheringstatechange"));
   await vi.advanceTimersByTimeAsync(30_000);
+  expect(sent.slice(0, 3).map(({ type }) => type)).toEqual([
+    "voice.turn.credentials",
+    "voice.connect",
+    "voice.publish",
+  ]);
+  expect(sent.filter(({ type }) => type === "voice.connect")).toHaveLength(1);
   expect(sent.filter(({ type }) => type === "voice.publish")).toHaveLength(1);
   expect(peers).toHaveLength(1);
   expect(peer.close).not.toHaveBeenCalled();
@@ -560,9 +708,7 @@ test.each(["ice", "peer"])(
     expect(peers).toHaveLength(2);
     expect(sent.map(({ type }) => type)).toEqual([
       "voice.turn.credentials",
-      "voice.connect",
       "voice.turn.credentials",
-      "voice.connect",
     ]);
     voice.dispose();
   },

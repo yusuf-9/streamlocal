@@ -430,3 +430,15 @@ Manual check on Linux with Node 24.24.0. Pass a simulated HTTP 406 with `invalid
 The bounded recovery and manual retry row remains Conforms. The SFU adapter test advanced a simulated publication by eight seconds and verified one request without an abort signal. Existing timeout classification tests still pass.
 
 Manual check on Linux with Node 24.24.0. Inject a local SFU fetch fixture that waits 6.5 seconds with the supplied request signal before returning a valid publication answer. The adapter accepted the answer after 6,534 ms. No live Cloudflare provider was contacted.
+
+## M5.3–M5.4 deferred SFU session creation — 2026-12-20
+
+The single-session and listen-only rows remain Conforms. Unit tests verify no SFU session during initial offer gathering, a single connect immediately before publish, and one session across subscription and later microphone capture while permission is pending or denied. A failed initial gathering attempt replaces the peer without allocating a session.
+
+Manual check on Linux, Node 24.24.0 and Chromium 160 with synthetic audio and a local WebRTC receiver. Hold the reported ICE gathering state for two seconds after setting the offer. Only the TURN request was sent. Release gathering and dispatch the state change. One voice.connect followed by voice.publish established the connection. This supersedes the earlier M5.6 message order. Live SFU timing and the cause of production HTTP 410 responses remain unverified.
+
+## M5.3–M5.4 subscription priority — 2026-12-20
+
+Single-session publication and subscription remain Conforms. Unit tests verified subscription priority for a snapshot and for a publication arriving during ICE gathering. They checked one TURN request, one SFU session, preserved mute and capture, ignored stale ICE completion and serialization after a submitted publication.
+
+Manual check on Linux with Node 24.24.0 and Chromium 160. Use synthetic audio and a second local WebRTC endpoint. Hold the initial microphone offer in gathering and announce a remote publication. The initial peer closed before the replacement connected. The client sent one voice.connect, then voice.subscribe and voice.renegotiate before voice.publish. The remote audio track was attached and the replacement peer had a live microphone sender. No live provider was contacted.

@@ -93,3 +93,9 @@ Owner approval of OQ-19 amends decision 142 for v1. Report client failures inclu
 ## SFU request deadline — 2026-12-20
 
 The owner requested removal of the five-second Worker deadline for Cloudflare SFU requests (OQ-10, M5.6). Allow the provider request to settle and keep reporting runtime and provider timeouts. The TURN credential deadline and browser WebSocket command deadline remain unchanged.
+
+## Voice session creation order — 2026-12-20
+
+Create the SFU session immediately before the first publication or subscription (VOICE §126). For an initial microphone publication, finish gathering the local offer first. For an initial subscription, the SFU supplies the offer, so connect when a remote publication is available. Reuse the same session when microphone access arrives later. The single PeerConnection and serialized negotiations in §125 remain unchanged.
+
+Prioritize subscriptions when joining or recovering. If a remote publication arrives during initial local offer gathering, abandon the unsent offer and replace the unnegotiated peer before connecting to the SFU. Preserve capture, mute and TURN settings. Finish an exchange already submitted to the server before starting another.

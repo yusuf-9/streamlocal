@@ -103,11 +103,13 @@ function needsRecovery(peer: RTCPeerConnection): boolean {
 function gatherCandidates(
   peer: RTCPeerConnection,
   signal: AbortSignal,
+  interrupt?: AbortSignal,
 ): Promise<void> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const detach = () => {
       signal.removeEventListener("abort", changed);
+      interrupt?.removeEventListener("abort", changed);
       peer.removeEventListener("iceconnectionstatechange", changed);
       peer.removeEventListener("icegatheringstatechange", changed);
       peer.removeEventListener("connectionstatechange", changed);
@@ -120,13 +122,14 @@ function gatherCandidates(
       ) {
         detach();
         reject(new VoiceSignalingError("UNAVAILABLE"));
-      } else if (peer.iceGatheringState === "complete") {
+      } else if (interrupt?.aborted || peer.iceGatheringState === "complete") {
         detach();
         resolve();
       }
     };
     peer.addEventListener("iceconnectionstatechange", changed);
     signal.addEventListener("abort", changed);
+    interrupt?.addEventListener("abort", changed);
     peer.addEventListener("icegatheringstatechange", changed);
     peer.addEventListener("connectionstatechange", changed);
     changed();
@@ -160,7 +163,8 @@ export class VoiceConnection {
 
   private captureStarted = false;
   private published = false;
-  private initialExchange = false;
+  private sessionState: "none" | "created" | "negotiated" = "none";
+  private initialOffer: AbortController | null = null;
   private connectionUncertain = false;
   private sessions: VoiceSession[] = [];
   private lastMic: MicStatus | null = null;
@@ -197,6 +201,8 @@ export class VoiceConnection {
     this.sessions = sessions;
     this.emit();
     if (!available) return;
+    if (this.initialOffer && this.remotePublications().length > 0)
+      this.initialOffer.abort();
     if (!this.captureStarted && this.view.status !== "FAILED") {
       this.captureStarted = true;
       this.capture();
@@ -369,37 +375,49 @@ export class VoiceConnection {
 
   private async synchronizePeer(): Promise<void> {
     if (this.connectionUncertain) this.closePeer();
-    if (!this.peer) await this.connect();
+    if (!this.peer) await this.createPeer();
     const peer = this.peer;
     if (!peer || !this.available || this.stopped) return;
-    // Cloudflare requires the initial offer/answer exchange to connect before
-    // the next mutation. A listen-only session can wait here without media.
-    if (!this.initialExchange || peer.connectionState === "connected") {
+    if (this.canNegotiate(peer)) {
+      const sessions = this.sessions;
+      await this.syncSubscriptions(peer);
+      // A newer snapshot has its own queued reconciliation. Give its tracks
+      // priority before preparing a microphone offer.
+      if (this.stopped || !this.available || this.connectionUncertain) return;
       const microphone = this.microphone.currentStream();
       if (
+        sessions === this.sessions &&
+        this.canNegotiate(peer) &&
         microphone &&
-        !this.published &&
-        microphone
-          .getAudioTracks()
-          .some(({ readyState }) => readyState === "live")
-      ) {
+        !this.published
+      )
         await this.publish(peer, microphone);
-      } else {
-        await this.syncSubscriptions(peer);
-      }
     }
-    await this.syncAssignments();
+    if (this.sessionState !== "none") await this.syncAssignments();
     if (peer.connectionState === "connected") this.retries = 0;
   }
 
-  private async connect(): Promise<void> {
+  /**
+   * The first SDP exchange must connect before the next track mutation.
+   */
+  private canNegotiate(peer: RTCPeerConnection): boolean {
+    return (
+      this.sessionState !== "negotiated" || peer.connectionState === "connected"
+    );
+  }
+
+  private async createPeer(): Promise<void> {
     this.connectionUncertain = false;
     const credentials = await this.request(
       { type: "voice.turn.credentials", payload: {} },
       "voice.turn.credentials.issued",
     );
     if (this.stopped || !this.available) return;
-    const peer = new RTCPeerConnection({ iceServers: credentials.iceServers });
+    this.installPeer(credentials.iceServers);
+  }
+
+  private installPeer(iceServers: RTCIceServer[]): void {
+    const peer = new RTCPeerConnection({ iceServers });
     this.peer = peer;
     const onConnectionChange = () => {
       if (this.peer !== peer || this.failurePending) return;
@@ -425,10 +443,20 @@ export class VoiceConnection {
       this.remoteTracks.set(transceiver.mid, track);
       this.attachTrack(transceiver.mid);
     });
+  }
+
+  /**
+   * The negotiation queue creates one SFU session at the first media request.
+   * Publishers have a gathered offer by then. Listeners need the session
+   * first because the SFU generates their offer.
+   */
+  private async ensureSession(): Promise<void> {
+    if (this.sessionState !== "none") return;
     await this.request(
       { type: "voice.connect", payload: {} },
       "voice.connected",
     );
+    this.sessionState = "created";
     if (!this.failurePending && this.view.status !== "RECONNECTING")
       this.patch({ status: "CONNECTING" });
   }
@@ -457,10 +485,28 @@ export class VoiceConnection {
         ...opus,
         ...codecs.filter((codec) => !opus.includes(codec)),
       ]);
-    await peer.setLocalDescription(await peer.createOffer());
-    await gatherCandidates(peer, this.lifetime.signal);
+    const preparation =
+      this.sessionState === "none" ? new AbortController() : null;
+    this.initialOffer = preparation;
+    try {
+      await peer.setLocalDescription(await peer.createOffer());
+      await gatherCandidates(peer, this.lifetime.signal, preparation?.signal);
+    } finally {
+      this.initialOffer = null;
+    }
+    if (this.stopped) return;
+    if (preparation?.signal.aborted) {
+      // The remote publication already queued another pass. Discard only
+      // this unsent offer, preserving capture, mute and the TURN configuration.
+      const { iceServers } = peer.getConfiguration();
+      this.peer = null;
+      peer.close();
+      this.installPeer(iceServers ?? []);
+      return;
+    }
     if (transceiver.mid === null || !peer.localDescription?.sdp)
       throw new VoiceSignalingError("UNAVAILABLE");
+    await this.ensureSession();
     const payload = await this.request(
       {
         type: "voice.publish",
@@ -475,18 +521,21 @@ export class VoiceConnection {
     // Room exit can race the browser applying the answer.
     if (this.stopped) return;
     this.published = true;
-    this.initialExchange = true;
+    this.sessionState = "negotiated";
     this.monitor(this.dependencies.participantId, stream);
     if (peer.connectionState === "connected") this.enqueue();
   }
 
-  private async syncSubscriptions(peer: RTCPeerConnection): Promise<void> {
-    const wanted = this.sessions.filter(
+  private remotePublications(): VoiceSession[] {
+    return this.sessions.filter(
       ({ participantId, publicationId }) =>
         participantId !== this.dependencies.participantId &&
         publicationId !== null,
     );
+  }
 
+  private async syncSubscriptions(peer: RTCPeerConnection): Promise<void> {
+    const wanted = this.remotePublications();
     // Retire stale retries and tracks before negotiating replacements. Audio
     // is keyed by participant, so an old track could mask the new one.
     for (const publicationId of this.subscriptionRetries.keys()) {
@@ -518,6 +567,7 @@ export class VoiceConnection {
       if (!publicationId || this.subscriptions.has(publicationId)) continue;
       const retry = this.subscriptionRetries.get(publicationId);
       if (retry && retry.nextAttempt > performance.now()) continue;
+      await this.ensureSession();
       try {
         await this.subscribe(peer, participantId, publicationId);
         this.subscriptionRetries.delete(publicationId);
@@ -601,7 +651,7 @@ export class VoiceConnection {
       },
       "voice.renegotiated",
     );
-    this.initialExchange = true;
+    this.sessionState = "negotiated";
     this.attachTrack(payload.mid);
   }
 
@@ -791,7 +841,7 @@ export class VoiceConnection {
     this.remoteTracks.clear();
     this.subscriptions.clear();
     this.published = false;
-    this.initialExchange = false;
+    this.sessionState = "none";
     this.lastMic = null;
     this.lastStatus = null;
     this.emit();

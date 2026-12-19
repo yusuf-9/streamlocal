@@ -44,12 +44,17 @@ async function fixture(
       },
     });
 
+    let holdOffer = false;
+    window.addEventListener("fixture-hold-next-offer", () => {
+      holdOffer = true;
+    });
+
     class FixturePeer extends EventTarget {
       connectionState = "new";
       iceGatheringState = "complete";
       localDescription: RTCSessionDescriptionInit | null = null;
 
-      constructor() {
+      constructor(private readonly configuration: RTCConfiguration) {
         super();
         window.addEventListener("fixture-connect-voice", () =>
           this.connected(),
@@ -61,6 +66,9 @@ async function fixture(
         });
       }
 
+      getConfiguration() {
+        return this.configuration;
+      }
       addTransceiver() {
         return { mid: "0" };
       }
@@ -72,6 +80,11 @@ async function fixture(
       }
       async setLocalDescription(value: RTCSessionDescriptionInit) {
         this.localDescription = value;
+        if (value.type === "offer" && holdOffer) {
+          holdOffer = false;
+          this.iceGatheringState = "gathering";
+          window.dispatchEvent(new Event("fixture-offer-gathering"));
+        }
         if (value.type === "answer") this.connected();
       }
       async setRemoteDescription(value: RTCSessionDescriptionInit) {
@@ -483,8 +496,11 @@ test("a denied-microphone listener subscribes when another participant publishes
       host.getByRole("button", { name: "Enable microphone" }),
     ).toBeVisible();
     await expect
-      .poll(() => hostFrames.some(({ type }) => type === "voice.connect"))
+      .poll(() =>
+        hostFrames.some(({ type }) => type === "voice.turn.credentials"),
+      )
       .toBe(true);
+    expect(hostFrames.some(({ type }) => type === "voice.connect")).toBe(false);
     expect(hostFrames.some(({ type }) => type === "voice.publish")).toBe(false);
 
     await guest.goto(host.url());
@@ -496,6 +512,17 @@ test("a denied-microphone listener subscribes when another participant publishes
     await expect
       .poll(() => hostFrames.some(({ type }) => type === "voice.renegotiate"))
       .toBe(true);
+    expect(
+      hostFrames
+        .map(({ type }) => type)
+        .filter((type) => type?.startsWith("voice."))
+        .slice(0, 4),
+    ).toEqual([
+      "voice.turn.credentials",
+      "voice.connect",
+      "voice.subscribe",
+      "voice.renegotiate",
+    ]);
     const guestRow = host
       .getByRole("listitem")
       .filter({ has: host.getByText("Guest", { exact: true }) });
@@ -506,6 +533,72 @@ test("a denied-microphone listener subscribes when another participant publishes
       guestRow.getByText("Voice connected", { exact: true }),
     ).toBeVisible();
     expect(hostFrames.some(({ type }) => type === "voice.publish")).toBe(false);
+  } finally {
+    await Promise.all([hostContext.close(), guestContext.close()]);
+  }
+});
+
+test("a new speaker interrupts initial microphone gathering before the host opens an SFU session", async ({
+  browser,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("Expected a loopback test origin.");
+  const hostContext = await browser.newContext({ baseURL });
+  const guestContext = await browser.newContext({ baseURL });
+  try {
+    await Promise.all([
+      fixture(hostContext, baseURL, true),
+      fixture(guestContext, baseURL, true),
+    ]);
+    const host = await hostContext.newPage();
+    const guest = await guestContext.newPage();
+    const commands: string[] = [];
+    host.on("websocket", (socket) =>
+      socket.on("framesent", ({ payload }) => {
+        const { type } = JSON.parse(payload.toString());
+        if (type.startsWith("voice.")) commands.push(type);
+      }),
+    );
+    await host.goto("/");
+    await host.evaluate(() => {
+      window.addEventListener("fixture-offer-gathering", () => {
+        document.body.dataset.gathering = "true";
+      });
+      window.dispatchEvent(new Event("fixture-hold-next-offer"));
+    });
+    await host.getByRole("textbox", { name: "Display name" }).fill("Host");
+    await host.getByRole("button", { name: "Create room" }).click();
+    await expect(host.locator("body")).toHaveAttribute(
+      "data-gathering",
+      "true",
+    );
+    expect(commands).toEqual(["voice.turn.credentials"]);
+    await guest.goto(host.url());
+    await guest.getByRole("textbox", { name: "Display name" }).fill("Guest");
+    await guest.getByRole("button", { name: "Join room" }).click();
+    await expect(
+      host
+        .locator("header.room-header")
+        .getByRole("button", { name: "Mute microphone" }),
+    ).toBeVisible();
+    await expect.poll(() => commands.includes("voice.publish")).toBe(true);
+    expect(
+      commands.filter(
+        (type) => type !== "voice.mute" && type !== "voice.status",
+      ),
+    ).toEqual([
+      "voice.turn.credentials",
+      "voice.connect",
+      "voice.subscribe",
+      "voice.renegotiate",
+      "voice.publish",
+    ]);
+    await expect(
+      guest
+        .getByRole("listitem")
+        .filter({ has: guest.getByText("Host", { exact: true }) })
+        .getByText("Mic unmuted", { exact: true }),
+    ).toBeVisible();
   } finally {
     await Promise.all([hostContext.close(), guestContext.close()]);
   }
