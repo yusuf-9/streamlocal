@@ -62,9 +62,8 @@ interface Dependencies {
 interface Attempt {
   socket: SocketPort;
   ready: boolean;
-  startedAt: number;
   release: Cancel;
-  cancelTimeout: Cancel;
+  cancelDeadline: Cancel;
   leaveIds: Set<string>;
 }
 
@@ -77,13 +76,15 @@ interface PendingChat {
   finish: (result: ChatResult) => void;
 }
 
-const ATTEMPT_MS = 1_000;
+const RETRY_DELAY_MS = 1_000;
 const OUTSTANDING_LIMIT = 16;
 
 /**
- * Owns one socket at a time for the running participant. Each attempt must
- * receive an authoritative first snapshot within a second. Disconnects
- * reject pending commands, retain the existing token and never replay work.
+ * Owns one socket at a time for the running participant. A pending attempt
+ * stays active until it receives an authoritative first snapshot or closes;
+ * retries begin one second after closure or failure, within the overall
+ * admission and grace deadline. Disconnects reject pending commands, retain
+ * the existing token and never replay work.
  */
 export class RoomConnection {
   private active: Attempt | null = null;
@@ -379,8 +380,9 @@ export class RoomConnection {
   }
 
   /**
-   * Uses the same budget for handshake and first snapshot, detaching the old
-   * attempt before another begins. Retry timing is independent of requests.
+   * Keeps an attempt open until it connects or settles with a close/error.
+   * The overall admission and grace deadline still bounds a pending attempt;
+   * retry timing is independent of request correlation.
    */
   private connect(): void {
     if (!this.running) return;
@@ -392,7 +394,6 @@ export class RoomConnection {
     }
 
     let handle: ReturnType<typeof openRoomSocket>;
-    const startedAt = clock();
     try {
       handle = openRoomSocket({
         origin,
@@ -415,7 +416,7 @@ export class RoomConnection {
         this.dependencies.update("reconnecting");
         this.retry = later(
           () => this.connect(),
-          Math.min(ATTEMPT_MS, remaining),
+          Math.min(RETRY_DELAY_MS, remaining),
         );
       } else {
         console.error("Room connection could not be opened.");
@@ -446,12 +447,8 @@ export class RoomConnection {
     const attempt: Attempt = {
       socket: handle.socket,
       ready: false,
-      startedAt,
       leaveIds: new Set(),
-      cancelTimeout: later(
-        () => this.lost(attempt),
-        Math.min(ATTEMPT_MS, remaining),
-      ),
+      cancelDeadline: later(() => this.lost(attempt), remaining),
       release: () => {
         handle.socket.removeEventListener("close", close);
         handle.socket.removeEventListener("error", socketError);
@@ -482,7 +479,7 @@ export class RoomConnection {
         return;
       }
       attempt.ready = true;
-      attempt.cancelTimeout();
+      attempt.cancelDeadline();
       this.lossLogged = false;
       this.openFailureLogged = false;
       deliver(frame);
@@ -620,7 +617,7 @@ export class RoomConnection {
       return;
     }
     update("reconnecting");
-    const retryAt = (attempt.ready ? now : attempt.startedAt) + ATTEMPT_MS;
+    const retryAt = now + RETRY_DELAY_MS;
     const next = Math.min(this.deadline, retryAt);
     if (now >= next) this.connect();
     else this.retry = later(() => this.connect(), next - now);
@@ -629,7 +626,7 @@ export class RoomConnection {
   private releaseAttempt(): void {
     const attempt = this.active;
     this.active = null;
-    attempt?.cancelTimeout();
+    attempt?.cancelDeadline();
     attempt?.release();
     for (const pending of [...this.pending.values()])
       pending.finish([null, "UNAVAILABLE"]);

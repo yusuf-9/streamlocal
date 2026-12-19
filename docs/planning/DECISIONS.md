@@ -81,3 +81,7 @@ The owner directed the remaining client backlog on 2026-12-19.
 ## Microphone audio processing — 2026-12-19
 
 The owner confirmed that Streamlocal should keep the microphone processing introduced in `3ff0b14`. Request echo cancellation, noise suppression and automatic gain control through `getUserMedia`. The browser determines which settings it can apply. This resolves OQ-18 and supersedes the previous instruction to disable processing in PRD §7 and VOICE §131.
+
+## Reconnect retry timing amendment — 2026-12-20
+
+The owner directed the client to wait one second after the previous WebSocket connection attempt closes or fails before starting another, instead of treating the one-second retry interval as a per-attempt handshake deadline that immediately launches a replacement while the prior upgrade is still pending. Keep one connection attempt in flight until it receives the first snapshot or closes/errors, bounded by the overall admission expiry and reconnect grace deadline. No server-side connection fencing is added. This supersedes the one-second attempt-budget wording in [CONTRACTS.md](../engineering/CONTRACTS.md#connection-lifecycle-106) and the earlier F-02/F-03 validation note in [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).

@@ -85,11 +85,17 @@ const chatMessage = {
 
 afterEach(() => vi.useRealTimers());
 
-test("bounds stalled attempts, ignores stale frames and accepts a replacement snapshot", async () => {
+test("keeps a stalled attempt open and retries one second after it closes", async () => {
   const { connection, sockets, update, deliver } = fixture();
   expect(await connection.request("room.leave")).toEqual([null, "UNAVAILABLE"]);
   vi.advanceTimersByTime(1_000);
-  expect(sockets[0].close).toHaveBeenCalledOnce();
+  expect(sockets).toHaveLength(1);
+  expect(sockets[0].close).not.toHaveBeenCalled();
+  sockets[0].dispatchEvent(new Event("close"));
+  expect(update).toHaveBeenLastCalledWith("reconnecting");
+  vi.advanceTimersByTime(999);
+  expect(sockets).toHaveLength(1);
+  vi.advanceTimersByTime(1);
   expect(sockets).toHaveLength(2);
   sockets[0].deliver(snapshot);
   expect(deliver).not.toHaveBeenCalled();
@@ -143,11 +149,12 @@ test("only the exact Left close confirms an outstanding leave", async () => {
 
 test("exhausts grace without overlapping stalled connection attempts", () => {
   const { sockets, update } = fixture();
-  vi.advanceTimersByTime(3_000);
-  expect(sockets).toHaveLength(3);
-  expect(sockets.every((socket) => socket.close.mock.calls.length === 1)).toBe(
-    true,
-  );
+  vi.advanceTimersByTime(2_999);
+  expect(sockets).toHaveLength(1);
+  expect(sockets[0].close).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  expect(sockets).toHaveLength(1);
+  expect(sockets[0].close).toHaveBeenCalledOnce();
   expect(update).toHaveBeenLastCalledWith("unavailable");
 });
 
