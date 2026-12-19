@@ -1,9 +1,3 @@
-import { CleanupRepository } from "./cleanup-repository";
-import { CleanupProviders } from "./cleanup-providers";
-import { UploadRepository } from "./upload-repository";
-import { signUploadWindow } from "../../services/upload-signer";
-import { Playback } from "./playback";
-import { RoomUpload } from "./upload";
 import { DurableObject } from "cloudflare:workers";
 import {
   admissionMetadataSchema,
@@ -11,25 +5,11 @@ import {
   type ErrorCode,
 } from "../../../src/shared/contracts/http";
 import { ROOM_PROTOCOL } from "../../../src/shared/contracts/realtime";
-import { workerDeployment } from "../config/deployment";
-import { deleteR2Prefix } from "../../services/r2-storage";
 import type { WorkerBindings } from "../../types";
 import { errorResponse } from "../server/errors";
-import { RoomRepository } from "./repository";
-import { RoomLifecycle } from "./lifecycle";
-import { RoomCleanup } from "./cleanup";
-import { RoomVoice, type VoiceProviders } from "./voice";
-import { VoiceRepository } from "./voice-repository";
-import Config from "../config";
-import { CloudflareRealtimeSfu } from "../../services/realtime-sfu";
-import { CloudflareTurnCredentials } from "../../services/turn";
-
-import { RoomSnapshots } from "./snapshots";
-import { RoomCommands } from "./commands";
-import { RoomChat } from "./chat";
-import { RoomMembership } from "./membership";
-import { RoomSockets, principalSchema } from "./sockets";
-import { RoomAuthorization, type Principal } from "./authorization";
+import { createRoomServices, type RoomOptions } from "./factory";
+import { principalSchema } from "./sockets";
+import type { Principal } from "./authorization";
 import { authorizeRoomMedia, type MediaGrant } from "./media-authorization";
 
 type AdmissionOutcome = { admission: AdmissionMetadata } | { error: ErrorCode };
@@ -41,113 +21,15 @@ type AdmissionOutcome = { admission: AdmissionMetadata } | { error: ErrorCode };
  * storage await, keeping snapshots and incremental events in commit order.
  */
 export class Room extends DurableObject<WorkerBindings> {
-  private readonly repository: RoomRepository;
-  private readonly authorization: RoomAuthorization;
-  private readonly membership: RoomMembership;
-  private readonly playback: Playback;
-  private readonly upload: RoomUpload;
-  private readonly snapshots: RoomSnapshots;
-  private readonly commands: RoomCommands;
-  private readonly sockets: RoomSockets;
-  private readonly lifecycle: RoomLifecycle;
-  private readonly voiceRepository: VoiceRepository;
-  private readonly voice: RoomVoice;
-  private readonly lifetimeMs: number;
+  private readonly services: ReturnType<typeof createRoomServices>;
 
   constructor(
     context: DurableObjectState,
     env: WorkerBindings,
-    private readonly clock: () => number = Date.now,
-    randomId: () => string = () => crypto.randomUUID(),
-    deletePrefix: (prefix: string) => Promise<void> = (prefix) =>
-      deleteR2Prefix(env.MEDIA, prefix),
-    providers: VoiceProviders = {
-      sfu: () => new CloudflareRealtimeSfu(new Config(env)),
-      turn: () => new CloudflareTurnCredentials(new Config(env)),
-    },
+    options: RoomOptions = {},
   ) {
     super(context, env);
-    const { settings } = workerDeployment();
-    const graceMs = settings.reconnectGraceSeconds * 1000;
-    this.lifetimeMs = settings.roomTtlSeconds * 1000;
-    this.repository = new RoomRepository(context.storage);
-    this.authorization = new RoomAuthorization(graceMs);
-    this.voiceRepository = new VoiceRepository(context.storage);
-    const signerConfig = () => new Config(env).getR2SignerConfig();
-    const tasks = new CleanupRepository(context.storage.sql, randomId);
-    this.upload = new RoomUpload(
-      new UploadRepository(context.storage.sql, this.repository),
-      this.repository,
-      tasks,
-      settings,
-      randomId,
-      signerConfig,
-    );
-    this.playback = new Playback(this.repository, this.upload);
-    this.voice = new RoomVoice(
-      this.repository,
-      this.voiceRepository,
-      tasks,
-      providers,
-      settings.turnTtlSeconds,
-      clock,
-      randomId,
-    );
-    this.sockets = new RoomSockets(context);
-    const cleanup = new RoomCleanup(
-      this.repository,
-      tasks,
-      new CleanupProviders(deletePrefix, () => providers.sfu()),
-      clock,
-      (now) => {
-        for (const session of this.voiceRepository.snapshot())
-          this.voice.retire(session.participantId, now);
-      },
-      () => this.voice.hasPendingOperations(),
-      (videoId) =>
-        this.sockets.broadcast([
-          { type: "video.discarded", payload: { videoId } },
-        ]),
-    );
-    this.membership = new RoomMembership(
-      this.repository,
-      settings.maxParticipants,
-      graceMs,
-      this.upload,
-      this.voice,
-      this.playback,
-    );
-    this.snapshots = new RoomSnapshots(
-      this.repository,
-      this.upload,
-      this.playback,
-      this.voiceRepository,
-    );
-    const chat = new RoomChat(
-      this.repository,
-      settings.chatMaxLength,
-      randomId,
-    );
-    this.lifecycle = new RoomLifecycle(
-      context,
-      this.repository,
-      this.membership,
-      this.sockets,
-      cleanup,
-    );
-    this.commands = new RoomCommands({
-      clock,
-      signUpload: (plan) => signUploadWindow(plan, signerConfig()),
-      chat,
-      repository: this.repository,
-      authorization: this.authorization,
-      membership: this.membership,
-      playback: this.playback,
-      upload: this.upload,
-      sockets: this.sockets,
-      lifecycle: this.lifecycle,
-      voice: this.voice,
-    });
+    this.services = createRoomServices(context, env, options);
   }
 
   /**
@@ -159,10 +41,10 @@ export class Room extends DurableObject<WorkerBindings> {
     participantId: string,
     displayName: string,
   ): Promise<AdmissionOutcome> {
-    const createdAt = this.clock();
-    const expiresAt = createdAt + this.lifetimeMs;
+    const createdAt = this.services.clock();
+    const expiresAt = createdAt + this.services.lifetimeMs;
     if (
-      !this.repository.initialize({
+      !this.services.repository.initialize({
         roomId,
         participantId,
         displayName,
@@ -171,9 +53,9 @@ export class Room extends DurableObject<WorkerBindings> {
       })
     )
       return { error: "UNAVAILABLE" };
-    const room = this.repository.findRoom();
+    const room = this.services.repository.findRoom();
     if (!room) throw new Error("Room creation did not initialize storage.");
-    await this.lifecycle.schedule(room);
+    await this.services.lifecycle.schedule(room);
     return {
       admission: admissionMetadataSchema.parse({
         roomId,
@@ -194,16 +76,21 @@ export class Room extends DurableObject<WorkerBindings> {
     participantId: string,
     displayName: string,
   ): Promise<AdmissionOutcome> {
-    const now = this.clock();
-    const room = this.lifecycle.activeRoom(now);
+    const now = this.services.clock();
+    const room = this.services.lifecycle.activeRoom(now);
     if (!room || room.id !== roomId) return { error: "ROOM_UNAVAILABLE" };
-    const result = this.membership.admit(room, participantId, displayName, now);
+    const result = this.services.membership.admit(
+      room,
+      participantId,
+      displayName,
+      now,
+    );
     const [participant, error] = result;
     if (participant)
-      this.sockets.broadcast([
+      this.services.sockets.broadcast([
         { type: "participant.joined", payload: participant },
       ]);
-    await this.lifecycle.schedule(room);
+    await this.services.lifecycle.schedule(room);
     if (!participant) return { error };
     return {
       admission: {
@@ -232,31 +119,35 @@ export class Room extends DurableObject<WorkerBindings> {
     )
       return errorResponse("UNAUTHORIZED");
     const identity = principal.data;
-    const now = this.clock();
-    const room = this.lifecycle.activeRoom(now);
+    const now = this.services.clock();
+    const room = this.services.lifecycle.activeRoom(now);
     if (!room) return errorResponse("ROOM_UNAVAILABLE");
-    const member = this.repository
+    const member = this.services.repository
       .participants()
       .find(({ id }) => id === identity.participantId);
     if (
       !member ||
-      !this.authorization.member(identity, { room, participant: member }, now)
+      !this.services.authorization.member(
+        identity,
+        { room, participant: member },
+        now,
+      )
     ) {
-      await this.lifecycle.schedule(room);
+      await this.services.lifecycle.schedule(room);
       return errorResponse("FORBIDDEN");
     }
 
     const [client, server] = Object.values(new WebSocketPair());
-    const events = this.membership.connect(room, member, now);
-    const current = this.repository.findRoom();
+    const events = this.services.membership.connect(room, member, now);
+    const current = this.services.repository.findRoom();
     if (!current) throw new Error("Room disappeared during upgrade.");
-    this.sockets.accept(server, identity);
-    this.sockets.send(server, {
+    this.services.sockets.accept(server, identity);
+    this.services.sockets.send(server, {
       type: "room.snapshot",
-      payload: this.snapshots.forParticipant(current, member.id),
+      payload: this.services.snapshots.forParticipant(current, member.id),
     });
-    this.sockets.broadcast(events, member.id);
-    await this.lifecycle.schedule(current);
+    this.services.sockets.broadcast(events, member.id);
+    await this.services.lifecycle.schedule(current);
     return new Response(null, {
       status: 101,
       webSocket: client,
@@ -272,7 +163,7 @@ export class Room extends DurableObject<WorkerBindings> {
     socket: WebSocket,
     frame: string | ArrayBuffer,
   ): Promise<void> {
-    return this.commands.dispatch(socket, frame);
+    return this.services.commands.dispatch(socket, frame);
   }
 
   /**
@@ -280,10 +171,10 @@ export class Room extends DurableObject<WorkerBindings> {
    * connection remains. Replaced sockets have already lost authority.
    */
   async webSocketClose(socket: WebSocket): Promise<void> {
-    if (!this.sockets.identity(socket)) return;
+    if (!this.services.sockets.identity(socket)) return;
     socket.serializeAttachment(null);
-    const room = this.lifecycle.activeRoom(this.clock());
-    if (room) await this.lifecycle.schedule(room);
+    const room = this.services.lifecycle.activeRoom(this.services.clock());
+    if (room) await this.services.lifecycle.schedule(room);
   }
 
   /**
@@ -291,14 +182,14 @@ export class Room extends DurableObject<WorkerBindings> {
    */
   async webSocketError(socket: WebSocket): Promise<void> {
     await this.webSocketClose(socket);
-    this.sockets.close(socket, 1011, "Connection lost");
+    this.services.sockets.close(socket, 1011, "Connection lost");
   }
 
   /**
    * Delegates the DO alarm to the persistent room lifecycle.
    */
   alarm(): Promise<void> {
-    return this.lifecycle.alarm(this.clock());
+    return this.services.lifecycle.alarm(this.services.clock());
   }
 
   /**
@@ -310,8 +201,8 @@ export class Room extends DurableObject<WorkerBindings> {
     const parsed = principalSchema.safeParse(principal);
     if (!parsed.success) return "FORBIDDEN";
     const identity = parsed.data;
-    const room = this.repository.findRoom();
-    const now = this.clock();
+    const room = this.services.repository.findRoom();
+    const now = this.services.clock();
     if (
       !room ||
       room.id !== identity.roomId ||
@@ -319,13 +210,13 @@ export class Room extends DurableObject<WorkerBindings> {
       room.expiresAt <= now
     )
       return "ROOM_UNAVAILABLE";
-    const participant = this.repository.findMembership(
+    const participant = this.services.repository.findMembership(
       room.id,
       identity.participantId,
     );
     if (
       !participant ||
-      !this.authorization.member(identity, { room, participant }, now)
+      !this.services.authorization.member(identity, { room, participant }, now)
     )
       return "FORBIDDEN";
     return null;
@@ -341,12 +232,12 @@ export class Room extends DurableObject<WorkerBindings> {
     filename: string,
   ): MediaGrant | null {
     return authorizeRoomMedia(
-      this.repository,
-      this.authorization,
+      this.services.repository,
+      this.services.authorization,
       principal,
       videoId,
       filename,
-      this.clock(),
+      this.services.clock(),
     );
   }
 }

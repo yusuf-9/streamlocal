@@ -1,8 +1,5 @@
-import { workerDeployment } from "../../worker/core/config/deployment";
+import { createWorker } from "../../worker/factory";
 import { Room } from "../../worker/core/rooms";
-import { SessionService } from "../../worker/core/auth";
-import { roomTransport } from "../../worker/core/rooms/service";
-import { Server } from "../../worker/core/server";
 import { deleteR2Prefix } from "../../worker/services/r2-storage";
 import { SfuRequestError } from "../../worker/services/realtime-sfu";
 import { voiceFixture } from "../voice-fixture";
@@ -44,36 +41,37 @@ export class TestRoom extends Room {
         R2_ACCOUNT_ID: "fixture",
         R2_SECRET_ACCESS_KEY: "fixture",
       },
-      () => fixture.now,
-      () => crypto.randomUUID(),
-      (prefix) => {
-        if (fixture.failCleanup)
-          return Promise.reject({ code: "FIXTURE_R2_DELETION_FAILURE" });
-        return deleteR2Prefix(env.MEDIA, prefix);
+      {
+        clock: () => fixture.now,
+        deletePrefix: (prefix) => {
+          if (fixture.failCleanup)
+            return Promise.reject({ code: "FIXTURE_R2_DELETION_FAILURE" });
+          return deleteR2Prefix(env.MEDIA, prefix);
+        },
+        providers: voiceFixture(
+          async (_session, mids) => {
+            fixture.closedMids = mids;
+            fixture.closedHistory.push(...mids);
+            if (fixture.failVoiceCleanup)
+              throw { code: "FIXTURE_VOICE_CLOSURE_FAILURE" };
+          },
+          async () => {
+            await fixture.deferredAllocation;
+            if (fixture.subscriptionFailure === "unexpected")
+              throw { detail: "private fixture" };
+            if (fixture.subscriptionFailure === "rejected")
+              throw new SfuRequestError(
+                "Fixture subscription rejected.",
+                undefined,
+                "subscription-rejected",
+              );
+            if (fixture.subscriptionFailure === "uncertain")
+              throw new SfuRequestError("Fixture subscription reply lost.");
+          },
+          async () => fixture.discoveredVoiceMids,
+          async () => fixture.deferredAllocation,
+        ),
       },
-      voiceFixture(
-        async (_session, mids) => {
-          fixture.closedMids = mids;
-          fixture.closedHistory.push(...mids);
-          if (fixture.failVoiceCleanup)
-            throw { code: "FIXTURE_VOICE_CLOSURE_FAILURE" };
-        },
-        async () => {
-          await fixture.deferredAllocation;
-          if (fixture.subscriptionFailure === "unexpected")
-            throw { detail: "private fixture" };
-          if (fixture.subscriptionFailure === "rejected")
-            throw new SfuRequestError(
-              "Fixture subscription rejected.",
-              undefined,
-              "subscription-rejected",
-            );
-          if (fixture.subscriptionFailure === "uncertain")
-            throw new SfuRequestError("Fixture subscription reply lost.");
-        },
-        async () => fixture.discoveredVoiceMids,
-        async () => fixture.deferredAllocation,
-      ),
     );
     this.fixture = fixture;
   }
@@ -118,14 +116,9 @@ export class TestRoom extends Room {
 export default {
   fetch(request: Request, env: WorkerBindings): Promise<Response> {
     let verified = false;
-    return new Server({
-      assets: { fetch: async () => new Response("shell") },
-      sessions: new SessionService(FIXTURE_SECRET, () => NOW),
-      rooms: roomTransport(env.ROOMS),
+    return createWorker({
       signMedia: async (key, ttl) => `https://media.invalid/${key}?ttl=${ttl}`,
-      mediaTtlSeconds: workerDeployment().settings.signedMediaUrlTtlSeconds,
       clock: () => NOW,
-      randomId: () => crypto.randomUUID(),
       turnstile: {
         verify: async (token) => {
           if (verified)
@@ -134,6 +127,10 @@ export default {
           return token === "fixture";
         },
       },
-    }).fetch(request);
+    }).fetch(request, {
+      ...env,
+      JWT_SECRET: FIXTURE_SECRET,
+      ASSETS: { fetch: async () => new Response("shell") },
+    });
   },
 };

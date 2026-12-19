@@ -400,3 +400,9 @@ On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed. Th
 M1.1–M1.4, M3.9 and M6.5 retain their status. Manual review traced the shared route list, separate socket and Bearer parsing and second media authorization. Deferred signing reproduced expired redirects and expired admission responses. Tests verify denial at the deadline without a second admission or challenge, revocation, private no-store redirects and HTTP 413 despite reader cancellation failure.
 
 On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed alongside 320 unit, 66 local Workerd and 22 Chromium tests with mocked providers.
+
+## Server refactor slice 7 — 2026-12-19
+
+M0 and M6.5–M6.8 retain their status. Compared with `de143cd`, the Room entry points, 20 client commands, API and room paths, shared contracts, SQLite schema, Worker bindings and dependencies are unchanged. Manual inspection found no test entry in production. Workerd verified missing API and provider configuration, deterministic construction, eviction, read-only missing rooms and migration coverage.
+
+On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed alongside 320 unit, 70 local Workerd and 22 Chromium tests. Providers were mocked. These checks do not establish live SFU, TURN or R2 interoperability.

@@ -1,8 +1,5 @@
-import { workerDeployment } from "../../worker/core/config/deployment";
-import { SessionService } from "../../worker/core/auth";
+import { createWorker } from "../../worker/factory";
 import { Room as ApplicationRoom } from "../../worker/core/rooms";
-import { roomTransport } from "../../worker/core/rooms/service";
-import { Server } from "../../worker/core/server";
 import type { WorkerBindings } from "../../worker/types";
 
 import { voiceFixture } from "../voice-fixture";
@@ -18,30 +15,21 @@ export class Room extends ApplicationRoom {
         R2_ACCOUNT_ID: "fixture",
         R2_SECRET_ACCESS_KEY: "fixture",
       },
-      undefined,
-      undefined,
-      undefined,
-      voiceFixture(),
+      { providers: voiceFixture() },
     );
   }
 }
 
+const worker = createWorker({
+  signMedia: async (key) => "http://127.0.0.1:4174/" + key,
+  turnstile: { verify: async (token) => token === "local-browser-challenge" },
+});
+
 export default {
   fetch(request: Request, env: WorkerBindings): Promise<Response> {
-    return new Server({
-      assets: env.ASSETS,
-      sessions: new SessionService(
-        "browser-fixture-only-local-signing-key",
-        Date.now,
-      ),
-      rooms: roomTransport(env.ROOMS),
-      signMedia: async (key) => "http://127.0.0.1:4174/" + key,
-      mediaTtlSeconds: workerDeployment().settings.signedMediaUrlTtlSeconds,
-      clock: Date.now,
-      randomId: () => crypto.randomUUID(),
-      turnstile: {
-        verify: async (token) => token === "local-browser-challenge",
-      },
-    }).fetch(request);
+    return worker.fetch(request, {
+      ...env,
+      JWT_SECRET: "browser-fixture-only-local-signing-key",
+    });
   },
 };

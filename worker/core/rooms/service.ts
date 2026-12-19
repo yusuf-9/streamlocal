@@ -7,7 +7,7 @@ import type { Principal } from "./authorization";
  * The internal upgrade request carries participant identity without raw browser authentication headers.
  */
 export function roomTransport(
-  namespace: WorkerBindings["ROOMS"],
+  namespace: Pick<WorkerBindings["ROOMS"], "getByName">,
 ): RoomTransport {
   return {
     async create(roomId, participantId, displayName) {
