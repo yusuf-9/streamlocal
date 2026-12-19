@@ -83,7 +83,7 @@ export class RoomLifecycle {
     if (!room) return;
     if (room.status === "ACTIVE" && room.expiresAt > now) {
       const current = this.reconcile(room, now);
-      await this.cleanup.run(false);
+      await this.cleanup.run();
       await this.schedule(current);
       return;
     }
@@ -91,7 +91,10 @@ export class RoomLifecycle {
       this.cleanup.begin(room.id, now);
       this.sockets.closeRoom("EXPIRED");
     }
-    await this.cleanup.run(true);
+    await this.cleanup.run();
+    const next = this.cleanup.nextDeadline(true);
+    if (next === null) await this.context.storage.deleteAll();
+    else await this.context.storage.setAlarm(next);
   }
 
   private reconcile(room: Room, now: number): Room {

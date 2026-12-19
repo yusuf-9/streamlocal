@@ -152,16 +152,9 @@ export class UploadRepository {
   }
 
   /**
-   * Fences grants and records the immediate prefix sweep before discard is acknowledged.
+   * Fences grants in the discard transaction.
    */
-  discard(taskId: string, prefix: string, now: number): void {
+  discard(now: number): void {
     this.sql.exec("UPDATE uploads SET status='DISCARDING',updated_at=?", now);
-    this.sql.exec(
-      "INSERT INTO cleanup_tasks(id,resource_type,resource_identifier,next_retry_at,created_at) VALUES(?,'R2_PREFIX',?,?,?)",
-      taskId,
-      prefix,
-      now,
-      now,
-    );
   }
 }

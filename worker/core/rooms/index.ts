@@ -1,3 +1,5 @@
+import { CleanupRepository } from "./cleanup-repository";
+import { CleanupProviders } from "./cleanup-providers";
 import { UploadRepository } from "./upload-repository";
 import { signUploadWindow } from "../../services/upload-signer";
 import { Playback } from "./playback";
@@ -72,20 +74,31 @@ export class Room extends DurableObject<WorkerBindings> {
     this.authorization = new RoomAuthorization(graceMs);
     this.voiceRepository = new VoiceRepository(context.storage);
     const signerConfig = () => new Config(env).getR2SignerConfig();
+    const tasks = new CleanupRepository(context.storage.sql, randomId);
     this.upload = new RoomUpload(
       new UploadRepository(context.storage.sql, this.repository),
       this.repository,
+      tasks,
       settings,
       randomId,
       signerConfig,
     );
     this.playback = new Playback(this.repository, this.upload);
-    const cleanup = new RoomCleanup(
-      context.storage,
+    this.voice = new RoomVoice(
+      this.repository,
+      this.voiceRepository,
+      tasks,
+      providers,
+      settings.turnTtlSeconds,
       clock,
       randomId,
-      deletePrefix,
-      () => providers.sfu(),
+    );
+    this.sockets = new RoomSockets(context);
+    const cleanup = new RoomCleanup(
+      this.repository,
+      tasks,
+      new CleanupProviders(deletePrefix, () => providers.sfu()),
+      clock,
       (now) => {
         for (const session of this.voiceRepository.snapshot())
           this.voice.retire(session.participantId, now);
@@ -95,15 +108,6 @@ export class Room extends DurableObject<WorkerBindings> {
         this.sockets.broadcast([
           { type: "video.discarded", payload: { videoId } },
         ]),
-    );
-    this.voice = new RoomVoice(
-      this.repository,
-      this.voiceRepository,
-      cleanup,
-      providers,
-      settings.turnTtlSeconds,
-      clock,
-      randomId,
     );
     this.membership = new RoomMembership(
       this.repository,
@@ -124,7 +128,6 @@ export class Room extends DurableObject<WorkerBindings> {
       settings.chatMaxLength,
       randomId,
     );
-    this.sockets = new RoomSockets(context);
     this.lifecycle = new RoomLifecycle(
       context,
       this.repository,

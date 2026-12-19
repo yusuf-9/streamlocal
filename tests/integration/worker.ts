@@ -19,7 +19,7 @@ export class TestRoom extends Room {
     failCleanup: boolean;
     failVoiceCleanup: boolean;
     subscriptionFailure: SubscriptionFailure;
-    discoveredVoiceMids: string[];
+    discoveredVoiceMids: string[] | null;
     closedMids: string[];
   };
 
@@ -82,7 +82,7 @@ export class TestRoom extends Room {
     this.fixture.subscriptionFailure = failure;
   }
 
-  setDiscoveredVoiceMids(mids: string[]): void {
+  setDiscoveredVoiceMids(mids: string[] | null): void {
     this.fixture.discoveredVoiceMids = mids;
   }
 

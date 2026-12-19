@@ -9,7 +9,7 @@ import {
   type RealtimeSfuService,
 } from "../../services/realtime-sfu";
 import type { TurnCredentialService } from "../../services/turn";
-import type { RoomCleanup } from "./cleanup";
+import type { CleanupRepository } from "./cleanup-repository";
 import type { RoomRepository } from "./repository";
 import type { VoiceRepository, StoredVoiceSession } from "./voice-repository";
 
@@ -61,7 +61,7 @@ export class RoomVoice {
   constructor(
     private readonly rooms: RoomRepository,
     private readonly sessions: VoiceRepository,
-    private readonly cleanup: RoomCleanup,
+    private readonly cleanup: Pick<CleanupRepository, "queueVoice">,
     private readonly providers: VoiceProviders,
     private readonly turnTtl: number,
     private readonly clock: () => number,

@@ -351,3 +351,35 @@ test("legacy audio REST routes stay absent", async () => {
     expect(response.status).toBe(404);
   }
 });
+
+test("a missing SFU session completes independently of a malformed locator", async () => {
+  const host = await admit("Host");
+  const stub = env.ROOMS.getByName(host.roomId);
+  const malformed = crypto.randomUUID();
+  await stub.setDiscoveredVoiceMids(null);
+  await runInDurableObject(stub, (_room, context) => {
+    const insert =
+      "INSERT INTO cleanup_tasks(id,resource_type,resource_identifier,next_retry_at,created_at) VALUES(?,'SFU_SESSION',?,?,?)";
+    context.storage.sql.exec(insert, malformed, "{", NOW, NOW);
+    context.storage.sql.exec(
+      insert,
+      crypto.randomUUID(),
+      JSON.stringify({
+        sessionId: "fixture",
+        pendingTrackId: crypto.randomUUID(),
+        mids: ["known"],
+      }),
+      NOW,
+      NOW,
+    );
+  });
+  await runDurableObjectAlarm(stub);
+  expect(await stub.closedVoiceMids()).toEqual([]);
+  expect(
+    await runInDurableObject(stub, (_room, context) =>
+      context.storage.sql
+        .exec("SELECT id,attempt_count,next_retry_at FROM cleanup_tasks")
+        .toArray(),
+    ),
+  ).toEqual([{ id: malformed, attempt_count: 1, next_retry_at: NOW + 5000 }]);
+});

@@ -4,6 +4,7 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
+import { CleanupRepository } from "../../worker/core/rooms/cleanup-repository";
 import Config from "../../worker/core/config";
 import * as r2 from "../../worker/services/r2-signer";
 import { expect, test, vi } from "vitest";
@@ -619,6 +620,139 @@ async function prepareGrant() {
   };
   return { admission, host, viewerAdmission, viewer, stub, videoId, manifest };
 }
+
+test("a non-Error journal failure after deletion is sanitized and retried", async () => {
+  const host = await identity("Host");
+  const stub = env.ROOMS.getByName(host.roomId);
+  const key = `rooms/${host.roomId}/videos/orphan`;
+  await env.MEDIA.put(key, "fixture");
+  await stub.setTime(host.expiresAt);
+  const diagnostic = vi
+    .spyOn(console, "error")
+    .mockImplementation(() => undefined);
+  const completion = vi
+    .spyOn(CleanupRepository.prototype, "complete")
+    .mockImplementationOnce(() => {
+      throw { detail: "private journal fixture" };
+    });
+  try {
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    expect(await env.MEDIA.head(key)).toBeNull();
+    expect(diagnostic).toHaveBeenCalledExactlyOnceWith(
+      "Unexpected cleanup journal failure.",
+    );
+    const retryAt = host.expiresAt + 5000;
+    expect(
+      await runInDurableObject(stub, async (_room, context) => ({
+        task: context.storage.sql
+          .exec("SELECT attempt_count,next_retry_at FROM cleanup_tasks")
+          .one(),
+        alarm: await context.storage.getAlarm(),
+      })),
+    ).toEqual({
+      task: { attempt_count: 1, next_retry_at: retryAt },
+      alarm: retryAt,
+    });
+    await evictDurableObject(stub);
+    await stub.setTime(retryAt);
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    expect(completion).toHaveBeenCalledTimes(2);
+    expect(
+      await runInDurableObject(stub, (_room, context) =>
+        context.storage.sql
+          .exec("SELECT name FROM sqlite_schema WHERE type='table'")
+          .toArray(),
+      ),
+    ).toEqual([]);
+  } finally {
+    completion.mockRestore();
+    diagnostic.mockRestore();
+  }
+});
+
+test.each(["terminal", "discard"])(
+  "a failed %s task deletion retries after R2 success without publishing completion",
+  async (mode) => {
+    const { host, viewer, admission, stub, videoId } = await prepareGrant();
+    const key =
+      "rooms/" + admission.roomId + "/videos/" + videoId + "/init.mp4";
+    await env.MEDIA.put(key, "fixture");
+    try {
+      await runInDurableObject(stub, (_room, context) => {
+        context.storage.sql.exec(
+          "CREATE TRIGGER fail_task_delete BEFORE DELETE ON cleanup_tasks BEGIN SELECT RAISE(ABORT, 'fixture'); END",
+        );
+      });
+      if (mode === "terminal") {
+        expect(await sendUpload(host, "room.terminate", {})).toMatchObject({
+          type: "room.terminated",
+        });
+      } else {
+        expect(
+          await sendUpload(host, "upload.discard", { videoId }),
+        ).toMatchObject({ type: "upload.discard.accepted" });
+      }
+      expect(await runDurableObjectAlarm(stub)).toBe(true);
+      expect(await env.MEDIA.head(key)).toBeNull();
+      const state = await runInDurableObject(stub, async (_room, context) => {
+        const { sql } = context.storage;
+        sql.exec("DROP TRIGGER fail_task_delete");
+        return {
+          task: sql
+            .exec("SELECT attempt_count,next_retry_at FROM cleanup_tasks")
+            .one(),
+          room: sql.exec("SELECT status FROM rooms").one(),
+          video: sql.exec("SELECT id FROM videos").one(),
+          upload: sql.exec("SELECT status FROM uploads").one(),
+          alarm: await context.storage.getAlarm(),
+        };
+      });
+      expect(state).toEqual({
+        task: { attempt_count: 1, next_retry_at: NOW + 5000 },
+        room: { status: mode === "terminal" ? "TERMINATING" : "ACTIVE" },
+        video: { id: videoId },
+        upload: { status: mode === "terminal" ? "PROCESSING" : "DISCARDING" },
+        alarm: NOW + 5000,
+      });
+      const discarded = () =>
+        viewer.frames.filter((frame) => frame.type === "video.discarded");
+      expect(discarded()).toHaveLength(0);
+      await evictDurableObject(stub, { webSockets: "hibernate" });
+      await stub.setTime(NOW + 5000);
+      expect(await runDurableObjectAlarm(stub)).toBe(true);
+      if (mode === "terminal") {
+        expect(
+          await runInDurableObject(stub, (_room, context) =>
+            context.storage.sql
+              .exec("SELECT name FROM sqlite_schema WHERE type='table'")
+              .toArray(),
+          ),
+        ).toEqual([]);
+        expect(discarded()).toHaveLength(0);
+      } else {
+        await expect
+          .poll(discarded)
+          .toEqual([{ type: "video.discarded", payload: { videoId } }]);
+        expect(
+          await runInDurableObject(stub, (_room, context) =>
+            context.storage.sql
+              .exec(
+                "SELECT id FROM videos UNION ALL SELECT id FROM uploads UNION ALL SELECT id FROM cleanup_tasks",
+              )
+              .toArray(),
+          ),
+        ).toEqual([]);
+        expect(
+          await sendUpload(host, "upload.start", uploadStart()),
+        ).toMatchObject({ type: "upload.started" });
+        expect(discarded()).toHaveLength(1);
+      }
+    } finally {
+      host.socket.close();
+      viewer.socket.close();
+    }
+  },
+);
 
 test("an unavailable signer configuration leaves the upload in processing", async () => {
   const { host, viewer, manifest, stub } = await prepareGrant();

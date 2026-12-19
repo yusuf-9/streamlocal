@@ -382,3 +382,9 @@ On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed alo
 M3.4–M3.10 and M4.3 retain their status. Manual inspection confirmed the sweep deadline commits before signing and manifests stay transient. A deferred Workerd signer exposed a missing owner check. Tests now deny stale grants after owner or host changes, replacement, expiry, discard and termination and cover signing failure and retry.
 
 On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed. The first browser run timed out awaiting a second playlist redirect, as observed in the client release checks. An unchanged full rerun passed 317 unit, 47 local Workerd and 22 Chromium tests with mocked providers. The timeout cause remains unconfirmed.
+
+## Server refactor slice 4 — 2026-12-19
+
+M1.7–M1.8, M3.8 and M5.3 retain their status. Manual review confirmed one lifecycle alarm owner and discard notification after commit. A SQLite trigger reproduced a failed journal update after external deletion. Workerd checked retry after five seconds, eviction, delayed deletion, no early purge, safe diagnostics for unexpected thrown values and distinct outcomes for missing sessions and empty SFU inspections.
+
+On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed alongside 317 unit, 51 local Workerd and 22 Chromium tests with mocked providers.

@@ -1,3 +1,4 @@
+import type { CleanupRepository } from "./cleanup-repository";
 import type { Room } from "../../../src/shared/contracts/domain";
 import type {
   Manifest,
@@ -38,6 +39,7 @@ export class RoomUpload {
   constructor(
     private readonly uploads: UploadRepository,
     private readonly repository: RoomRepository,
+    private readonly cleanup: Pick<CleanupRepository, "queuePrefix">,
     private readonly settings: Pick<
       Config["app"],
       "maxUploadBytes" | "signedUploadUrlTtlSeconds" | "initialBufferSeconds"
@@ -164,11 +166,8 @@ export class RoomUpload {
     const events: ServerMessage[] = [];
     if (upload.status === "COMPLETED") return "FORBIDDEN";
     if (upload.status !== "DISCARDING") {
-      this.uploads.discard(
-        this.randomId(),
-        videoPrefix(room.id, video.id),
-        now,
-      );
+      this.uploads.discard(now);
+      this.cleanup.queuePrefix(videoPrefix(room.id, video.id), now);
       this.repository.savePlayback({
         status: "IDLE",
         positionSeconds: 0,
