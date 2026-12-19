@@ -78,6 +78,32 @@ export class VoiceRepository {
     );
   }
 
+  /**
+   * A rejection clears the pending locator. An abandoned successful exchange
+   * leaves both flags set: an answer is outstanding but the requester is gone.
+   * Its known mid moves to cleanup, and only replacement can resume negotiation.
+   */
+  settleAllocation(
+    participantId: string,
+    sessionId: string,
+    trackId: string,
+    outcome: "rejected" | "publication" | "subscription",
+  ): boolean {
+    return (
+      this.storage.sql.exec(
+        `UPDATE voice_sessions SET pending_track_id=CASE WHEN ? THEN NULL ELSE pending_track_id END,
+        awaiting_answer=?,audio_mid=CASE WHEN ? THEN NULL ELSE audio_mid END
+      WHERE participant_id=? AND sfu_session_id=? AND pending_track_id=?`,
+        Number(outcome === "rejected"),
+        Number(outcome !== "rejected"),
+        Number(outcome === "publication"),
+        participantId,
+        sessionId,
+        trackId,
+      ).rowsWritten === 1
+    );
+  }
+
   subscription(participantId: string, publicationId: string): string | null {
     return (
       this.storage.sql

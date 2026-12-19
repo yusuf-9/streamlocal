@@ -4,7 +4,7 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   admissionResponseSchema,
   type AdmissionResponse,
@@ -14,7 +14,7 @@ import {
   type ServerMessage,
   type VoiceRequest,
 } from "../../src/shared/contracts/realtime";
-import { NOW } from "./worker";
+import { NOW, type TestRoom } from "./worker";
 
 const origin = "http://fixture.invalid";
 const offer = {
@@ -77,6 +77,7 @@ async function connect(admission: AdmissionResponse) {
   const snapshot = (await waitFor("room.snapshot")).payload;
   return {
     snapshot,
+    frames,
     waitFor,
     socket,
     send: (
@@ -243,33 +244,370 @@ test("leaving withdraws the track and persists closure retry without ending the 
   }
 });
 
-test("an uncertain subscription remains fenced and journals its locator for cleanup", async () => {
+async function prepareSubscription() {
   const host = await admit("Host");
   const guest = await admit("Guest", host.roomId);
   const publisher = await connect(host);
   const listener = await connect(guest);
   const stub = env.ROOMS.getByName(host.roomId);
+  for (const peer of [publisher, listener]) {
+    peer.send("start", { type: "voice.connect", payload: {} });
+    await peer.waitFor("voice.connected", "start");
+  }
+  publisher.send("publish", {
+    type: "voice.publish",
+    payload: { mid: "0", description: offer },
+  });
+  const { publicationId } = (
+    await publisher.waitFor("voice.published", "publish")
+  ).payload.session;
+  if (!publicationId) throw new Error("Expected publication.");
+  const request = {
+    type: "voice.subscribe",
+    payload: {
+      participantId: host.participantId,
+      publicationId,
+      remove: false,
+    },
+  } as const;
+  return { host, guest, publisher, listener, stub, request, publicationId };
+}
+
+test("an unexpected subscription failure releases the guard and keeps the locator private", async () => {
+  const { publisher, listener, stub, request, guest, publicationId } =
+    await prepareSubscription();
+  const diagnostic = vi
+    .spyOn(console, "error")
+    .mockImplementation(() => undefined);
   try {
-    for (const peer of [publisher, listener]) {
-      peer.send("start", { type: "voice.connect", payload: {} });
-      await peer.waitFor("voice.connected", "start");
+    await stub.setVoiceSubscriptionFailure("unexpected");
+    listener.send("unexpected", request);
+    expect((await listener.waitFor("error", "unexpected")).payload.code).toBe(
+      "UNAVAILABLE",
+    );
+    expect(diagnostic).toHaveBeenCalledExactlyOnceWith(
+      "Voice command failed with an unexpected value.",
+    );
+    expect(
+      await runInDurableObject(
+        stub,
+        (_room, context) =>
+          context.storage.sql
+            .exec(
+              "SELECT pending_track_id FROM voice_sessions WHERE participant_id=?",
+              guest.participantId,
+            )
+            .one().pending_track_id,
+      ),
+    ).toBe(publicationId);
+    listener.send("restart", { type: "voice.connect", payload: {} });
+    await listener.waitFor("voice.connected", "restart");
+    await stub.setDiscoveredVoiceMids(["lost"]);
+    await runDurableObjectAlarm(stub);
+    expect(await stub.closedVoiceMids()).toEqual(["lost"]);
+  } finally {
+    diagnostic.mockRestore();
+    publisher.socket.close();
+    listener.socket.close();
+  }
+});
+
+async function exerciseConcurrentCommands(
+  room: TestRoom,
+  receiver: WebSocket,
+  sender: WebSocket,
+) {
+  await room.webSocketMessage(
+    receiver,
+    JSON.stringify({
+      type: "voice.connect",
+      requestId: "busy",
+      payload: {},
+    }),
+  );
+  await room.webSocketMessage(
+    sender,
+    JSON.stringify({
+      type: "chat.send",
+      requestId: "chat",
+      payload: { clientMessageId: "chat", body: "Hello" },
+    }),
+  );
+  await room.webSocketMessage(
+    sender,
+    JSON.stringify({
+      type: "playback.pause",
+      requestId: "playback",
+      payload: { positionSeconds: 0 },
+    }),
+  );
+  await room.webSocketMessage(
+    sender,
+    JSON.stringify({
+      type: "voice.turn.credentials",
+      requestId: "turn",
+      payload: {},
+    }),
+  );
+}
+
+async function verifyConcurrentCommands({
+  listener,
+  publisher,
+}: Awaited<ReturnType<typeof prepareSubscription>>) {
+  expect((await listener.waitFor("error", "busy")).payload.code).toBe(
+    "UNAVAILABLE",
+  );
+  await publisher.waitFor("chat.sent", "chat");
+  expect((await publisher.waitFor("error", "playback")).payload.code).toBe(
+    "INVALID_INPUT",
+  );
+  await publisher.waitFor("voice.turn.credentials.issued", "turn");
+  expect(
+    listener.frames.some(
+      (frame) => frame.type === "voice.turn.credentials.issued",
+    ),
+  ).toBe(false);
+}
+
+test.each([
+  "receiver leaves",
+  "receiver replaced",
+  "publisher leaves",
+  "membership revoked",
+])(
+  "subscription finishing after %s respects receiver authority",
+  async (change) => {
+    const setup = await prepareSubscription();
+    const { host, guest, publisher, listener, stub, request, publicationId } =
+      setup;
+    try {
+      await runInDurableObject(stub, async (room, context) => {
+        const [receiver] = context.getWebSockets(guest.participantId);
+        const [sender] = context.getWebSockets(host.participantId);
+        const release = room.deferAllocation();
+        const pending = room.webSocketMessage(
+          receiver,
+          JSON.stringify({ ...request, requestId: "pending" }),
+        );
+        let replacement: typeof listener | undefined;
+        try {
+          expect(
+            context.storage.sql
+              .exec(
+                "SELECT pending_track_id FROM voice_sessions WHERE participant_id=?",
+                guest.participantId,
+              )
+              .one().pending_track_id,
+          ).toBe(publicationId);
+          await exerciseConcurrentCommands(room, receiver, sender);
+          switch (change) {
+            case "receiver replaced":
+              replacement = await connect(guest);
+              break;
+            case "membership revoked":
+              context.storage.sql.exec(
+                "UPDATE participants SET status='LEFT',left_at=? WHERE id=?",
+                NOW,
+                guest.participantId,
+              );
+              break;
+            default:
+              await room.webSocketMessage(
+                change === "receiver leaves" ? receiver : sender,
+                JSON.stringify({
+                  type: "room.leave",
+                  requestId: "leave",
+                  payload: {},
+                }),
+              );
+          }
+        } finally {
+          release();
+          await pending;
+          if (replacement) {
+            replacement.send("restart", { type: "voice.connect", payload: {} });
+            await replacement.waitFor("voice.connected", "restart");
+            expect(
+              replacement.frames.some(
+                (frame) => frame.type === "voice.subscribed",
+              ),
+            ).toBe(false);
+            replacement.socket.close();
+          }
+        }
+        const subscriptions = context.storage.sql
+          .exec("SELECT mid FROM voice_subscriptions")
+          .toArray();
+        expect(subscriptions).toEqual(
+          change === "publisher leaves" ? [{ mid: "1" }] : [],
+        );
+      });
+      await verifyConcurrentCommands(setup);
+      if (change === "publisher leaves") {
+        expect(
+          (await listener.waitFor("voice.subscribed", "pending")).payload?.mid,
+        ).toBe("1");
+        listener.send("answer", {
+          type: "voice.renegotiate",
+          payload: { description: answer },
+        });
+        await listener.waitFor("voice.renegotiated", "answer");
+        listener.send("remove", {
+          type: "voice.subscribe",
+          payload: { ...request.payload, remove: true },
+        });
+        expect(
+          (await listener.waitFor("voice.subscribed", "remove")).payload,
+        ).toBeNull();
+        expect(await stub.closedVoiceMids()).toEqual(["1"]);
+      } else {
+        expect(
+          listener.frames.some((frame) => frame.type === "voice.subscribed"),
+        ).toBe(false);
+        if (change !== "membership revoked") {
+          await runDurableObjectAlarm(stub);
+          expect(await stub.closedVoiceMids()).toEqual(["1"]);
+        }
+      }
+    } finally {
+      publisher.socket.close();
+      listener.socket.close();
     }
-    publisher.send("publish", {
+  },
+);
+
+test.each([
+  { change: "leave", result: "rejected", listenOnly: true },
+  { change: "leave", result: "rejected" },
+  { change: "replace", result: "rejected" },
+  { change: "leave", result: "published" },
+  { change: "replace", result: "published" },
+  { change: "leave", result: "subscribed" },
+  { change: "replace", result: "subscribed" },
+])(
+  "stale $result after $change settles only the original allocation (case %$)",
+  async ({ change, result, listenOnly }) => {
+    const { publisher, listener, stub, guest, request } =
+      await prepareSubscription();
+    const publish = {
       type: "voice.publish",
       payload: { mid: "0", description: offer },
-    });
-    const { publicationId } = (
-      await publisher.waitFor("voice.published", "publish")
-    ).payload.session;
-    if (!publicationId) throw new Error("Expected publication.");
-    const request = {
-      type: "voice.subscribe",
-      payload: {
-        participantId: host.participantId,
-        publicationId,
-        remove: false,
-      },
     } as const;
+    try {
+      if (result !== "published" && !listenOnly) {
+        listener.send("mic", publish);
+        await listener.waitFor("voice.published", "mic");
+      }
+      if (result === "rejected")
+        await stub.setVoiceSubscriptionFailure("rejected");
+      await runInDurableObject(stub, async (room, context) => {
+        const [socket] = context.getWebSockets(guest.participantId);
+        const release = room.deferAllocation();
+        const pending = room.webSocketMessage(
+          socket,
+          JSON.stringify({
+            ...(result === "published" ? publish : request),
+            requestId: "stale",
+          }),
+        );
+        let replacement: typeof listener | undefined;
+        try {
+          if (change === "leave")
+            await room.webSocketMessage(
+              socket,
+              JSON.stringify({
+                type: "room.leave",
+                requestId: "leave",
+                payload: {},
+              }),
+            );
+          else replacement = await connect(guest);
+        } finally {
+          release();
+          await pending;
+        }
+        if (replacement) {
+          try {
+            if (result !== "rejected") {
+              replacement.send(
+                "blocked",
+                result === "published" ? publish : request,
+              );
+              expect(
+                (await replacement.waitFor("error", "blocked")).payload.code,
+              ).toBe("UNAVAILABLE");
+              replacement.send("blocked-answer", {
+                type: "voice.renegotiate",
+                payload: { description: answer },
+              });
+              expect(
+                (await replacement.waitFor("error", "blocked-answer")).payload
+                  .code,
+              ).toBe("UNAVAILABLE");
+            }
+            replacement.send("restart", { type: "voice.connect", payload: {} });
+            await replacement.waitFor("voice.connected", "restart");
+            if (result !== "rejected") {
+              replacement.send("recover", request);
+              expect(
+                (await replacement.waitFor("voice.subscribed", "recover"))
+                  .payload?.mid,
+              ).toBe("1");
+              replacement.send("answer", {
+                type: "voice.renegotiate",
+                payload: { description: answer },
+              });
+              await replacement.waitFor("voice.renegotiated", "answer");
+            }
+            expect(
+              replacement.frames.some(
+                (frame) => "requestId" in frame && frame.requestId === "stale",
+              ),
+            ).toBe(false);
+          } finally {
+            replacement.socket.close();
+          }
+        }
+        expect(
+          context.storage.sql
+            .exec(
+              "SELECT pending_track_id,publication_id FROM voice_sessions WHERE participant_id=?",
+              guest.participantId,
+            )
+            .toArray(),
+        ).toEqual(
+          change === "leave"
+            ? []
+            : [{ pending_track_id: null, publication_id: null }],
+        );
+      });
+      await runDurableObjectAlarm(stub);
+      const closed = await stub.allClosedVoiceMids();
+      expect(closed.sort()).toEqual(
+        listenOnly ? [] : result === "subscribed" ? ["0", "1"] : ["0"],
+      );
+      expect(
+        await runInDurableObject(stub, (_room, context) =>
+          context.storage.sql.exec("SELECT id FROM cleanup_tasks").toArray(),
+        ),
+      ).toEqual([]);
+      expect(
+        listener.frames.some(
+          (frame) => "requestId" in frame && frame.requestId === "stale",
+        ),
+      ).toBe(false);
+    } finally {
+      listener.socket.close();
+      publisher.socket.close();
+    }
+  },
+);
+
+test("an uncertain subscription remains fenced and journals its locator for cleanup", async () => {
+  const { publisher, listener, stub, request, publicationId } =
+    await prepareSubscription();
+  try {
     await stub.setVoiceSubscriptionFailure("rejected");
     listener.send("rejected", request);
     expect((await listener.waitFor("error", "rejected")).payload.code).toBe(

@@ -328,8 +328,18 @@ export class RoomCommands {
   ): Promise<void> {
     const { requestId } = message;
     const authorized = () => {
-      const current = this.services.lifecycle.activeRoom(this.services.clock());
-      return Boolean(current && this.currentSocket(socket, identity));
+      const now = this.services.clock();
+      const room = this.services.lifecycle.activeRoom(now);
+      if (!room || !this.currentSocket(socket, identity)) return false;
+      const participant = this.services.repository.findMembership(
+        room.id,
+        identity.participantId,
+      );
+      return this.services.authorization.member(
+        identity,
+        { room, participant },
+        now,
+      );
     };
     try {
       const [reply, error] = await this.services.voice.handle(message, {

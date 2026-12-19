@@ -103,6 +103,24 @@ export class CleanupRepository {
   }
 
   /**
+   * Matches a late provider result to the exact retired session and track.
+   * Unrelated or malformed journal entries stay under normal alarm recovery.
+   */
+  retiredAllocation(sessionId: string, trackId: string) {
+    const row = this.sql
+      .exec<{ id: string; identifier: string }>(
+        `SELECT id,resource_identifier AS identifier FROM cleanup_tasks
+       WHERE resource_type='SFU_SESSION' AND json_valid(resource_identifier)
+         AND json_extract(resource_identifier,'$.sessionId')=?
+         AND json_extract(resource_identifier,'$.pendingTrackId')=?`,
+        sessionId,
+        trackId,
+      )
+      .toArray()[0];
+    return row ? { id: row.id, voice: voiceLocator(row.identifier) } : null;
+  }
+
+  /**
    * Records discovered mids before force-close can make them invisible.
    */
   saveVoice(id: string, voice: VoiceCleanup): void {

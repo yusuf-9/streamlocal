@@ -11,7 +11,7 @@ import type { WorkerBindings } from "../../worker/types";
 export const NOW = 4_102_444_800_000;
 export const FIXTURE_SECRET = "fixture-key-for-local-workerd-integration";
 
-type SubscriptionFailure = "rejected" | "uncertain" | null;
+type SubscriptionFailure = "rejected" | "uncertain" | "unexpected" | null;
 
 export class TestRoom extends Room {
   private readonly fixture: {
@@ -19,8 +19,10 @@ export class TestRoom extends Room {
     failCleanup: boolean;
     failVoiceCleanup: boolean;
     subscriptionFailure: SubscriptionFailure;
+    deferredAllocation?: Promise<void>;
     discoveredVoiceMids: string[] | null;
     closedMids: string[];
+    closedHistory: string[];
   };
 
   constructor(context: DurableObjectState, env: WorkerBindings) {
@@ -31,6 +33,7 @@ export class TestRoom extends Room {
       subscriptionFailure: null,
       discoveredVoiceMids: [],
       closedMids: [],
+      closedHistory: [],
     };
     super(
       context,
@@ -51,10 +54,14 @@ export class TestRoom extends Room {
       voiceFixture(
         async (_session, mids) => {
           fixture.closedMids = mids;
+          fixture.closedHistory.push(...mids);
           if (fixture.failVoiceCleanup)
             throw { code: "FIXTURE_VOICE_CLOSURE_FAILURE" };
         },
-        () => {
+        async () => {
+          await fixture.deferredAllocation;
+          if (fixture.subscriptionFailure === "unexpected")
+            throw { detail: "private fixture" };
           if (fixture.subscriptionFailure === "rejected")
             throw new SfuRequestError(
               "Fixture subscription rejected.",
@@ -65,6 +72,7 @@ export class TestRoom extends Room {
             throw new SfuRequestError("Fixture subscription reply lost.");
         },
         async () => fixture.discoveredVoiceMids,
+        async () => fixture.deferredAllocation,
       ),
     );
     this.fixture = fixture;
@@ -78,12 +86,24 @@ export class TestRoom extends Room {
     this.fixture.failVoiceCleanup = fail;
   }
 
+  deferAllocation(): () => void {
+    let release!: () => void;
+    this.fixture.deferredAllocation = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return release;
+  }
+
   setVoiceSubscriptionFailure(failure: SubscriptionFailure): void {
     this.fixture.subscriptionFailure = failure;
   }
 
   setDiscoveredVoiceMids(mids: string[] | null): void {
     this.fixture.discoveredVoiceMids = mids;
+  }
+
+  allClosedVoiceMids(): string[] {
+    return this.fixture.closedHistory;
   }
 
   closedVoiceMids(): string[] {

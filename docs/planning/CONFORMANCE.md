@@ -388,3 +388,9 @@ On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed. Th
 M1.7–M1.8, M3.8 and M5.3 retain their status. Manual review confirmed one lifecycle alarm owner and discard notification after commit. A SQLite trigger reproduced a failed journal update after external deletion. Workerd checked retry after five seconds, eviction, delayed deletion, no early purge, safe diagnostics for unexpected thrown values and distinct outcomes for missing sessions and empty SFU inspections.
 
 On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed alongside 317 unit, 51 local Workerd and 22 Chromium tests with mocked providers.
+
+## Server refactor slice 5 — 2026-12-19
+
+M5.2–M5.7 retain their status. Manual review traced guard release through finally and matching by session and track before cleanup. Deferred Workerd responses reproduced stale membership writes, lost allocation outcomes and negotiation on an abandoned session. Tests now verify replacement before further negotiation, definitive rejection, uncertain allocation recovery, publisher retirement during subscription and private TURN replies.
+
+On Debian 13 with Node 24.24.0, typecheck, lint, build and formatting passed. The initial run encountered the same second playlist redirect timeout as slice 3. Both subsequent full runs passed 317 unit, 63 local Workerd and 22 Chromium tests with mocked providers.

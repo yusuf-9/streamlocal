@@ -7,15 +7,19 @@ import type { VoiceProviders } from "../worker/core/rooms/voice";
  */
 export function voiceFixture(
   closure: RealtimeSfuService["closeTracks"] = async () => undefined,
-  beforeSubscribe: () => void = () => undefined,
+  beforeSubscribe: () => void | Promise<void> = () => undefined,
   findTrackMids: RealtimeSfuService["findTrackMids"] = async () => [],
+  beforePublish: () => Promise<void> = async () => undefined,
 ): VoiceProviders {
   return {
     sfu: () => ({
       createSession: async () => ({ sessionId: crypto.randomUUID() }),
-      publishTracks: async () => ({ type: "answer", sdp: "fixture-answer" }),
+      publishTracks: async () => {
+        await beforePublish();
+        return { type: "answer", sdp: "fixture-answer" };
+      },
       subscribeTracks: async (_session, [publication]) => {
-        beforeSubscribe();
+        await beforeSubscribe();
         return {
           sessionDescription: { type: "offer", sdp: "fixture-offer" },
           tracks: [{ ...publication, mid: "1" }],
