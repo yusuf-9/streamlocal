@@ -338,7 +338,7 @@ Reviewed M5.2–M5.7 on Debian 13 with Node 24.24.0, local Workerd and Chromium 
 
 - Four regression cases failed before the fixes and passed afterward. Room exit cancels ICE gathering, prevents a late publish answer from restarting analysis, suppresses subscription retries after disposal and prevents stale calls from acquiring a microphone.
 - Chromium verified listen-only entry, later capture, mute retention across peer replacement, recovery from a lost acknowledgement and subscription to a later publication. Workerd covered room-scoped signaling and provider cleanup.
-- Manual follow-up with two browsers and development SFU/TURN remains pending. Deny microphone access in one browser, confirm reception, enable capture, mute, reconnect and end the room. Check both peers close and both microphones release. See OQ-18 for the existing capture constraint discrepancy.
+- Manual follow-up with two browsers and development SFU/TURN remains pending. Deny microphone access in one browser, confirm reception, enable capture, mute, reconnect and end the room. Check both peers close and both microphones release. The owner resolved OQ-18 by confirming the existing microphone processing settings.
 
 ## Client refactor slice 6 verification — 2026-12-19
 

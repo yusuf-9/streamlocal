@@ -58,7 +58,7 @@ Status: consolidated draft for owner review. Later confirmed decisions supersede
 
 - Audio-only Cloudflare SFU/TURN; available immediately on admission, independent of video. Default unmuted subject to consent and browser permission. Self mute/unmute; microphone status and active speaking shown in participant list.
 - Denied microphone permission does not prevent listening, chat or video. User may grant permission later without rejoining.
-- Default browser microphone and output; no device selector, push-to-talk, conference volume or individual volume controls. Video volume remains independently adjustable. Disable echo cancellation, noise suppression and automatic gain control where supported.
+- Default browser microphone and output; no device selector, push-to-talk, conference volume or individual volume controls. Video volume remains independently adjustable. Request echo cancellation, noise suppression and automatic gain control where supported.
 - Automatically recover voice connection on failure; preserve mute state within same running instance, indicate unavailable voice connection to others, manual retry if automatic recovery fails. Reconnect voice after room connection recovery subject to permissions.
 
 ## 8. Text chat

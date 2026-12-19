@@ -77,3 +77,7 @@ The owner directed the remaining client backlog on 2026-12-19.
 - Participant voice labels include Publishing for the local microphone and Subscribing for remote audio that is not yet attached.
 - Compact room layouts list Participants before Chat and select Participants by default.
 - This supersedes the About purpose in PRD §1 and UX §1, the compact tab order in UX §2, and the participant-list voice wording in UX §4.
+
+## Microphone audio processing — 2026-12-19
+
+The owner confirmed that Streamlocal should keep the microphone processing introduced in `3ff0b14`. Request echo cancellation, noise suppression and automatic gain control through `getUserMedia`. The browser determines which settings it can apply. This resolves OQ-18 and supersedes the previous instruction to disable processing in PRD §7 and VOICE §131.
