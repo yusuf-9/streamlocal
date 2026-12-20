@@ -1,3 +1,4 @@
+import { attempt } from "./errors";
 import type { Principal } from "../rooms/authorization";
 import type { ServerDependencies } from "./dependencies";
 
@@ -29,7 +30,9 @@ export async function prepareMediaRedirect(
   if (ttl <= 0) return null;
   // R2 signs at whole-second precision. Use the earliest possible expiry.
   const expiresAt = (Math.floor(now / 1000) + ttl) * 1000;
-  const destination = await signMedia(grant.key, ttl);
+  const destination = await attempt("mediaSigning", () =>
+    signMedia(grant.key, ttl),
+  );
   const current = await rooms.authorizeMedia(principal, videoId, name);
   if (
     !current ||

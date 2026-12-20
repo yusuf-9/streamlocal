@@ -1,7 +1,8 @@
-import type { FetchAdapter } from "@/common/services/fetch";
+import { failureMessages, type FetchAdapter } from "@/common/services/fetch";
 import type { RoomIdentity } from "@/common/services/identity";
 import {
   admissionRequestSchema,
+  FAILURE_MESSAGES,
   admissionResponseSchema,
   jwtSchema,
   membershipResponseSchema,
@@ -79,8 +80,15 @@ export class RoomsApi {
     if (
       admission &&
       (signal?.aborted || (roomId !== undefined && roomId !== admission.roomId))
-    )
-      return [null, "UNAVAILABLE"];
+    ) {
+      const failure: Result<AdmissionResponse, ErrorCode> = [
+        null,
+        "UNAVAILABLE",
+      ];
+      if (!signal?.aborted)
+        failureMessages.set(failure, FAILURE_MESSAGES.wrongRoom);
+      return failure;
+    }
     if (admission) this.identity.admitted(admission);
     return result;
   }

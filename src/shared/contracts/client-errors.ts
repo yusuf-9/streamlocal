@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { ERROR_MESSAGES, httpErrorSchema } from "./http";
+import {
+  ERROR_MESSAGES,
+  CHALLENGE_MESSAGES,
+  EXPIRED_CHALLENGE_MESSAGE,
+  FAILURE_MESSAGES,
+  httpErrorSchema,
+} from "./http";
+import { VOICE_FAILURE_MESSAGES } from "./voice";
 
 export const CLIENT_ERRORS_PATH = "/api/client-errors";
 const status = z.int().min(0).max(599);
@@ -31,7 +38,15 @@ const name = z.enum([
  */
 export const rawErrorSchema = z.strictObject({
   name: name.optional(),
-  message: z.enum(Object.values(ERROR_MESSAGES)).optional(),
+  message: z
+    .enum([
+      ...Object.values(ERROR_MESSAGES),
+      ...Object.values(CHALLENGE_MESSAGES),
+      EXPIRED_CHALLENGE_MESSAGE,
+      ...Object.values(FAILURE_MESSAGES),
+      ...Object.values(VOICE_FAILURE_MESSAGES),
+    ])
+    .optional(),
   code: z
     .union([httpErrorSchema.shape.code, z.int().min(0).max(4999)])
     .optional(),

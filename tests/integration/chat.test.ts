@@ -454,7 +454,10 @@ test("a non-Error persistence failure stays private and produces no success", as
       .toMatchObject({
         type: "error",
         requestId: "failure",
-        payload: { code: "UNAVAILABLE" },
+        payload: {
+          code: "UNAVAILABLE",
+          message: "The room could not save your message. Try again.",
+        },
       });
     expect(diagnostic).toHaveBeenCalledExactlyOnceWith(
       "Unexpected chat failure.",
@@ -488,7 +491,10 @@ test("database failures do not acknowledge or broadcast and the socket remains u
       .toMatchObject({
         type: "error",
         requestId: "failure",
-        payload: { code: "UNAVAILABLE" },
+        payload: {
+          code: "UNAVAILABLE",
+          message: "The room could not save your message. Try again.",
+        },
       });
     expect(await rowCount(host.roomId)).toBe(0);
     expect(chatMessages(viewerConnection)).toHaveLength(0);

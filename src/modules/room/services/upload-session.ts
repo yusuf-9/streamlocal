@@ -1,15 +1,20 @@
+import { mediaFailure, mediaStep } from "./media-failure";
+import { socketDetail, roomFailureMessage } from "./socket-failure";
 import { reportError, withReference } from "@/common/services/error-reporting";
 import type { RoomSnapshot } from "@/shared/contracts/domain";
 import type { PublicSettings } from "@/shared/config/settings";
-import { ERROR_MESSAGES, type ErrorCode } from "@/shared/contracts/http";
+import type { ErrorCode } from "@/shared/contracts/http";
 import type { UploadStart } from "@/shared/contracts/upload";
 import type { RoomConnection } from "./room-connection";
 import FfmpegProcessor from "./ffmpeg-processor";
 import { UploadScheduler } from "./upload-scheduler";
 
 class UploadRequestError extends Error {
-  constructor(readonly code: ErrorCode) {
-    super("Upload request failed.");
+  constructor(
+    readonly code: ErrorCode,
+    detail?: string,
+  ) {
+    super(roomFailureMessage(code, detail, "upload"));
   }
 }
 
@@ -74,24 +79,39 @@ export class UploadSession {
           current.video.id === this.videoId &&
           current.upload.status !== "COMPLETED"
         ) {
-          const [, reportError] = await send({
-            type: "upload.progress",
-            payload: {
-              videoId: current.video.id,
-              uploadedSegments: current.upload.uploadedSegments,
-              availableDurationSeconds: current.video.availableDurationSeconds,
-              interrupted: true,
-            },
-          });
-          if (reportError)
-            console.warn("Upload interruption report failed.", reportError);
+          try {
+            const [, interruptionError] = await send({
+              type: "upload.progress",
+              payload: {
+                videoId: current.video.id,
+                uploadedSegments: current.upload.uploadedSegments,
+                availableDurationSeconds:
+                  current.video.availableDurationSeconds,
+                interrupted: true,
+              },
+            });
+            if (interruptionError)
+              console.warn(
+                "Upload interruption report failed.",
+                interruptionError,
+              );
+          } catch (cause: unknown) {
+            console.warn(
+              cause instanceof Error
+                ? "Upload interruption report failed."
+                : "Unexpected interruption report failure.",
+            );
+          }
         }
         if (controller.signal.aborted) return;
         failed(
           withReference(
             error instanceof UploadRequestError
-              ? `Upload failed: ${ERROR_MESSAGES[error.code]} Retry or discard this video.`
-              : "Upload interrupted. Retry or discard this video.",
+              ? `Upload failed: ${error.message} Retry or discard this video.`
+              : mediaFailure(
+                  error,
+                  "Upload interrupted. Retry or discard this video.",
+                ),
             reportError("upload", error),
           ),
         );
@@ -122,12 +142,16 @@ export class UploadSession {
       return;
 
     if (!this.videoId) {
-      const [reply, error] = await send({
+      const result = await send({
         type: "upload.start",
         payload: start,
       });
+      const [reply, error] = result;
       if (reply?.type !== "upload.started")
-        throw new UploadRequestError(error ?? "UNAVAILABLE");
+        throw new UploadRequestError(
+          error ?? "UNAVAILABLE",
+          socketDetail(result),
+        );
       this.videoId = reply.payload.video.id;
     }
     signal.throwIfAborted();
@@ -142,12 +166,16 @@ export class UploadSession {
     await this.scheduler.run(signal);
     signal.throwIfAborted();
 
-    const [reply, error] = await send({
+    const result = await send({
       type: "upload.complete",
       payload: { videoId },
     });
+    const [reply, error] = result;
     if (reply?.type !== "upload.completed")
-      throw new UploadRequestError(error ?? "UNAVAILABLE");
+      throw new UploadRequestError(
+        error ?? "UNAVAILABLE",
+        socketDetail(result),
+      );
     this.dispose();
   }
 
@@ -163,16 +191,23 @@ export class UploadSession {
     status("Preparing video…");
     const processor = (this.processor = new FfmpegProcessor());
     try {
-      await processor.load();
-      const output = await processor.segment(
-        file,
-        {
-          video: start.videoTrack,
-          audio: start.audioTrack,
-          subtitle: start.subtitleTrack,
-        },
-        (p) => status("Preparing video " + Math.floor(p * 100) + "%"),
-        settings.segmentDurationSeconds,
+      await mediaStep(
+        () => processor.load(),
+        "The video processor could not start. Try again.",
+      );
+      const output = await mediaStep(
+        () =>
+          processor.segment(
+            file,
+            {
+              video: start.videoTrack,
+              audio: start.audioTrack,
+              subtitle: start.subtitleTrack,
+            },
+            (p) => status("Preparing video " + Math.floor(p * 100) + "%"),
+            settings.segmentDurationSeconds,
+          ),
+        "The processor could not split the video into segments.",
       );
       if (this.closed) return;
 
@@ -183,16 +218,20 @@ export class UploadSession {
         concurrency: settings.uploadConcurrency,
         retries: settings.uploadMaxRetries,
         authorize: async (payload) => {
-          const [reply, error] = await send({
+          const result = await send({
             type: "upload.authorize",
             payload,
           });
+          const [reply, error] = result;
           if (reply?.type !== "upload.authorized")
-            throw new UploadRequestError(error ?? "UNAVAILABLE");
+            throw new UploadRequestError(
+              error ?? "UNAVAILABLE",
+              socketDetail(result),
+            );
           return reply.payload;
         },
         progress: async (uploadedSegments, availableDurationSeconds) => {
-          const [reply, error] = await send({
+          const result = await send({
             type: "upload.progress",
             payload: {
               videoId,
@@ -201,8 +240,12 @@ export class UploadSession {
               interrupted: false,
             },
           });
+          const [reply, error] = result;
           if (reply?.type !== "upload.progress.accepted")
-            throw new UploadRequestError(error ?? "UNAVAILABLE");
+            throw new UploadRequestError(
+              error ?? "UNAVAILABLE",
+              socketDetail(result),
+            );
         },
       });
     } finally {

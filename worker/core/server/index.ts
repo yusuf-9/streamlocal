@@ -1,4 +1,8 @@
-import type { MembershipResponse } from "../../../src/shared/contracts/http";
+import {
+  EXPIRED_CHALLENGE_MESSAGE,
+  type MembershipResponse,
+} from "../../../src/shared/contracts/http";
+import { ExpiredChallengeError } from "../../services/turnstile";
 import { uuidSchema } from "../../../src/shared/contracts/domain";
 import {
   ROOM_SHELL_ASSET,
@@ -7,7 +11,7 @@ import {
 } from "../../../src/shared/contracts/paths";
 import { readBearer, readSocketOffer } from "../auth";
 import { storeClientError } from "./client-errors";
-import { errorResponse } from "./errors";
+import { errorResponse, ServiceFailure, unavailable } from "./errors";
 import { readAdmission, admitParticipant } from "./admission";
 import { prepareMediaRedirect } from "./media";
 import { apiRoute, type ApiRoute } from "./routes";
@@ -33,8 +37,16 @@ export class Server {
   ): Promise<Response> {
     try {
       return await this.route(request, route);
-    } catch {
-      return errorResponse("UNAVAILABLE");
+    } catch (error: unknown) {
+      if (error instanceof ExpiredChallengeError)
+        return errorResponse(
+          "CHALLENGE_FAILED",
+          undefined,
+          EXPIRED_CHALLENGE_MESSAGE,
+        );
+      if (error instanceof ServiceFailure) return unavailable(error.reason);
+      if (!route) return unavailable("configuration");
+      return unavailable(route.kind);
     }
   }
 
@@ -82,7 +94,11 @@ export class Server {
       input,
       roomId,
     );
-    if (!response) return errorResponse(error);
+    if (!response) {
+      if (error === "UNAVAILABLE")
+        return unavailable(roomId ? "admission" : "create");
+      return errorResponse(error);
+    }
     return Response.json(response, {
       status: 201,
       headers: { "Cache-Control": "no-store" },

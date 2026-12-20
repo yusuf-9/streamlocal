@@ -1,3 +1,4 @@
+import { hlsFailure, mediaResponseDetail } from "./media-failure";
 import { reportError, withReference } from "@/common/services/error-reporting";
 import Hls, {
   type LoaderContext,
@@ -91,11 +92,18 @@ export function attachVideo(
     if (!error.fatal || reported) return;
     reported = true;
     console.warn("Video playback failed.", error.type, error.details);
+    const detail =
+      error.networkDetails instanceof XMLHttpRequest
+        ? mediaResponseDetail(error.networkDetails.response)
+        : undefined;
     failed(
       withReference(
-        error.type === Hls.ErrorTypes.MEDIA_ERROR
-          ? "This browser could not decode the video or audio."
-          : "Video could not load. Check your connection and retry.",
+        detail ??
+          hlsFailure(
+            error.details,
+            error.response?.code,
+            error.type === Hls.ErrorTypes.MEDIA_ERROR,
+          ),
         reportError("hls", error),
       ),
     );
@@ -113,14 +121,18 @@ export function attachCaptions(
   media: HTMLVideoElement,
   path: string,
   token: string,
-  failed: (reference?: string) => void,
+  failed: (reference?: string, message?: string) => void,
 ) {
   const controller = new AbortController();
   const track = document.createElement("track");
   track.kind = "subtitles";
   track.label = "Subtitles";
   track.default = true;
-  track.onerror = () => failed(reportError("subtitles"));
+  track.onerror = () =>
+    failed(
+      reportError("subtitles"),
+      "The browser could not read the subtitle track.",
+    );
   let url: string | undefined;
   async function load() {
     try {
@@ -131,7 +143,19 @@ export function attachCaptions(
       });
       if (!response.ok) {
         console.warn("Subtitle request failed.", response.status);
-        failed(reportError("subtitles", {}, response.status));
+        const size = Number(response.headers.get("Content-Length"));
+        const detail =
+          !response.redirected &&
+          size > 0 &&
+          size <= 2048 &&
+          response.headers.get("Content-Type")?.includes("application/json")
+            ? mediaResponseDetail(await response.text())
+            : undefined;
+        if (controller.signal.aborted) return;
+        failed(
+          reportError("subtitles", { message: detail }, response.status),
+          detail ?? `The subtitle request failed (HTTP ${response.status}).`,
+        );
         return;
       }
       const bytes = await response.arrayBuffer();
@@ -145,7 +169,12 @@ export function attachCaptions(
       if (error instanceof TypeError)
         console.warn("Subtitle request failed.", error.name);
       else console.error("Unexpected subtitle failure.");
-      failed(reportError("subtitles", error));
+      failed(
+        reportError("subtitles", error),
+        error instanceof TypeError
+          ? "The browser could not download the subtitle track."
+          : "The browser could not prepare subtitles.",
+      );
     }
   }
   void load();

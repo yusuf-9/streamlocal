@@ -44,6 +44,8 @@ test.each([
     "rejected",
   ],
   [new TurnCredentialError("private", 403), "turn"],
+  [new TurnCredentialError("private", 429), "limited"],
+  [new TurnCredentialError("private", 504), "timeout"],
   [new Error("private"), "internal"],
 ] as const)("reports safe voice failure %#", (error, key) => {
   const log = vi.spyOn(console, "error").mockImplementation(() => undefined);

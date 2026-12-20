@@ -1,3 +1,4 @@
+import FfmpegProcessor from "./ffmpeg-processor";
 import { expect, test, vi } from "vitest";
 import type { PublicSettings } from "@/shared/config/settings";
 import type { RoomSnapshot } from "@/shared/contracts/domain";
@@ -116,3 +117,69 @@ test("reports an unexpected failure without exposing its details", async () => {
     error.mockRestore();
   }
 });
+
+test.each([new Error("private report error"), "private primitive"])(
+  "keeps the processor failure when interruption reporting throws (%#)",
+  async (reason) => {
+    const failed = vi.fn();
+    const video = {
+      ...start,
+      id: roomId,
+      createdAt: 0,
+      availability: "UNAVAILABLE" as const,
+      availableDurationSeconds: 0,
+    };
+    const upload = {
+      id: selfId,
+      videoId: roomId,
+      participantId: selfId,
+      status: "UPLOADING" as const,
+      uploadedSegments: 0,
+      totalSegments: 1,
+      createdAt: 0,
+      updatedAt: 0,
+      completedAt: null,
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const load = vi
+      .spyOn(FfmpegProcessor.prototype, "load")
+      .mockRejectedValue(new TypeError("private load failure"));
+    const session = new UploadSession({
+      file: new File(["x"], "video.mp4"),
+      settings,
+      start,
+      status: vi.fn(),
+      failed,
+      snapshot: () => ({ ...snapshot, video, upload }),
+      send: async (command) => {
+        if (command.type === "upload.start")
+          return [
+            {
+              type: "upload.started",
+              requestId: "start",
+              payload: { video, upload, playback: snapshot.playback },
+            },
+            null,
+          ];
+        throw reason;
+      },
+    });
+    try {
+      session.resume();
+      await vi.waitFor(() =>
+        expect(failed).toHaveBeenCalledWith(
+          "The video processor could not start. Try again.",
+        ),
+      );
+      expect(warn).toHaveBeenCalledWith(
+        reason instanceof Error
+          ? "Upload interruption report failed."
+          : "Unexpected interruption report failure.",
+      );
+    } finally {
+      session.dispose();
+      load.mockRestore();
+      warn.mockRestore();
+    }
+  },
+);

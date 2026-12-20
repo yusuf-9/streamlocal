@@ -81,3 +81,39 @@ test("a provider timeout settles the challenge and removes its widget", async ()
   });
   expect(fixture.remove).toHaveBeenCalledOnce();
 });
+
+test.each([
+  ["110620", "timed out"],
+  ["110100", "configured"],
+  ["200500", "loaded"],
+  ["200100", "clock"],
+  ["private", "check failed"],
+])("interprets safe challenge callback %s", async (code, explanation) => {
+  const fixture = widget();
+  const result = fixture.service.challenge(
+    document.createElement("div"),
+    "site",
+    new AbortController().signal,
+  );
+  await Promise.resolve();
+  fixture.options()?.["error-callback"](code);
+  await expect(result).rejects.toThrow(explanation);
+});
+
+test("a cleanup error after success does not disclose the thrown value", async () => {
+  const fixture = widget(
+    vi.fn(() => {
+      throw new Error("private");
+    }),
+  );
+  const result = fixture.service.challenge(
+    document.createElement("div"),
+    "site",
+    new AbortController().signal,
+  );
+  await Promise.resolve();
+  fixture.options()?.callback("token");
+  await expect(result).rejects.toMatchObject({
+    message: "The browser could not reset the security check. Reload the page.",
+  });
+});

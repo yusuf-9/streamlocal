@@ -1,3 +1,4 @@
+import { socketDetail, roomFailureMessage } from "../services/socket-failure";
 import { withReference } from "@/common/services/error-reporting";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -89,12 +90,19 @@ export function useRoomConnection(
     const session = active.current;
     if (!session || pending) return;
     setPending(true);
-    const [, error] = await session.request(command);
+    const result = await session.request(command);
+    const [, error] = result;
     if (active.current !== session) return;
     setPending(false);
     if (error) {
       console.warn("Room command failed.", error);
-      toast.error(ERROR_MESSAGES[error]);
+      toast.error(
+        roomFailureMessage(
+          error,
+          socketDetail(result),
+          command === "room.leave" ? "leave" : "terminate",
+        ),
+      );
     }
   }
 
@@ -105,7 +113,7 @@ export function useRoomConnection(
   function sendChat(body: string, clientMessageId?: string): void {
     const session = active.current;
     if (!session) {
-      toast.error(ERROR_MESSAGES.UNAVAILABLE);
+      toast.error("Chat is unavailable until the room is connected.");
       return;
     }
     session.sendChat(body, clientMessageId);
@@ -124,7 +132,10 @@ export function useRoomConnection(
         console.warn("Invitation copy failed.", error.name || "Error");
       else console.error("Invitation copy failed with an unexpected value.");
       toast.error(
-        "Could not copy the invitation. Copy the room URL from the address bar.",
+        error instanceof DOMException &&
+          ["NotAllowedError", "SecurityError"].includes(error.name)
+          ? "Clipboard access was denied. Copy the room URL from the address bar."
+          : "Could not copy the invitation. Copy the room URL from the address bar.",
       );
     }
   }
@@ -132,11 +143,14 @@ export function useRoomConnection(
   const sendPlayback = useCallback((input: PlaybackInput) => {
     const session = active.current;
     if (!session) return;
-    void session.sendPlayback(input).then(([, error]) => {
+    void session.sendPlayback(input).then((result) => {
+      const [, error] = result;
       if (!error || active.current !== session) return;
       console.warn("Playback command failed.", error);
       if (input.type !== "playback.position")
-        toast.error(ERROR_MESSAGES[error]);
+        toast.error(
+          roomFailureMessage(error, socketDetail(result), "playback"),
+        );
     });
   }, []);
   const sendUpload = useCallback<Controller["sendUpload"]>(
@@ -192,13 +206,18 @@ function presentConnectionChange(
 function presentChatNotice(notice: ChatServiceNotice): void {
   switch (notice.type) {
     case "unavailable":
-      toast.error(ERROR_MESSAGES.UNAVAILABLE);
+      toast.error("Chat is unavailable until the room is connected.");
       return;
     case "invalid":
       toast.error(ERROR_MESSAGES.CHAT_INVALID);
       return;
     case "send-failed":
-      toast.error(withReference(ERROR_MESSAGES[notice.code], notice.reference));
+      toast.error(
+        withReference(
+          roomFailureMessage(notice.code, notice.detail, "chat"),
+          notice.reference,
+        ),
+      );
   }
 }
 
@@ -209,7 +228,7 @@ function presentChatNotice(notice: ChatServiceNotice): void {
 function presentRoomNotice(notice: RoomSessionNotice): void {
   switch (notice.type) {
     case "server-error":
-      toast.error(ERROR_MESSAGES[notice.code]);
+      toast.error(roomFailureMessage(notice.code, notice.detail, "command"));
       return;
     case "protocol-error":
       toast.error("The room sent an invalid message. Reconnecting…");

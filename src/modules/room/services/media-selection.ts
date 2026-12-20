@@ -1,3 +1,4 @@
+import { MediaFailure } from "./media-failure";
 const IMAGE_SUBTITLE = /pgs|dvd_subtitle|dvb_subtitle|xsub|vobsub/i;
 const PROBE_STREAM = /^\s*Stream #0:(\d+)[^:]*: (\w+): (.*)$/;
 const FINGERPRINT_SAMPLE_BYTES = 8 * 1024 * 1024;
@@ -234,10 +235,10 @@ export function uploadMetadata(
   selection: TrackSelection,
 ) {
   if (!lines.some((l) => /^Input #0, (mov,mp4|matroska,webm)/.test(l)))
-    throw new Error("Choose an MP4, MOV, MKV or WebM file.");
+    throw new MediaFailure("Choose an MP4, MOV, MKV or WebM file.");
   const streams = classifyStreams(parseProbeLog(lines));
   const error = mediaSelectionError(streams);
-  if (error) throw new Error(error);
+  if (error) throw new MediaFailure(error);
   const track = (kind: string, id: number | null) =>
     streams.find((s) => s.selectable && s.kind === kind && s.index === id);
   const video = track("video", selection.video);
@@ -247,12 +248,14 @@ export function uploadMetadata(
     (!audio && streams.some((s) => s.kind === "audio")) ||
     (selection.subtitle !== null && !track("subtitle", selection.subtitle))
   )
-    throw new Error("Select supported tracks.");
+    throw new MediaFailure("Select supported tracks.");
   const size = /\b([1-9]\d*)x(\d+)\b/.exec(video.info);
   const fps = /(\d+(?:\.\d+)?) (?:fps|tbr)/.exec(video.info);
   const duration = /Duration: (\d+):(\d+):([\d.]+)/.exec(lines.join("\n"));
   if (!size || !fps || !duration)
-    throw new Error("The video size, speed or duration could not be read.");
+    throw new MediaFailure(
+      "The video size, speed or duration could not be read.",
+    );
   const videoCodec = video.info.split(/[ ,]/)[0] as
     "h264" | "hevc" | "vp9" | "av1";
   const audioCodec = audio
@@ -275,7 +278,7 @@ export function uploadMetadata(
         'audio/mp4; codecs="' + codecs[audioCodec] + '"',
       ))
   )
-    throw new Error(
+    throw new MediaFailure(
       "This browser cannot play the selected codecs. Select other tracks or a different file.",
     );
   return {

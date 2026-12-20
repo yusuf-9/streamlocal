@@ -101,14 +101,14 @@ test("shows the challenge message when admission throws AdmissionChallengeError"
   );
 });
 
-test("logs an Error instance and keeps the admission failure generic", async () => {
+test("logs an Error instance and identifies the challenge stage", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   renderForm(async () => {
     throw new Error("widget cleanup failed");
   });
   expect(await screen.findByRole("alert")).toHaveProperty(
     "textContent",
-    "This service is temporarily unavailable.",
+    "The browser could not complete the security check. Try again.",
   );
   await waitFor(() =>
     expect(warn).toHaveBeenCalledWith("Admission failed.", "Error"),
@@ -122,7 +122,7 @@ test("logs a non-Error throw without treating it as an Error instance", async ()
   });
   expect(await screen.findByRole("alert")).toHaveProperty(
     "textContent",
-    "This service is temporarily unavailable.",
+    "The browser could not complete the security check. Try again.",
   );
   await waitFor(() =>
     expect(error).toHaveBeenCalledWith(
@@ -158,7 +158,7 @@ test.each([
       },
     });
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "This service is temporarily unavailable.",
+      "The browser could not finish opening the room.",
     );
     expect(screen.getByRole("button", { name: "Create room" })).toHaveProperty(
       "disabled",
@@ -219,4 +219,14 @@ test("aborts an in-flight admission when the form unmounts", async () => {
   settle("challenge-token");
   await Promise.resolve();
   expect(admitted).not.toHaveBeenCalled();
+});
+
+test("a missing widget key explains the configuration failure before a challenge", async () => {
+  const challenge = vi.fn(async () => "token");
+  renderForm(challenge, { siteKey: null });
+  expect(await screen.findByRole("alert")).toHaveProperty(
+    "textContent",
+    "The security check is not configured for this site.",
+  );
+  expect(challenge).not.toHaveBeenCalled();
 });

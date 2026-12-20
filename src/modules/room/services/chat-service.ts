@@ -1,3 +1,4 @@
+import { socketDetail } from "./socket-failure";
 import { reportError } from "@/common/services/error-reporting";
 import type { StoreApi } from "zustand/vanilla";
 import { isChatBodyValid } from "@/shared/chat/body";
@@ -12,7 +13,12 @@ import type { RoomState } from "../store/room.store";
 export type ChatServiceNotice =
   | { type: "unavailable" }
   | { type: "invalid" }
-  | { type: "send-failed"; code: ErrorCode; reference?: string };
+  | {
+      type: "send-failed";
+      code: ErrorCode;
+      detail?: string;
+      reference?: string;
+    };
 
 interface ChatServiceOptions {
   store: StoreApi<RoomState>;
@@ -87,10 +93,11 @@ export class ChatService {
    */
   private async deliver(clientMessageId: string, body: string): Promise<void> {
     try {
-      const [message, error] = await this.options.send(clientMessageId, body);
+      const result = await this.options.send(clientMessageId, body);
+      const [message, error] = result;
       if (this.disposed) return;
       if (error) {
-        this.fail(clientMessageId, error);
+        this.fail(clientMessageId, error, socketDetail(result));
         return;
       }
       if (message) {
@@ -104,11 +111,15 @@ export class ChatService {
     }
   }
 
-  private fail(clientMessageId: string, code: ErrorCode): void {
+  private fail(
+    clientMessageId: string,
+    code: ErrorCode,
+    detail?: string,
+  ): void {
     this.options.store.getState().failChat(clientMessageId);
-    const reference = reportError("chat", { code });
+    const reference = reportError("chat", { code, message: detail });
     console.warn("Chat message failed.", code);
-    this.options.onNotice({ type: "send-failed", code, reference });
+    this.options.onNotice({ type: "send-failed", code, detail, reference });
   }
 
   private failUnexpected(clientMessageId: string, error: unknown): void {

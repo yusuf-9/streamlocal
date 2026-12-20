@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { MediaFailure, mediaStep } from "./media-failure";
 import type { FFmpeg as FFmpegClass } from "@ffmpeg/ffmpeg";
 import { parseFfmpegSegments } from "@/shared/media/playlist";
 import { captionArguments, segmentArguments } from "./media-selection";
@@ -28,13 +29,20 @@ export default class FfmpegProcessor {
   public async load(): Promise<void> {
     if (this.session) return;
     if (!globalThis.WebAssembly || !globalThis.Worker) {
-      throw new Error("This browser lacks WebAssembly or Web Workers.");
+      throw new MediaFailure("This browser lacks WebAssembly or Web Workers.");
     }
     const { FFmpeg } = await import("@ffmpeg/ffmpeg");
     if (this.closed) throw new Error("Cancelled");
     const ffmpeg = (this.session = new FFmpeg());
-    const response = await fetch(wasm, { signal: this.abort.signal });
-    if (!response.ok || !response.body) throw new Error("Cannot load FFmpeg");
+    const response = await mediaStep(
+      () => fetch(wasm, { signal: this.abort.signal }),
+      "The browser could not download the video processor.",
+      this.abort.signal,
+    );
+    if (!response.ok || !response.body)
+      throw new MediaFailure(
+        `The video processor could not load (HTTP ${response.status}).`,
+      );
     const bytes = wasm.endsWith(".gz")
       ? response.body.pipeThrough(new DecompressionStream("gzip"))
       : response.body;
@@ -102,7 +110,7 @@ export default class FfmpegProcessor {
         ),
       );
       if (code !== 0) {
-        throw new Error(
+        throw new MediaFailure(
           "This file could not be prepared for playback. Choose another file.",
         );
       }
@@ -124,7 +132,7 @@ export default class FfmpegProcessor {
           captionArguments(file.name, selection.subtitle),
         );
         if (captions !== 0) {
-          throw new Error(
+          throw new MediaFailure(
             "FFmpeg could not convert the selected subtitle track to WebVTT. Try another text track.",
           );
         }
@@ -141,7 +149,7 @@ export default class FfmpegProcessor {
   }
 
   private required(): FFmpegClass {
-    if (!this.session) throw new Error("FFmpeg is not loaded.");
+    if (!this.session) throw new MediaFailure("FFmpeg is not loaded.");
     return this.session;
   }
 }

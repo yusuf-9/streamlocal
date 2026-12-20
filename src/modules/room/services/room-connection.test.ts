@@ -1,3 +1,4 @@
+import { roomFailureMessage, socketDetail } from "./socket-failure";
 import { afterEach, expect, test, vi } from "vitest";
 import { RoomConnection } from "./room-connection";
 import type { ServerMessage } from "@/shared/contracts/realtime";
@@ -452,4 +453,43 @@ test("keeps local reports uncorrelated, never replaying a lost update", async ()
     diagnostic.mockRestore();
     connection.dispose();
   }
+});
+
+test("retains the safe voice explanation only on its own request", async () => {
+  const { connection, sockets } = fixture();
+  sockets[0].deliver(snapshot);
+  const message = "The voice service took too long to respond. Try again.";
+  for (const detail of [message, "secret path"]) {
+    const pending = connection.sendVoice({
+      type: "voice.turn.credentials",
+      payload: {},
+    });
+    sockets[0].deliver({
+      type: "error",
+      requestId: "request",
+      payload: { code: "UNAVAILABLE", message: detail },
+    });
+    const result = await pending;
+    expect(result).toEqual([null, "UNAVAILABLE"]);
+    expect(socketDetail(result)).toBe(detail === message ? message : undefined);
+  }
+});
+test("distinguishes lost connections from requests expiring without a reply", async () => {
+  const { connection, sockets } = fixture();
+  expect(socketDetail(await connection.request("room.leave"))).toMatch(
+    /not connected/,
+  );
+  sockets[0].deliver(snapshot);
+  const pending = connection.request("room.leave");
+  vi.advanceTimersByTime(26);
+  expect(socketDetail(await pending)).toMatch(/timed out/);
+});
+
+test("missing room explanations still identify the operation and preserve domain errors", () => {
+  expect(roomFailureMessage("UNAVAILABLE", undefined, "playback")).toBe(
+    "The room could not update playback.",
+  );
+  expect(roomFailureMessage("FORBIDDEN", undefined, "upload")).toBe(
+    "You do not have permission to do this.",
+  );
 });

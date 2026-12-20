@@ -17,6 +17,16 @@ export class TurnCredentialError extends Error {
     message: string,
     public readonly upstreamStatus?: number,
     options?: ErrorOptions,
+    readonly reason:
+      | "timeout"
+      | "limited"
+      | "network"
+      | "invalid"
+      | "turn" = upstreamStatus === 429
+      ? "limited"
+      : upstreamStatus === 408 || upstreamStatus === 504
+        ? "timeout"
+        : "turn",
   ) {
     super(message, options);
     this.name = "TurnCredentialError";
@@ -40,13 +50,14 @@ export class CloudflareTurnCredentials implements TurnCredentialService {
     ) {
       throw new Error("TURN credential lifetime is invalid.");
     }
+    const signal = AbortSignal.timeout(5_000);
     let response: Response;
     try {
       response = await this.fetcher(
         `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(this.config.keyId)}/credentials/generate-ice-servers`,
         {
           method: "POST",
-          signal: AbortSignal.timeout(5_000),
+          signal,
           redirect: "manual",
           headers: {
             Authorization: `Bearer ${this.config.keySecret}`,
@@ -60,6 +71,12 @@ export class CloudflareTurnCredentials implements TurnCredentialService {
         "Realtime TURN request failed.",
         undefined,
         { cause },
+        signal.aborted ||
+          (cause instanceof DOMException && cause.name === "TimeoutError")
+          ? "timeout"
+          : cause instanceof TypeError
+            ? "network"
+            : "turn",
       );
     }
     if (!response.ok) {
@@ -76,6 +93,7 @@ export class CloudflareTurnCredentials implements TurnCredentialService {
         "Realtime TURN returned an invalid response.",
         undefined,
         { cause },
+        signal.aborted ? "timeout" : "invalid",
       );
     }
     const parsed = z
@@ -86,6 +104,9 @@ export class CloudflareTurnCredentials implements TurnCredentialService {
     if (!parsed.success)
       throw new TurnCredentialError(
         "Realtime TURN returned an invalid response.",
+        undefined,
+        undefined,
+        "invalid",
       );
     return parsed.data.iceServers;
   }

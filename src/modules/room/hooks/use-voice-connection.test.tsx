@@ -349,7 +349,7 @@ test("toasts voice failure and microphone unavailability from view transitions",
     );
   });
   expect(error).toHaveBeenCalledWith(
-    "Microphone unavailable. You can still listen to others.",
+    "Microphone permission denied. You can still listen.",
   );
   error.mockClear();
   act(() => {
@@ -390,6 +390,6 @@ test("toasts when the first emitted view is already failed or unlistenable", () 
     "Voice connection failed. Retry voice or continue listening.",
   );
   expect(error).toHaveBeenCalledWith(
-    "Microphone unavailable. You can still listen to others.",
+    "Microphone permission denied. You can still listen.",
   );
 });

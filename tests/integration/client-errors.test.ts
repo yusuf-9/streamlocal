@@ -80,6 +80,6 @@ test("rejects malformed requests and isolates a missing table", async () => {
   expect(response.status).toBe(503);
   expect(await response.json()).toEqual({
     code: "UNAVAILABLE",
-    message: "This service is temporarily unavailable.",
+    message: "The error report could not be saved.",
   });
 });

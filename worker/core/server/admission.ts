@@ -7,6 +7,11 @@ import {
   type Result,
 } from "../../../src/shared/contracts/http";
 
+import { attempt, ServiceFailure } from "./errors";
+import {
+  ExpiredChallengeError,
+  TurnstileUpstreamError,
+} from "../../services/turnstile";
 import type { ServerDependencies } from "./dependencies";
 
 type BodyStatus = 400 | 413;
@@ -98,16 +103,30 @@ export async function admitParticipant(
   input: AdmissionRequest,
   roomId?: string,
 ): Promise<Result<AdmissionResponse, ErrorCode>> {
-  if (!(await turnstile.verify(input.turnstileToken)))
-    return [null, "CHALLENGE_FAILED"];
+  try {
+    if (!(await turnstile.verify(input.turnstileToken)))
+      return [null, "CHALLENGE_FAILED"];
+  } catch (cause: unknown) {
+    if (cause instanceof ExpiredChallengeError) throw cause;
+    throw new ServiceFailure(
+      cause instanceof TurnstileUpstreamError ? cause.reason : "verification",
+      cause,
+    );
+  }
   const participantId = randomId();
   const [admission, error] =
     roomId === undefined
-      ? await rooms.create(randomId(), participantId, input.displayName)
-      : await rooms.join(roomId, participantId, input.displayName);
+      ? await attempt("create", () =>
+          rooms.create(randomId(), participantId, input.displayName),
+        )
+      : await attempt("admission", () =>
+          rooms.join(roomId, participantId, input.displayName),
+        );
   if (!admission) return [null, error];
   if (admission.expiresAt <= clock()) return [null, "ROOM_UNAVAILABLE"];
-  const token = await sessions.issue(admission, admission.expiresAt);
+  const token = await attempt("session", () =>
+    sessions.issue(admission, admission.expiresAt),
+  );
   if (admission.expiresAt <= clock()) return [null, "ROOM_UNAVAILABLE"];
   return [{ ...admission, token }, null];
 }

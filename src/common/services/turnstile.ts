@@ -1,3 +1,4 @@
+import { CHALLENGE_MESSAGES as challengeMessages } from "@/shared/contracts/http";
 import type { TurnstileApi } from "./turnstile.types";
 
 type TurnstileWindow = Pick<
@@ -11,20 +12,38 @@ const TURNSTILE_SCRIPT_URL =
 const SCRIPT_TIMEOUT_MS = 10_000;
 const WIDGET_TIMEOUT_MS = 300_000;
 
-const challengeMessages = {
-  unavailable: "The security check could not be loaded. Try again.",
-  rejected: "The security check failed. Try again.",
-  expired: "The security check expired. Try again.",
-  timeout: "The security check timed out. Try again.",
-} as const;
+/**
+ * Map documented widget callbacks without retaining the raw provider value.
+ * https://developers.cloudflare.com/turnstile/troubleshooting/client-side-errors/error-codes/
+ */
+function challengeReason(code: unknown): keyof typeof challengeMessages {
+  switch (code) {
+    case "110100":
+    case "110110":
+    case "110200":
+    case "400020":
+    case "400021":
+    case "400070":
+      return "configuration";
+    case "110600":
+    case "110620":
+      return "timeout";
+    case "200500":
+      return "unavailable";
+    case "200100":
+      return "clock";
+    default:
+      return "rejected";
+  }
+}
 
 /**
  * Represents expected widget outcomes with client-owned, safe display copy.
  * Unexpected provider errors propagate to the admission error boundary.
  */
 export class AdmissionChallengeError extends Error {
-  constructor(kind: keyof typeof challengeMessages) {
-    super(challengeMessages[kind]);
+  constructor(kind: keyof typeof challengeMessages, options?: ErrorOptions) {
+    super(challengeMessages[kind], options);
     this.name = "AdmissionChallengeError";
   }
 }
@@ -66,8 +85,8 @@ export default class TurnstileService {
         widget = turnstile.render(container, {
           sitekey: siteKey,
           callback: resolve,
-          "error-callback": () =>
-            reject(new AdmissionChallengeError("rejected")),
+          "error-callback": (code) =>
+            reject(new AdmissionChallengeError(challengeReason(code))),
           "expired-callback": () =>
             reject(new AdmissionChallengeError("expired")),
           "timeout-callback": timeout,
@@ -94,10 +113,7 @@ export default class TurnstileService {
           [result.cause, cleanupFailure.cause],
           "The challenge and widget cleanup failed.",
         );
-      throw new Error(
-        "The challenge widget could not be removed.",
-        cleanupFailure,
-      );
+      throw new AdmissionChallengeError("cleanup", cleanupFailure);
     }
     if ("cause" in result) throw result.cause;
     return result.token;

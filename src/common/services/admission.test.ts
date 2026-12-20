@@ -184,7 +184,7 @@ test("returns the challenge message when Turnstile rejects the attempt", async (
   });
 });
 
-test("logs an Error instance and keeps the admission failure generic", async () => {
+test("logs an Error instance and identifies the challenge stage", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const { service } = fixture({
     challenge: async () => {
@@ -200,7 +200,7 @@ test("logs an Error instance and keeps the admission failure generic", async () 
     }),
   ).toEqual({
     kind: "failed",
-    message: "This service is temporarily unavailable.",
+    message: "The browser could not complete the security check. Try again.",
   });
   expect(warn).toHaveBeenCalledWith("Admission failed.", "Error");
   warn.mockRestore();
@@ -242,7 +242,7 @@ test("logs a non-Error throw without treating it as an Error instance", async ()
     }),
   ).toEqual({
     kind: "failed",
-    message: "This service is temporarily unavailable.",
+    message: "The browser could not complete the security check. Try again.",
   });
   expect(error).toHaveBeenCalledWith(
     "Admission failed with an unexpected value.",
@@ -561,3 +561,57 @@ test("clears stored identity when an established room becomes unavailable", () =
   service.rejectUnavailableSession(roomId);
   expect(identity.read(roomId)).toBeNull();
 });
+
+test.each([
+  [
+    async () =>
+      Response.json(
+        {
+          code: "UNAVAILABLE",
+          message:
+            "The security check timed out during verification. Try again.",
+        },
+        { status: 503 },
+      ),
+    "The security check timed out during verification. Try again.",
+  ],
+  [
+    async () =>
+      Response.json(
+        { code: "UNAVAILABLE", message: "private detail" },
+        { status: 503 },
+      ),
+    "The room could not confirm your entry. Try again.",
+  ],
+  [
+    async () => new Response("private"),
+    "The server returned an unreadable response. Try again.",
+  ],
+  [
+    async () => {
+      throw new TypeError("private");
+    },
+    "The request could not reach the server. Check your connection and try again.",
+  ],
+])(
+  "preserves only safe join failure details (%#)",
+  async (fetcher, message) => {
+    const identity = createRoomIdentity();
+    const service = new AdmissionService({
+      identity,
+      turnstile: { challenge: async () => "challenge-token" },
+      roomsApi: new RoomsApi(
+        new FetchAdapter(fetcher, "https://app.invalid"),
+        identity,
+      ),
+    });
+    await expect(
+      service.admit({
+        roomId,
+        displayName: "Ada",
+        siteKey: "site",
+        container: container(),
+      }),
+    ).resolves.toMatchObject({ kind: "failed", message });
+  },
+);

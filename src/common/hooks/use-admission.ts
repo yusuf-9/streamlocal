@@ -5,7 +5,10 @@ import {
   reportAdmissionFailure,
 } from "@/common/services/admission";
 import { displayNameSchema } from "@/shared/contracts/domain";
-import type { AdmissionResponse } from "@/shared/contracts/http";
+import {
+  CHALLENGE_MESSAGES,
+  type AdmissionResponse,
+} from "@/shared/contracts/http";
 
 interface Options {
   roomId?: string;
@@ -62,13 +65,17 @@ export function useAdmission(options: Options): {
       setError("Enter a display name with 1 to 30 characters.");
       return;
     }
-    if (!options.siteKey || !dependencies || !challenge.current) {
-      setError("The security check is unavailable.");
+    if (!options.siteKey) {
+      setError(CHALLENGE_MESSAGES.configuration);
+      return;
+    }
+    if (!dependencies || !challenge.current) {
+      setError(CHALLENGE_MESSAGES.unavailable);
       return;
     }
     const admission = service.current;
     if (!admission) {
-      setError("The security check is unavailable.");
+      setError(CHALLENGE_MESSAGES.unavailable);
       return;
     }
 

@@ -5,6 +5,14 @@ import type { RoomConnection } from "../services/room-connection";
 import { VoiceConnection, type VoiceView } from "../services/voice-connection";
 import { useRoomStore } from "../contexts/store.context";
 
+const captureToasts: Record<NonNullable<VoiceView["captureIssue"]>, string> = {
+  denied: "Microphone permission denied. You can still listen.",
+  missing: "No microphone detected. You can still listen.",
+  "in-use": "Microphone busy or inaccessible. You can still listen.",
+  disconnected: "Microphone disconnected. You can still listen.",
+  unavailable: "Microphone unavailable. You can still listen to others.",
+};
+
 /**
  * Shows voice failure and microphone-unavailable toasts when the emitted
  * view enters those states. Repeated updates of the same state stay silent.
@@ -14,9 +22,12 @@ function presentVoiceViewChange(
   next: VoiceView,
 ): void {
   if (next.status === "FAILED" && previous?.status !== "FAILED")
-    toast.error("Voice connection failed. Retry voice or continue listening.");
+    toast.error(
+      next.voiceMessage ??
+        "Voice connection failed. Retry voice or continue listening.",
+    );
   if (next.capture === "unavailable" && previous?.capture !== "unavailable")
-    toast.error("Microphone unavailable. You can still listen to others.");
+    toast.error(captureToasts[next.captureIssue ?? "unavailable"]);
 }
 
 /**

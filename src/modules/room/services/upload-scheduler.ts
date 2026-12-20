@@ -1,3 +1,4 @@
+import { MediaFailure, mediaStep } from "./media-failure";
 import { mediaPath } from "@/shared/contracts/paths";
 import {
   manifestSchema,
@@ -20,16 +21,24 @@ interface Options {
 }
 
 async function put(url: string, body: Blob, signal: AbortSignal) {
-  const response = await fetch(url, {
-    method: "PUT",
-    body,
-    headers: { "Cache-Control": "no-store" },
-    signal: AbortSignal.any([signal, AbortSignal.timeout(120000)]),
-    credentials: "omit",
-    redirect: "error",
-    referrerPolicy: "no-referrer",
-  });
-  if (!response.ok) throw new Error("Upload failed");
+  const response = await mediaStep(
+    () =>
+      fetch(url, {
+        method: "PUT",
+        body,
+        headers: { "Cache-Control": "no-store" },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(120000)]),
+        credentials: "omit",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+      }),
+    "The browser could not reach upload storage.",
+    signal,
+  );
+  if (!response.ok)
+    throw new MediaFailure(
+      `Storage rejected the upload (HTTP ${response.status}).`,
+    );
 }
 
 /**
@@ -54,7 +63,7 @@ export class UploadScheduler {
     this.wait =
       options.wait ??
       ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-    this.manifest = manifestSchema.parse({
+    const parsed = manifestSchema.safeParse({
       videoId: options.videoId,
       init: "init.mp4",
       playlist: "playlist.m3u8",
@@ -64,6 +73,12 @@ export class UploadScheduler {
         .filter((f) => f.name.endsWith(".m4s"))
         .map((f) => ({ name: f.name, durationSeconds: f.duration })),
     });
+    if (!parsed.success)
+      throw new MediaFailure(
+        "The video processor returned an invalid segment list.",
+        { cause: parsed.error },
+      );
+    this.manifest = parsed.data;
   }
 
   /**
@@ -105,7 +120,7 @@ export class UploadScheduler {
   private async upload(name: string, index: number, signal: AbortSignal) {
     if (this.successful.has(name)) return;
     const body = this.files.get(name);
-    if (!body) throw new Error("Missing segmented file");
+    if (!body) throw new MediaFailure("A prepared video segment is missing.");
     await this.transfer(name, body, index, signal);
     this.successful.add(name);
   }
@@ -145,7 +160,7 @@ export class UploadScheduler {
         signal.throwIfAborted();
         const url = grant.urls[name];
         if (!url || grant.videoId !== this.manifest.videoId)
-          throw new Error("Invalid grant");
+          throw new MediaFailure("The room returned an invalid upload link.");
         await (this.options.put ?? put)(url, body, signal);
         if (playlistOnly) this.grants.delete(cacheKey);
         return;

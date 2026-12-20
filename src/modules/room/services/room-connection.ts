@@ -1,3 +1,8 @@
+import {
+  localFailure,
+  socketExplanation,
+  socketFailure,
+} from "./socket-failure";
 import { reportError } from "@/common/services/error-reporting";
 import {
   uploadResponses,
@@ -20,6 +25,13 @@ import {
 } from "@/shared/contracts/realtime";
 import { openRoomSocket, type SocketPort } from "./room-socket";
 
+function sendFailure(error: unknown) {
+  return localFailure(
+    error instanceof DOMException && error.name === "InvalidStateError"
+      ? "disconnected"
+      : "send",
+  );
+}
 type Cancel = () => void;
 type Command = "room.leave" | "room.terminate";
 type CommandResult = Result<true, ErrorCode>;
@@ -48,7 +60,8 @@ export type ConnectionState =
   | "closed";
 
 export type ConnectionNotice =
-  { type: "server-error"; code: ErrorCode } | { type: "protocol-error" };
+  | { type: "server-error"; code: ErrorCode; detail?: string }
+  | { type: "protocol-error" };
 
 interface Dependencies {
   origin: string;
@@ -145,7 +158,7 @@ export class RoomConnection {
   sendPlayback(input: PlaybackInput): Promise<CommandResult> {
     if (input.type !== "playback.position") return this.request(input);
     const attempt = this.active;
-    if (!attempt?.ready) return Promise.resolve([null, "UNAVAILABLE"]);
+    if (!attempt?.ready) return Promise.resolve(localFailure("disconnected"));
     try {
       attempt.socket.send(JSON.stringify(input));
       return Promise.resolve([true, null]);
@@ -153,7 +166,7 @@ export class RoomConnection {
       if (error instanceof DOMException && error.name === "InvalidStateError")
         this.lost(attempt);
       else console.error("Playback report failed.");
-      return Promise.resolve([null, "UNAVAILABLE"]);
+      return Promise.resolve(sendFailure(error));
     }
   }
 
@@ -173,7 +186,9 @@ export class RoomConnection {
         this.uploads.size >=
         OUTSTANDING_LIMIT
     )
-      return Promise.resolve([null, "UNAVAILABLE"]);
+      return Promise.resolve(
+        localFailure(attempt?.ready ? "busy" : "disconnected"),
+      );
     const { randomId, later, requestTimeoutMs } = this.dependencies;
     const requestId = randomId();
     if (
@@ -183,7 +198,7 @@ export class RoomConnection {
       this.uploads.has(requestId) ||
       attempt.leaveIds.has(requestId)
     )
-      return Promise.resolve([null, "UNAVAILABLE"]);
+      return Promise.resolve(localFailure("duplicate"));
     const command = typeof input === "string" ? input : input.type;
     const message: ClientMessage =
       typeof input !== "string"
@@ -193,7 +208,7 @@ export class RoomConnection {
           : { type: "room.terminate", requestId, payload: {} };
     return new Promise((resolve) => {
       const cancel = later(
-        () => this.pending.get(requestId)?.finish([null, "UNAVAILABLE"]),
+        () => this.pending.get(requestId)?.finish(localFailure("timeout")),
         requestTimeoutMs,
       );
       const finish = (result: CommandResult) => {
@@ -203,7 +218,7 @@ export class RoomConnection {
       };
       this.pending.set(requestId, { command, finish });
       if (command === "room.leave" && !this.rememberLeave(attempt, requestId)) {
-        finish([null, "UNAVAILABLE"]);
+        finish(localFailure("busy"));
         return;
       }
       const frame = JSON.stringify(message);
@@ -211,7 +226,7 @@ export class RoomConnection {
         attempt.socket.send(frame);
       } catch (error: unknown) {
         if (command === "room.leave") attempt.leaveIds.delete(requestId);
-        finish([null, "UNAVAILABLE"]);
+        finish(sendFailure(error));
         if (error instanceof DOMException && error.name === "InvalidStateError")
           this.lost(attempt);
         else {
@@ -238,7 +253,9 @@ export class RoomConnection {
         this.uploads.size >=
         OUTSTANDING_LIMIT
     )
-      return Promise.resolve([null, "UNAVAILABLE"]);
+      return Promise.resolve(
+        localFailure(attempt?.ready ? "busy" : "disconnected"),
+      );
     const { randomId, later, requestTimeoutMs } = this.dependencies;
     const requestId = randomId();
     if (
@@ -248,7 +265,7 @@ export class RoomConnection {
       this.uploads.has(requestId) ||
       attempt.leaveIds.has(requestId)
     )
-      return Promise.resolve([null, "UNAVAILABLE"]);
+      return Promise.resolve(localFailure("duplicate"));
     const message: ClientMessage = {
       type: "chat.send",
       requestId,
@@ -256,7 +273,7 @@ export class RoomConnection {
     };
     return new Promise((resolve) => {
       const cancel = later(
-        () => this.chats.get(requestId)?.finish([null, "UNAVAILABLE"]),
+        () => this.chats.get(requestId)?.finish(localFailure("timeout")),
         requestTimeoutMs,
       );
       const finish = (result: ChatResult) => {
@@ -268,7 +285,7 @@ export class RoomConnection {
       try {
         attempt.socket.send(JSON.stringify(message));
       } catch (error: unknown) {
-        finish([null, "UNAVAILABLE"]);
+        finish(sendFailure(error));
         if (error instanceof DOMException && error.name === "InvalidStateError")
           this.lost(attempt);
         else {
@@ -293,7 +310,9 @@ export class RoomConnection {
         this.uploads.size >=
         OUTSTANDING_LIMIT
     )
-      return Promise.resolve([null, "UNAVAILABLE"]);
+      return Promise.resolve(
+        localFailure(attempt?.ready ? "busy" : "disconnected"),
+      );
     const { randomId, later, requestTimeoutMs } = this.dependencies;
     const requestId = randomId();
     if (
@@ -303,11 +322,11 @@ export class RoomConnection {
       this.uploads.has(requestId) ||
       attempt.leaveIds.has(requestId)
     )
-      return Promise.resolve([null, "UNAVAILABLE"]);
+      return Promise.resolve(localFailure("duplicate"));
     const message: ClientMessage = { ...request, requestId };
     return new Promise((resolve) => {
       const cancel = later(
-        () => this.voices.get(requestId)?.finish([null, "UNAVAILABLE"]),
+        () => this.voices.get(requestId)?.finish(localFailure("timeout")),
         requestTimeoutMs,
       );
       const finish = (result: VoiceResult) => {
@@ -322,7 +341,7 @@ export class RoomConnection {
       try {
         attempt.socket.send(JSON.stringify(message));
       } catch (error: unknown) {
-        finish([null, "UNAVAILABLE"]);
+        finish(sendFailure(error));
         if (error instanceof DOMException && error.name === "InvalidStateError")
           this.lost(attempt);
         else {
@@ -347,7 +366,9 @@ export class RoomConnection {
         this.uploads.size >=
         OUTSTANDING_LIMIT
     )
-      return Promise.resolve([null, "UNAVAILABLE"]);
+      return Promise.resolve(
+        localFailure(attempt?.ready ? "busy" : "disconnected"),
+      );
     const { randomId, later, requestTimeoutMs } = this.dependencies;
     const requestId = randomId();
     if (
@@ -357,11 +378,11 @@ export class RoomConnection {
       this.uploads.has(requestId) ||
       attempt.leaveIds.has(requestId)
     )
-      return Promise.resolve([null, "UNAVAILABLE"]);
+      return Promise.resolve(localFailure("duplicate"));
     const message: ClientMessage = { ...request, requestId };
     return new Promise((resolve) => {
       const cancel = later(
-        () => this.uploads.get(requestId)?.finish([null, "UNAVAILABLE"]),
+        () => this.uploads.get(requestId)?.finish(localFailure("timeout")),
         requestTimeoutMs,
       );
       const finish = (result: UploadResult) => {
@@ -376,7 +397,7 @@ export class RoomConnection {
       try {
         attempt.socket.send(JSON.stringify(message));
       } catch (error: unknown) {
-        finish([null, "UNAVAILABLE"]);
+        finish(sendFailure(error));
         if (error instanceof DOMException && error.name === "InvalidStateError")
           this.lost(attempt);
         else console.warn("Upload request could not be sent.");
@@ -509,6 +530,7 @@ export class RoomConnection {
       this.dependencies.notice?.({
         type: "server-error",
         code: frame.payload.code,
+        detail: socketExplanation(frame.payload.code, frame.payload.message),
       });
       return;
     }
@@ -552,7 +574,12 @@ export class RoomConnection {
         return;
       }
       case "error": {
-        this.rejectRequest(attempt, id, frame.payload.code);
+        this.rejectRequest(
+          attempt,
+          id,
+          frame.payload.code,
+          socketExplanation(frame.payload.code, frame.payload.message),
+        );
         return;
       }
       default: {
@@ -573,7 +600,12 @@ export class RoomConnection {
     }
   }
 
-  private rejectRequest(attempt: Attempt, id: string, code: ErrorCode): void {
+  private rejectRequest(
+    attempt: Attempt,
+    id: string,
+    code: ErrorCode,
+    detail?: string,
+  ): void {
     attempt.leaveIds.delete(id);
     const command = this.pending.get(id);
     const chat = this.chats.get(id);
@@ -581,14 +613,14 @@ export class RoomConnection {
     const voice = this.voices.get(id);
     if (!command && !chat && !upload && !voice) {
       console.warn("Room server reported an uncorrelated error.", code);
-      this.dependencies.notice?.({ type: "server-error", code });
+      this.dependencies.notice?.({ type: "server-error", code, detail });
       return;
     }
 
-    command?.finish([null, code]);
-    chat?.finish([null, code]);
-    upload?.finish([null, code]);
-    voice?.finish([null, code]);
+    command?.finish(socketFailure(code, detail));
+    chat?.finish(socketFailure(code, detail));
+    upload?.finish(socketFailure(code, detail));
+    voice?.finish(socketFailure(code, detail));
   }
 
   /**
@@ -639,13 +671,13 @@ export class RoomConnection {
     attempt?.cancelDeadline();
     attempt?.release();
     for (const pending of [...this.pending.values()])
-      pending.finish([null, "UNAVAILABLE"]);
+      pending.finish(localFailure("disconnected"));
     for (const chat of [...this.chats.values()])
-      chat.finish([null, "UNAVAILABLE"]);
+      chat.finish(localFailure("disconnected"));
     for (const upload of [...this.uploads.values()])
-      upload.finish([null, "UNAVAILABLE"]);
+      upload.finish(localFailure("disconnected"));
     for (const voice of [...this.voices.values()])
-      voice.finish([null, "UNAVAILABLE"]);
+      voice.finish(localFailure("disconnected"));
   }
 
   private finish(state: "closed" | "left" | "unavailable"): void {

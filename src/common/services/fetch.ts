@@ -9,6 +9,8 @@ import { CREATE_AND_JOIN_PATH } from "@/shared/contracts/paths";
 import type { z } from "zod";
 import {
   httpErrorSchema,
+  FAILURE_MESSAGES,
+  safeFailureMessage,
   type ErrorCode,
   type Result,
 } from "@/shared/contracts/http";
@@ -16,6 +18,7 @@ import {
 /**
  * Keep transport metadata scoped to the exact result across concurrent calls.
  */
+export const failureMessages = new WeakMap<object, string>();
 export const failureReferences = new WeakMap<object, string>();
 
 interface JsonOptions {
@@ -72,8 +75,13 @@ export class FetchAdapter {
       return [null, "INVALID_INPUT"];
 
     let status: number | undefined;
-    const fail = (code: ErrorCode, error: unknown): Result<T, ErrorCode> => {
+    const fail = (
+      code: ErrorCode,
+      error: unknown,
+      message?: string,
+    ): Result<T, ErrorCode> => {
       const result: Result<T, ErrorCode> = [null, code];
+      if (message) failureMessages.set(result, message);
       if (
         !options.signal?.aborted ||
         options.signal.reason?.name === "TimeoutError"
@@ -111,12 +119,29 @@ export class FetchAdapter {
       const data: unknown = await response.json();
       if (!response.ok) {
         const error = httpErrorSchema.safeParse(data);
-        return fail(error.success ? error.data.code : "UNAVAILABLE", data);
+        if (!error.success)
+          return fail("UNAVAILABLE", data, FAILURE_MESSAGES.invalidResponse);
+        return fail(
+          error.data.code,
+          data,
+          safeFailureMessage(error.data.code, error.data.message),
+        );
       }
       const parsed = schema.safeParse(data);
-      return parsed.success ? [parsed.data, null] : fail("UNAVAILABLE", {});
+      return parsed.success
+        ? [parsed.data, null]
+        : fail("UNAVAILABLE", {}, FAILURE_MESSAGES.invalidResponse);
     } catch (error: unknown) {
-      return fail("UNAVAILABLE", error);
+      if (status !== undefined)
+        return fail("UNAVAILABLE", error, FAILURE_MESSAGES.response);
+      return fail(
+        "UNAVAILABLE",
+        error,
+        error instanceof TypeError ||
+          (error instanceof DOMException && error.name === "NetworkError")
+          ? FAILURE_MESSAGES.network
+          : FAILURE_MESSAGES.request,
+      );
     }
   }
 }

@@ -47,7 +47,7 @@ export default class MicrophoneService {
         }
         if (stream.getAudioTracks().length === 0) {
           stream.getTracks().forEach((track) => track.stop());
-          throw new Error("No microphone was found.");
+          throw new DOMException("No microphone was found.", "NotFoundError");
         }
         this.stream = stream;
         return stream;

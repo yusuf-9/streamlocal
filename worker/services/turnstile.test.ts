@@ -55,3 +55,55 @@ it("preserves a non-Error provider rejection inside the translated failure", asy
     cause,
   });
 });
+
+it.each([
+  [new DOMException("private", "TimeoutError"), "verificationTimeout"],
+  [new TypeError("private"), "verificationNetwork"],
+  ["private", "verification"],
+])(
+  "distinguishes verification failures without forwarding raw details (%#)",
+  async (cause, reason) => {
+    const verifier = new CloudflareTurnstileVerifier(config, async () => {
+      throw cause;
+    });
+    await expect(verifier.verify("token")).rejects.toMatchObject({
+      cause,
+      reason,
+    });
+  },
+);
+
+it.each([
+  [429, "verificationLimited"],
+  [504, "verificationTimeout"],
+  [503, "verificationRejected"],
+])("classifies Siteverify HTTP %i", async (status, reason) => {
+  const verifier = new CloudflareTurnstileVerifier(
+    config,
+    async () => new Response("private", { status }),
+  );
+  await expect(verifier.verify("token")).rejects.toMatchObject({ reason });
+});
+
+it("identifies challenges that have expired or already been used", async () => {
+  const verifier = new CloudflareTurnstileVerifier(config, async () =>
+    Response.json({ success: false, "error-codes": ["timeout-or-duplicate"] }),
+  );
+  await expect(verifier.verify("token")).rejects.toMatchObject({
+    name: "ExpiredChallengeError",
+  });
+});
+
+it.each([
+  "internal-error",
+  "invalid-input-secret",
+  "missing-input-secret",
+  "bad-request",
+])("treats %s as a verification service failure", async (code) => {
+  const verifier = new CloudflareTurnstileVerifier(config, async () =>
+    Response.json({ success: false, "error-codes": [code] }),
+  );
+  await expect(verifier.verify("token")).rejects.toMatchObject({
+    reason: "verificationRejected",
+  });
+});
