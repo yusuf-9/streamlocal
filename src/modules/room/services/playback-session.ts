@@ -19,6 +19,7 @@ export interface PlaybackView {
   position: number;
   playing: boolean;
   captions: boolean;
+  cueText?: string;
   subtitleError: boolean;
   subtitleReference?: string;
   subtitleMessage?: string;
@@ -219,10 +220,18 @@ export class PlaybackSession {
     this.captionsCleanup?.();
     this.captionsCleanup = undefined;
     if (!enabled || !this.media) {
-      this.patchView({ captions: false, subtitleError: false });
+      this.patchView({
+        captions: false,
+        cueText: undefined,
+        subtitleError: false,
+      });
       return;
     }
-    this.patchView({ captions: true, subtitleError: false });
+    this.patchView({
+      captions: true,
+      cueText: undefined,
+      subtitleError: false,
+    });
     this.captionsCleanup = attachCaptions(
       this.media,
       this.options.path,
@@ -233,11 +242,13 @@ export class PlaybackSession {
         this.captionsCleanup = undefined;
         this.patchView({
           captions: false,
+          cueText: undefined,
           subtitleError: true,
           subtitleReference,
           subtitleMessage,
         });
       },
+      (cueText) => this.patchView({ cueText }),
     );
   }
 

@@ -30,7 +30,13 @@ test("subtitle network errors stay local, cancellation suppresses stale failures
   const failed = vi.fn();
   const media = document.createElement("video");
   for (let i = 0; i < 3; i++) {
-    const dispose = attachCaptions(media, "/media/", "fixture", failed);
+    const dispose = attachCaptions(
+      media,
+      "/media/",
+      "fixture",
+      failed,
+      vi.fn(),
+    );
     if (i === 2) dispose();
     await Promise.resolve();
     if (i !== 2) dispose();

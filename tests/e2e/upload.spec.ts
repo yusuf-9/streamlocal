@@ -385,6 +385,46 @@ test.describe("local media origin", () => {
         )
         .toBe(160);
       expect(await time(guest)).toBe(0);
+      const volume = guest.getByRole("slider", { name: "volume", exact: true });
+      await expect(volume).toHaveAttribute("aria-valuetext", "100%");
+      await volume.press("ArrowLeft");
+      await expect(volume).not.toHaveAttribute("aria-valuetext", "100%");
+      expect(
+        await guest.evaluate(() =>
+          Object.keys(localStorage).filter((key) =>
+            key.startsWith("media-chrome"),
+          ),
+        ),
+      ).toEqual([]);
+      const expectOverlay = async () => {
+        const frame = await guest.locator(".video-player").boundingBox();
+        const toolbar = await guest.locator(".video-controls").boundingBox();
+        expect(frame!.y + frame!.height).toBeCloseTo(
+          toolbar!.y + toolbar!.height,
+          0,
+        );
+        expect(await guest.locator("video").boundingBox()).toEqual(frame);
+      };
+      await guest.setViewportSize({ width: 360, height: 800 });
+      await expectOverlay();
+      const seek = guest.getByRole("slider", { name: "Seek" });
+      await seek.hover();
+      await expect(guest.locator(".video-seek span")).toHaveText("00:01");
+      expect(await time(guest)).toBe(0);
+      await seek.press("Home");
+      await seek.press("PageUp");
+      await button(guest, "Subtitles").click();
+      const cue = guest.locator(".video-captions");
+      await expect(cue).toHaveText("Hello");
+      await expectOverlay();
+      const captionBounds = await cue.boundingBox();
+      const seekBounds = await seek.boundingBox();
+      expect(captionBounds!.y + captionBounds!.height).toBeLessThanOrEqual(
+        seekBounds!.y,
+      );
+      await button(guest, "Subtitles").click();
+      await expect(cue).toHaveCount(0);
+      await guest.setViewportSize({ width: 844, height: 390 });
       await button(guest, "Fullscreen").click();
       await expect(button(guest, "Exit fullscreen")).toBeVisible();
       const fullscreen = guest.locator(":fullscreen");
@@ -410,9 +450,22 @@ test.describe("local media origin", () => {
           ".upload-panel, .room-sidebar, .room-header, .video-status",
         ),
       ).toHaveCount(0);
+      const bounds = await guest.locator("video").boundingBox();
+      await button(guest, "Subtitles").click();
+      await expect(guest.locator("track")).toHaveCount(1);
+      await expect(cue).toHaveText("Hello");
+      const visibleCue = await cue.boundingBox();
+      await expectOverlay();
+      expect(await guest.locator("video").boundingBox()).toEqual(bounds);
       const controls = fullscreen.locator(".video-controls");
       await expect(controls).toHaveCSS("opacity", "0");
+      await expectOverlay();
+      expect(await guest.locator("video").boundingBox()).toEqual(bounds);
+      expect((await cue.boundingBox())!.y).toBeGreaterThan(visibleCue!.y);
       await guest.mouse.move(100, 100);
+      await expect(controls).toHaveCSS("opacity", "1");
+      await button(guest, "Subtitles").click();
+      await fullscreen.focus();
       await expect(controls).toHaveCSS("opacity", "1");
       await guest.keyboard.press("Tab");
       await expect(
@@ -425,6 +478,7 @@ test.describe("local media origin", () => {
       await expect(button(guest, "Play")).toBeVisible();
       await button(guest, "Exit fullscreen").click();
       await expect(fullscreen).toHaveCount(0);
+      await guest.setViewportSize({ width: 1280, height: 720 });
 
       await button(page, "Play").click();
       await expect(button(guest, "Pause")).toBeVisible();

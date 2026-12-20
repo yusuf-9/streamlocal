@@ -29,6 +29,7 @@
     "hls.js": "1.5.17",
     "jose": "^6.3.1",
     "lucide-react": "^1.91.0",
+    "media-chrome": "4.19.5",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router": "^7.18.7",

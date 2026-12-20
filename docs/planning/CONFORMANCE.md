@@ -467,3 +467,18 @@ Manual local check on Linux, Node 24.24.0, Chromium 160.0.8195.19. Run the bundl
 The subsystem feedback and sanitized reporting rows remain Conforms. The HTTP and WebSocket envelopes and recovery codes are unchanged. Local tests covered failed admission stages, rejected room commands, media processing and voice recovery. The browser suite passed all 26 tests with one worker, including the playlist refresh assertion that timed out on the first run. Older persisted browser test fixtures contained conflicting version 5 voice schemas and produced background alarm errors. The fixtures were preserved separately for investigation.
 
 Manual check on Debian 13, Node 24.24.0 and Chromium 160.0.8195.19 with intercepted requests and a mock widget. Submit the same join form four times. A widget timeout sent no join request. A simulated 503 verification timeout named verification in the alert. A failed fetch identified connectivity. An unknown server message produced a room entry explanation without exposing the supplied text. This check does not establish the cause of a historical production failure.
+
+### Player overlays — 2026-12-20
+
+M4.3, M4.6, M4.8 and M6.3 retain their status. The local Chromium playback
+fixture with two participants reproduced a 122.5 CSS pixel gap below the
+picture at 360 × 800 before the fix. It now checks the picture against the
+player bounds, cue clearance above the timeline, and a fixed picture while
+the toolbar fades in 844 × 390 fullscreen. The separate touch fixture verifies
+idle hiding and tap reveal inline and in fullscreen.
+
+Manual screenshot review on Linux, Playwright Chromium, Node 24.24.0, using
+the local tracks.mkv fixture and simulated viewports. Seek into the first cue,
+enable subtitles, rotate to landscape fullscreen and let the toolbar fade.
+The portrait toolbar fit on one line. The Hello cue moved down while the
+picture and side bars stayed fixed. Physical phones were not exercised.

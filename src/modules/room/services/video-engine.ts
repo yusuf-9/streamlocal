@@ -122,12 +122,24 @@ export function attachCaptions(
   path: string,
   token: string,
   failed: (reference?: string, message?: string) => void,
+  showText: (text: string) => void,
 ) {
   const controller = new AbortController();
   const track = document.createElement("track");
   track.kind = "subtitles";
   track.label = "Subtitles";
-  track.default = true;
+  // Let the browser parse and time WebVTT. Render only the plain text
+  // in the overlay so moving the toolbar never resizes the picture.
+  track.oncuechange = () => {
+    const cues = Array.from(track.track.activeCues ?? []);
+    showText(
+      cues
+        .map((cue) =>
+          cue instanceof VTTCue ? cue.getCueAsHTML().textContent : "",
+        )
+        .join("\n"),
+    );
+  };
   track.onerror = () =>
     failed(
       reportError("subtitles"),
@@ -163,7 +175,7 @@ export function attachCaptions(
       url = URL.createObjectURL(new Blob([bytes], { type: "text/vtt" }));
       track.src = url;
       media.append(track);
-      track.track.mode = "showing";
+      track.track.mode = "hidden";
     } catch (error: unknown) {
       if (controller.signal.aborted) return;
       if (error instanceof TypeError)
@@ -181,6 +193,7 @@ export function attachCaptions(
   return () => {
     controller.abort();
     track.onerror = null;
+    track.oncuechange = null;
     track.remove();
     if (url) URL.revokeObjectURL(url);
   };

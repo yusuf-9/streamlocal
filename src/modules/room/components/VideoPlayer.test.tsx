@@ -218,8 +218,7 @@ test("exposes readable slider values and keyboard shortcut help", () => {
   setup();
   const seek = screen.getByRole("slider", { name: "Seek" });
   expect(seek.getAttribute("aria-valuetext")).toBe("00:00 of 01:00");
-  const volume = screen.getByRole("slider", { name: "Video volume" });
-  expect(volume.getAttribute("aria-valuetext")).toBe("100%");
+  expect(document.querySelector("media-volume-range")).toBeTruthy();
   expect(screen.getByText("Keyboard shortcuts")).toBeTruthy();
   expect(screen.getByText(/Left\/Right arrows: seek 5 seconds/)).toBeTruthy();
 });
@@ -323,4 +322,32 @@ test("succession leaves independent playback alone and sync uses the successor's
   fireEvent.click(screen.getByText("Sync with host"));
   expect(media.currentTime).toBe(12);
   expect(pause).toHaveBeenCalled();
+});
+
+test("renders timed text as plain lines and clears it immediately on toggle", () => {
+  const { props, rerender, media } = setup();
+  const cleanupTrack = vi.fn();
+  vi.mocked(attachCaptions).mockImplementationOnce(() => cleanupTrack);
+  const subtitled = { ...video, hasSubtitles: true };
+  rerender(
+    <VideoPlayer
+      {...props}
+      video={subtitled}
+      snapshot={{ ...props.snapshot, video: subtitled }}
+    />,
+  );
+  fireEvent.loadedMetadata(media);
+  const toggle = screen.getByTitle("Subtitles");
+  fireEvent.click(toggle);
+  const showText = vi.mocked(attachCaptions).mock.lastCall![4];
+  act(() => showText("First line\n<b>Second line</b>"));
+  const caption = screen.getByText(/First line/);
+  expect(caption.textContent).toBe("First line\n<b>Second line</b>");
+  expect(caption.children).toHaveLength(0);
+  act(() => showText(""));
+  expect(screen.queryByText(/First line/)).toBeNull();
+  act(() => showText("Next cue"));
+  fireEvent.click(toggle);
+  expect(screen.queryByText("Next cue")).toBeNull();
+  expect(cleanupTrack).toHaveBeenCalledOnce();
 });
