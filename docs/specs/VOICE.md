@@ -44,7 +44,7 @@ Use Web Audio AnalyserNode on local and subscribed remote tracks. Calculate RMS 
 
 ## Capture (131)
 
-Use getUserMedia with default input/output devices. Request echo cancellation, noise suppression and automatic gain control where supported. Prefer Opus; leave bitrate, sample rate and channels to negotiation. Start unmuted upon permission. Mute retains microphone and publication. No device selector, quality settings or individual volume controls. Capture failure preserves reception and allows manual capture retry.
+Use getUserMedia with default input/output devices. Request microphone capture with echo cancellation off, noise suppression on and automatic gain control on where supported. Prefer Opus; leave bitrate, sample rate and channels to negotiation. Start unmuted upon permission. Mute retains microphone and publication. No device selector, quality settings or individual volume controls. Capture failure preserves reception and allows manual capture retry.
 
 ## Configuration (132)
 

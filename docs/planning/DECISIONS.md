@@ -111,3 +111,7 @@ The owner approved candidate pooling, adaptive gathering and timing diagnostics 
 ## Voice media sessions and readiness — 2026-12-20
 
 The owner approved distinct publishing and subscribing exchanges, including a separate subscriber session creation acknowledgement before requesting the offer. Associate each peer with one media session and each subscription with its publisher session. Replace the stored participant voice summary with a publisher projection. Advertise the publication only after WebRTC connects. Display the local publisher's state on the self row and the viewer's own receiver state for each available remote publisher. This amends decisions 92, 105 and 125–129 and supersedes the earlier attachment-based participant labels. See [ADR 0005](../adr/0005-voice-media-sessions.md).
+
+## Mobile playback during microphone capture — 2026-12-20
+
+The owner reported that disabling echo cancellation restored video audio quality on mobile during voice chat and approved this change for release. This amends the 2026-12-19 microphone decision for PRD §7 and VOICE §131. Request `echoCancellation: false` on all devices. Keep noise suppression and automatic gain control enabled where supported.

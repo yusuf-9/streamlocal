@@ -16,7 +16,7 @@ describe("join microphone capture", () => {
   });
 });
 
-it("requests the default microphone with audio processing enabled and releases it", async () => {
+it("requests the default microphone without echo cancellation and releases it", async () => {
   const stop = vi.fn();
   const track = { readyState: "live", stop };
   const stream = { getAudioTracks: () => [track], getTracks: () => [track] };
@@ -27,7 +27,7 @@ it("requests the default microphone with audio processing enabled and releases i
     await expect(microphone.requestAccess()).resolves.toBe(stream);
     expect(getUserMedia).toHaveBeenCalledWith({
       audio: {
-        echoCancellation: true,
+        echoCancellation: false,
         noiseSuppression: true,
         autoGainControl: true,
       },

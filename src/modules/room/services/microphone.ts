@@ -35,7 +35,7 @@ export default class MicrophoneService {
     const request = navigator.mediaDevices
       .getUserMedia({
         audio: {
-          echoCancellation: true,
+          echoCancellation: false,
           noiseSuppression: true,
           autoGainControl: true,
         },
