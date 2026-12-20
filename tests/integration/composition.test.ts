@@ -1,3 +1,8 @@
+import {
+  ExpiredChallengeError,
+  TurnstileUpstreamError,
+} from "../../worker/services/turnstile";
+import { SessionService } from "../../worker/core/auth";
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { expect, test, vi } from "vitest";
@@ -185,3 +190,66 @@ test("the production Room prototype has only the original platform and RPC metho
     ].sort(),
   );
 });
+
+test.each([
+  ["verify", "The server could not complete the security check. Try again."],
+  ["create", "The server could not create the room. Try again."],
+  ["session", "The room reserved your place but could not issue your session."],
+])(
+  "distinguishes a failure at %s without including private details",
+  async (stage, message) => {
+    const fail = () => {
+      throw "private fixture";
+    };
+    const bindings = { ...assetBindings(), JWT_SECRET: FIXTURE_SECRET };
+    const local = createWorker({
+      clock: () => NOW,
+      turnstile: { verify: async () => (stage === "verify" ? fail() : true) },
+    });
+    const issue = vi.spyOn(SessionService.prototype, "issue");
+    if (stage === "session") issue.mockImplementationOnce(fail);
+    const rooms = stage === "create" ? { getByName: fail } : bindings.ROOMS;
+    try {
+      const response = await local.fetch(admission(), {
+        ...bindings,
+        ROOMS: rooms,
+      });
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ code: "UNAVAILABLE", message });
+    } finally {
+      issue.mockRestore();
+    }
+  },
+);
+
+test.each([
+  [
+    new ExpiredChallengeError(),
+    403,
+    "CHALLENGE_FAILED",
+    "The security check expired or was already used. Try again.",
+  ],
+  [
+    new TurnstileUpstreamError("verificationTimeout", { cause: "private" }),
+    503,
+    "UNAVAILABLE",
+    "The security check timed out during verification. Try again.",
+  ],
+])(
+  "distinguishes verification rejection and timeout %#",
+  async (error, status, code, message) => {
+    const local = createWorker({
+      turnstile: {
+        verify: async () => {
+          throw error;
+        },
+      },
+    });
+    const response = await local.fetch(admission(), {
+      ...assetBindings(),
+      JWT_SECRET: FIXTURE_SECRET,
+    });
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual({ code, message });
+  },
+);

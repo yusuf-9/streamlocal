@@ -1,4 +1,4 @@
-import { failureReferences } from "./fetch";
+import { failureMessages, failureReferences } from "./fetch";
 import { reportError } from "./error-reporting";
 import type { RoomsApi } from "@/common/api/rooms";
 import type { RoomIdentity } from "@/common/services/identity";
@@ -6,6 +6,8 @@ import { AdmissionChallengeError } from "@/common/services/turnstile";
 import { displayNameSchema } from "@/shared/contracts/domain";
 import {
   ERROR_MESSAGES,
+  FAILURE_MESSAGES,
+  type FailureReason,
   type AdmissionResponse,
   type ErrorCode,
 } from "@/shared/contracts/http";
@@ -16,10 +18,13 @@ const ADMISSION_TIMEOUT_MS = 15_000;
  * Reports unexpected admission failures without including a provider's
  * message or mutable error name in diagnostics.
  */
-export function reportAdmissionFailure(error: unknown): string {
+export function reportAdmissionFailure(
+  error: unknown,
+  reason: FailureReason = "opening",
+): string {
   if (error instanceof Error) console.warn("Admission failed.", "Error");
   else console.error("Admission failed with an unexpected value.");
-  return ERROR_MESSAGES.UNAVAILABLE;
+  return FAILURE_MESSAGES[reason];
 }
 
 const DEFINITIVE_REJECTION = new Set<ErrorCode>([
@@ -112,6 +117,7 @@ export class AdmissionService {
 
     const controller = new AbortController();
     this.attempt = controller;
+    const fallback = input.roomId ? "admission" : "create";
     let deadline: AbortSignal | undefined;
     try {
       const turnstileToken = await this.ports.turnstile.challenge(
@@ -143,7 +149,11 @@ export class AdmissionService {
       return {
         kind: "failed",
         reference: failureReferences.get(result),
-        message: ERROR_MESSAGES[failure ?? "UNAVAILABLE"],
+        message:
+          failureMessages.get(result) ??
+          (failure && failure !== "UNAVAILABLE"
+            ? ERROR_MESSAGES[failure]
+            : FAILURE_MESSAGES[fallback]),
       };
     } catch (error: unknown) {
       if (controller.signal.aborted) return { kind: "cancelled" };
@@ -152,13 +162,25 @@ export class AdmissionService {
           kind: "timed-out",
           reference: reportError("api", deadline.reason),
         };
-      const reference = reportError("challenge", error);
+      const reference = reportError(
+        deadline ? (input.roomId ? "join" : "create") : "challenge",
+        error,
+      );
+      if (
+        !deadline &&
+        error instanceof AggregateError &&
+        error.errors[0] instanceof AdmissionChallengeError
+      )
+        return { kind: "failed", reference, message: error.errors[0].message };
       if (error instanceof AdmissionChallengeError)
         return { kind: "failed", reference, message: error.message };
       return {
         kind: "failed",
         reference,
-        message: reportAdmissionFailure(error),
+        message: reportAdmissionFailure(
+          error,
+          deadline ? fallback : "challenge",
+        ),
       };
     } finally {
       if (this.attempt === controller) this.attempt = null;

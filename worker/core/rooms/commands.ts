@@ -1,5 +1,9 @@
 import type { Room } from "../../../src/shared/contracts/domain";
-import type { ErrorCode } from "../../../src/shared/contracts/http";
+import {
+  FAILURE_MESSAGES,
+  type ErrorCode,
+  type FailureReason,
+} from "../../../src/shared/contracts/http";
 import {
   parseClientFrame,
   type ClientMessage,
@@ -11,7 +15,7 @@ import type {
   Grants,
   UploadCommand,
 } from "../../../src/shared/contracts/upload";
-import { errorPayload } from "../server/errors";
+import { errorPayload, ServiceFailure } from "../server/errors";
 import type { RoomAuthorization, Principal } from "./authorization";
 import type { RoomChat, ChatSendOutcome } from "./chat";
 import type { RoomLifecycle } from "./lifecycle";
@@ -144,11 +148,17 @@ export class RoomCommands {
     { socket, identity, room, now }: CommandContext,
     requestId: string,
   ): void {
-    const events = this.services.membership.leave(
-      room,
-      identity.participantId,
-      now,
-    );
+    let events: ServerMessage[];
+    try {
+      events = this.services.membership.leave(
+        room,
+        identity.participantId,
+        now,
+      );
+    } catch (error: unknown) {
+      this.failedCommand(socket, requestId, "leave", error);
+      return;
+    }
     this.services.sockets.send(socket, {
       type: "room.left",
       requestId,
@@ -158,13 +168,22 @@ export class RoomCommands {
     this.services.sockets.broadcast(events);
   }
 
-  private terminate(context: CommandContext, requestId: string): Promise<void> {
+  private async terminate(
+    context: CommandContext,
+    requestId: string,
+  ): Promise<void> {
     const { socket, identity, room, now } = context;
     if (!this.services.authorization.host(identity, context, now)) {
       this.replyError(socket, "FORBIDDEN", requestId);
       return this.services.lifecycle.schedule(room);
     }
-    return this.services.lifecycle.terminate(room, now, { socket, requestId });
+    try {
+      await this.services.lifecycle.terminate(room, now, { socket, requestId });
+    } catch (error: unknown) {
+      // Alarm failures after a committed closure must still reach the runtime.
+      if (!this.currentSocket(socket, identity)) throw error;
+      this.failedCommand(socket, requestId, "terminate", error);
+    }
   }
 
   private sendChat(
@@ -183,7 +202,7 @@ export class RoomCommands {
       if (!(error instanceof Error)) console.error("Unexpected chat failure.");
       // Persistence failed before commit, so no acknowledgement or
       // broadcast is produced. The socket remains usable for a retry.
-      this.replyError(socket, "UNAVAILABLE", requestId);
+      this.replyError(socket, "UNAVAILABLE", requestId, FAILURE_MESSAGES.chat);
       return;
     }
     const [delivery, error] = outcome;
@@ -231,7 +250,13 @@ export class RoomCommands {
       this.replyError(socket, "FORBIDDEN", requestId);
       return;
     }
-    const payload = this.services.playback.command(message, now);
+    let payload: ReturnType<Playback["command"]>;
+    try {
+      payload = this.services.playback.command(message, now);
+    } catch (error: unknown) {
+      this.failedCommand(socket, requestId, "playback", error);
+      return;
+    }
     if (!payload) {
       this.replyError(socket, "INVALID_INPUT", requestId);
       return;
@@ -252,6 +277,7 @@ export class RoomCommands {
     message: UploadCommand,
   ): Promise<void> {
     const { requestId } = message;
+    let stage: FailureReason = "upload";
     try {
       const outcome = this.services.upload.handle(
         room,
@@ -270,7 +296,9 @@ export class RoomCommands {
         this.services.sockets.send(socket, outcome.reply);
         return;
       }
+      stage = "uploadSigning";
       const grant = await this.services.signUpload(outcome.plan);
+      stage = "upload";
       if (!this.currentSocket(socket, identity)) return;
       if (!this.canDeliverGrant(identity, outcome.plan, grant)) {
         this.replyError(socket, "FORBIDDEN", requestId);
@@ -283,7 +311,14 @@ export class RoomCommands {
       });
     } catch (error: unknown) {
       if (this.currentSocket(socket, identity))
-        this.replyError(socket, "UNAVAILABLE", requestId);
+        this.replyError(
+          socket,
+          "UNAVAILABLE",
+          requestId,
+          FAILURE_MESSAGES[
+            error instanceof ServiceFailure ? error.reason : stage
+          ],
+        );
       if (!(error instanceof Error))
         console.error("Unexpected upload failure.");
     }
@@ -379,6 +414,26 @@ export class RoomCommands {
       if (authorized())
         this.replyError(socket, "UNAVAILABLE", requestId, explanation);
     }
+  }
+
+  /**
+   * Preserve request correlation for failed mutations without forwarding
+   * exception messages or arbitrary thrown values.
+   */
+  private failedCommand(
+    socket: WebSocket,
+    requestId: string,
+    operation: "playback" | "leave" | "terminate",
+    error: unknown,
+  ): void {
+    if (!(error instanceof Error))
+      console.error("Unexpected room command failure.");
+    this.replyError(
+      socket,
+      "UNAVAILABLE",
+      requestId,
+      FAILURE_MESSAGES[operation],
+    );
   }
 
   private replyError(

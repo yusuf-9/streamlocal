@@ -1,9 +1,10 @@
-import { reportError } from "@/common/services/error-reporting";
+import { reportError, withReference } from "@/common/services/error-reporting";
 import type { PublicSettings } from "@/shared/config/settings";
 import type { VoiceSession } from "@/shared/contracts/domain";
 import {
   gatherCandidates,
   logVoiceFailure,
+  voiceFailure,
   needsRecovery,
   VoiceSignalingError,
   type SignalVoice,
@@ -25,6 +26,7 @@ interface Stream {
   participantId: string;
   publicationId: string;
   failures: number;
+  message?: string;
   retry?: ReturnType<typeof setTimeout>;
   attempt?: Attempt;
 }
@@ -80,6 +82,12 @@ export class VoiceReceivers {
       else states.set(participantId, attempt?.id ? "SUBSCRIBING" : "CREATING");
     }
     return states;
+  }
+  get failureMessage(): string | undefined {
+    return [...this.streams.values()].find(
+      (stream) =>
+        stream.failures > this.dependencies.settings.maxVoiceRecoveryAttempts,
+    )?.message;
   }
   get unavailable(): boolean {
     return [...this.streams.values()].some(
@@ -193,7 +201,14 @@ export class VoiceReceivers {
     const changed = () => {
       if (signal.aborted) return;
       if (needsRecovery(peer))
-        this.fail(stream, attempt, new VoiceSignalingError("UNAVAILABLE"));
+        this.fail(
+          stream,
+          attempt,
+          new VoiceSignalingError(
+            "UNAVAILABLE",
+            "The incoming voice connection was lost.",
+          ),
+        );
       else if (attempt.confirmed && peer.connectionState === "connected") {
         this.reportConnected(stream, attempt);
         this.dependencies.changed();
@@ -245,7 +260,11 @@ export class VoiceReceivers {
     await gatherCandidates(peer, signal);
     signal.throwIfAborted();
     const sdp = peer.localDescription?.sdp;
-    if (!sdp) throw new VoiceSignalingError("UNAVAILABLE");
+    if (!sdp)
+      throw new VoiceSignalingError(
+        "UNAVAILABLE",
+        "The browser did not create a voice answer.",
+      );
     await this.withSlot(signal, () =>
       this.dependencies.request(
         {
@@ -323,7 +342,11 @@ export class VoiceReceivers {
       error instanceof VoiceSignalingError && error.code === "NOT_FOUND";
     this.close(stream, !denied && !rejected);
     logVoiceFailure("Voice subscription failed.", error);
-    if (!stream.failures) reportError("subscription", error);
+    if (!stream.failures)
+      stream.message = withReference(
+        voiceFailure(error),
+        reportError("subscription", error),
+      );
     if (denied) {
       stream.failures = this.dependencies.settings.maxVoiceRecoveryAttempts + 1;
     } else if (

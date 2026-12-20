@@ -1,7 +1,8 @@
+import { mediaFailure, mediaStep } from "./media-failure";
+import { socketDetail, roomFailureMessage } from "./socket-failure";
 import { reportError, withReference } from "@/common/services/error-reporting";
 import type { PublicSettings } from "@/shared/config/settings";
 import type { RoomSnapshot } from "@/shared/contracts/domain";
-import { ERROR_MESSAGES } from "@/shared/contracts/http";
 import type { UploadStart } from "@/shared/contracts/upload";
 import type { RoomConnection } from "./room-connection";
 import FfmpegProcessor from "./ffmpeg-processor";
@@ -154,7 +155,10 @@ export class VideoUploadController {
     const worker = (this.processor = this.createProcessor());
     this.patchView({ message: "Checking tracks…" });
     try {
-      await worker.load();
+      await mediaStep(
+        () => worker.load(),
+        "The video processor could not start. Try again.",
+      );
       const lines = await worker.probe(file);
       if (!this.isCurrentInspection(generation, worker)) return;
       const streams = classifyStreams(parseProbeLog(lines));
@@ -185,7 +189,7 @@ export class VideoUploadController {
       if (this.isCurrentInspection(generation, worker))
         this.patchView({
           message: withReference(
-            INSPECT_FAILURE,
+            mediaFailure(error, INSPECT_FAILURE),
             reportError("inspection", error),
           ),
         });
@@ -238,7 +242,7 @@ export class VideoUploadController {
       this.logStartFailure(error);
       this.patchView({
         message: withReference(
-          error instanceof Error ? error.message : "Choose a supported file.",
+          mediaFailure(error, "Choose a supported file."),
           reportError("upload", error),
         ),
       });
@@ -264,17 +268,21 @@ export class VideoUploadController {
     this.job?.dispose();
     this.patchView({ retry: false });
     try {
-      const [reply, error] = await this.options.send({
+      const result = await this.options.send({
         type: "upload.discard",
         payload: { videoId: video.id },
       });
+      const [reply, error] = result;
       if (this.disposed || reply) return;
       if (error) {
         console.warn("Video discard failed.", error);
         this.patchView({
           message: withReference(
-            `Could not discard video. ${ERROR_MESSAGES[error]}`,
-            reportError("discard", { code: error }),
+            `Could not discard video. ${roomFailureMessage(error, socketDetail(result), "upload")}`,
+            reportError("discard", {
+              code: error,
+              message: socketDetail(result),
+            }),
           ),
         });
         return;

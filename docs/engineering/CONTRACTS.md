@@ -30,6 +30,8 @@ Requests: `{type, requestId, payload}`. Acknowledgements use the same requestId.
 
 HTTP errors: `{code, message}` with appropriate HTTP status. WS errors: `{type: "error", requestId?, payload: {code, message}}`. Stable UPPER_SNAKE_CASE codes, shared TypeScript definition, safe display messages; no internal details. Feature-specific codes defined with feature contracts.
 
+Recovery uses the stable code. The message can explain which operation failed and why, including a browser challenge failure, server verification timeout, room admission failure or session issuance failure. The client displays only recognized explanations from the shared contracts. Unknown messages fall back to the operation or domain error. Never forward exception text, provider responses or credentials.
+
 ## Snapshot (100)
 
 First application message on each connection is `room.snapshot` with payload `{room: Room, selfParticipantId: string, participants: Participant[], messages: ChatMessage[], video: Video|null, upload: Upload|null, playback: RoomPlayback, participantPlaybacks: ParticipantPlayback[], voiceSessions: VoiceSession[]}`. Exclude permanently departed participants but retain their chat attribution. Replace server-derived client state on reconnect; preserve local unsent input and mic preferences. Incremental events follow without gaps; no polling or periodic snapshots.

@@ -1,4 +1,4 @@
-import type { ErrorCode } from "@/shared/contracts/http";
+import { ERROR_MESSAGES, type ErrorCode } from "@/shared/contracts/http";
 import type { VoiceReply, VoiceRequest } from "@/shared/contracts/realtime";
 
 export type VoicePayload = {
@@ -14,8 +14,11 @@ export type SignalVoice = <T extends VoiceReply["type"]>(
  * Pass the stable application code through negotiation without retaining SDP.
  */
 export class VoiceSignalingError extends Error {
-  constructor(readonly code: ErrorCode) {
-    super("Voice signaling failed.");
+  constructor(
+    readonly code: ErrorCode,
+    readonly detail?: string,
+  ) {
+    super(detail ?? ERROR_MESSAGES[code]);
   }
 }
 
@@ -134,7 +137,15 @@ export function gatherCandidates(
         ...times,
         outcome: failed ? "interrupted" : found ? "ready" : "empty",
       });
-      if (failed || !found) reject(new VoiceSignalingError("UNAVAILABLE"));
+      if (failed || !found)
+        reject(
+          new VoiceSignalingError(
+            "UNAVAILABLE",
+            failed
+              ? "Voice connection setup was interrupted."
+              : "The browser found no network route for voice.",
+          ),
+        );
       else resolve();
     };
     const preferred = setTimeout(() => {
@@ -149,4 +160,30 @@ export function gatherCandidates(
     signal.addEventListener("abort", changed);
     changed();
   });
+}
+
+/**
+ * Describe the failed signaling step without passing SDP or provider
+ * exception text into the room view.
+ */
+export function voiceFailure(error: unknown): string {
+  if (error instanceof VoiceSignalingError) {
+    if (error.detail) return error.detail;
+    if (error.code === "NOT_FOUND")
+      return "The requested voice stream could not be found.";
+    if (error.code !== "UNAVAILABLE") return ERROR_MESSAGES[error.code];
+  }
+  if (error instanceof DOMException) {
+    switch (error.name) {
+      case "NotSupportedError":
+        return "This browser does not support the requested voice format.";
+      case "InvalidStateError":
+        return "The voice connection was no longer ready for this request.";
+      case "OperationError":
+        return "The browser could not negotiate the voice connection.";
+      case "TimeoutError":
+        return "The voice connection timed out.";
+    }
+  }
+  return "Voice connection failed. Retry voice or continue listening.";
 }

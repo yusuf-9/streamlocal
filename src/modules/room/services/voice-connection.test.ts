@@ -534,6 +534,7 @@ test("retries a failed subscription and exposes manual recovery", async () => {
   await vi.waitFor(() =>
     expect(updates.at(-1)?.subscriptionUnavailable).toBe(true),
   );
+  expect(updates.at(-1)?.subscriptionMessage).toContain("could not be found");
   expect(
     sent.filter((command) => command.type === "voice.subscriber.session.create")
       .length,
@@ -545,6 +546,7 @@ test("retries a failed subscription and exposes manual recovery", async () => {
     expect(updates.at(-1)?.receivers.get(remoteId)).toBe("CONNECTED"),
   );
   expect(updates.at(-1)?.subscriptionUnavailable).toBe(false);
+  expect(updates.at(-1)?.subscriptionMessage).toBeUndefined();
   voice.dispose();
 });
 

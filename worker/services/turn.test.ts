@@ -93,3 +93,31 @@ it("preserves the configured 24 hour default and accepts the provider's 48 hour 
   );
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
+
+it.each([
+  [
+    async () => {
+      throw new DOMException("private", "TimeoutError");
+    },
+    "timeout",
+  ],
+  [
+    async () => {
+      throw new TypeError("private");
+    },
+    "network",
+  ],
+  [
+    async () => {
+      throw "private";
+    },
+    "turn",
+  ],
+  [async () => new Response("private"), "invalid"],
+  [async () => Response.json({}), "invalid"],
+  [async () => new Response("private", { status: 429 }), "limited"],
+  [async () => new Response("private", { status: 504 }), "timeout"],
+])("preserves safe TURN cause %#", async (fetcher, reason) => {
+  const turn = new CloudflareTurnCredentials(config, fetcher);
+  await expect(turn.createCredentials(600)).rejects.toMatchObject({ reason });
+});

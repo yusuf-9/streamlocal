@@ -64,7 +64,7 @@ function classify(failure: Failure) {
   if (error instanceof TurnCredentialError)
     return {
       category: "turn",
-      message: messages.turn,
+      message: messages[error.reason],
       upstreamStatus: error.upstreamStatus,
     };
   return {

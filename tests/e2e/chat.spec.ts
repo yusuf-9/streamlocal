@@ -80,7 +80,7 @@ test("delivers pending and failed states, retries with the same identity and ren
                   requestId: parsed.requestId,
                   payload: {
                     code: "UNAVAILABLE",
-                    message: "This service is temporarily unavailable.",
+                    message: "The room could not save your message. Try again.",
                   },
                 }),
               ),
@@ -120,6 +120,9 @@ test("delivers pending and failed states, retries with the same identity and ren
     const failed = host.locator(".chat-message-failed");
     await expect(failed).toContainText("Retry me");
     await expect(failed).toContainText("Not sent.");
+    await expect(
+      host.getByText(/The room could not save your message/),
+    ).toBeVisible();
     await expect(viewer.locator(".chat-message")).toHaveCount(0);
 
     await failed.getByRole("button", { name: "Retry" }).click();

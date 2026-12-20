@@ -1,3 +1,4 @@
+import { ServiceFailure } from "../server/errors";
 import type { CleanupRepository } from "./cleanup-repository";
 import type { Room } from "../../../src/shared/contracts/domain";
 import type {
@@ -217,7 +218,11 @@ export class RoomUpload {
     const sweepAt = now + ttl * 1000 + 300000;
     // Validate configuration before committing a status change. Signing itself
     // runs only after the delayed sweep is durable.
-    this.requireSigner();
+    try {
+      this.requireSigner();
+    } catch (cause: unknown) {
+      throw new ServiceFailure("uploadSigning", cause);
+    }
     this.uploads.reserveWindow(count, now, sweepAt);
     if (upload.status !== "UPLOADING")
       events.push({ type: "upload.updated", payload: this.current() });

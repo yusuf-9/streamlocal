@@ -1,7 +1,7 @@
 export interface TurnstileOptions {
   sitekey: string;
   callback: (token: string) => void;
-  "error-callback": () => void;
+  "error-callback": (code?: unknown) => void;
   "expired-callback": () => void;
   "timeout-callback": () => void;
 }

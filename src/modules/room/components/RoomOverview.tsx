@@ -105,17 +105,20 @@ export default function RoomOverview({
           )}
           {voice.view?.status === "FAILED" && (
             <p className="room-notice">
-              Video and chat are still available while the voice connection is
-              unavailable.
+              {voice.view.voiceMessage} Video and chat are still available while
+              the voice connection is unavailable.
               {voice.view.voiceReference &&
                 " Error code: " + voice.view.voiceReference}
             </p>
           )}
+          {voice.view?.subscriptionMessage && (
+            <p className="room-notice">{voice.view.subscriptionMessage}</p>
+          )}
           {voice.view?.audioBlocked && (
             <>
               <p className="room-notice">
-                Your browser blocked room audio. Select Enable audio to hear
-                other participants.
+                {voice.view.audioMessage ??
+                  "Your browser blocked room audio. Select Enable audio to hear other participants."}
               </p>
               <Button onClick={voice.enableAudio}>Enable audio</Button>
             </>

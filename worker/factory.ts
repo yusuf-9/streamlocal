@@ -5,7 +5,7 @@ import type { ServerDependencies } from "./core/server/dependencies";
 import { roomTransport } from "./core/rooms/service";
 import { apiRoute } from "./core/server/routes";
 import { publicResponse, Server } from "./core/server";
-import { errorResponse } from "./core/server/errors";
+import { unavailable } from "./core/server/errors";
 import { R2PrivateStorage } from "./services/r2-storage";
 import { CloudflareTurnstileVerifier } from "./services/turnstile";
 import type { WorkerBindings } from "./types";
@@ -36,7 +36,7 @@ export function createWorker(options: WorkerOptions = {}) {
       } catch (error: unknown) {
         if (!(error instanceof Error))
           console.error("Unexpected Worker configuration failure.");
-        return errorResponse("UNAVAILABLE");
+        return unavailable("configuration");
       }
     },
   };

@@ -1,4 +1,5 @@
-import { reportError } from "@/common/services/error-reporting";
+import { socketDetail } from "./socket-failure";
+import { reportError, withReference } from "@/common/services/error-reporting";
 import type { PublicSettings } from "@/shared/config/settings";
 import type { VoiceSession } from "@/shared/contracts/domain";
 import type { ErrorCode, Result } from "@/shared/contracts/http";
@@ -12,6 +13,7 @@ import {
   gatherCandidates,
   needsRecovery,
   logVoiceFailure,
+  voiceFailure,
   VoiceSignalingError,
   type VoicePayload,
 } from "./voice-transport";
@@ -27,6 +29,9 @@ export interface VoiceView {
   captureIssue: CaptureIssue | null;
   captureReference?: string;
   voiceReference?: string;
+  voiceMessage?: string;
+  subscriptionMessage?: string;
+  audioMessage?: string;
   muted: boolean;
   audioBlocked: boolean;
   subscriptionUnavailable: boolean;
@@ -70,7 +75,7 @@ export class VoiceConnection {
   private readonly microphone = new MicrophoneService();
   private readonly receivers: VoiceReceivers;
   private credentials: Promise<RTCIceServer[]> | null = null;
-  private readonly blockedAudio = new Set<HTMLAudioElement>();
+  private readonly blockedAudio = new Map<HTMLAudioElement, string>();
   private readonly audio = new Map<string, HTMLAudioElement>();
   private readonly monitors = new Map<string, SpeakingMonitor>();
   private readonly activity = new Set<string>();
@@ -99,6 +104,7 @@ export class VoiceConnection {
     | "captureIssue"
     | "muted"
     | "voiceReference"
+    | "voiceMessage"
     | "captureReference"
   > = {
     status: "CONNECTING",
@@ -220,7 +226,11 @@ export class VoiceConnection {
     }
     this.retries = 0;
     this.connectionUncertain = true;
-    this.patch({ status: "RECONNECTING", voiceReference: undefined });
+    this.patch({
+      status: "RECONNECTING",
+      voiceReference: undefined,
+      voiceMessage: undefined,
+    });
     this.enqueue();
   }
 
@@ -269,6 +279,8 @@ export class VoiceConnection {
         this.blockedAudio.size > 0 ||
         [...this.monitors.values()].some((monitor) => monitor.isSuspended()),
       subscriptionUnavailable: this.receivers.unavailable,
+      subscriptionMessage: this.receivers.failureMessage,
+      audioMessage: this.blockedAudio.values().next().value,
       published: this.published,
       receivers: this.receivers.states,
       creatingSession: !!this.peer && !this.publicationId,
@@ -364,12 +376,21 @@ export class VoiceConnection {
     const onConnectionChange = () => {
       if (this.peer !== peer || this.failurePending) return;
       if (needsRecovery(peer)) {
-        this.scheduleRecovery();
+        this.scheduleRecovery(
+          new VoiceSignalingError(
+            "UNAVAILABLE",
+            "The outgoing voice connection was lost.",
+          ),
+        );
       } else if (
         peer.connectionState === "connected" &&
         this.view.status !== "CONNECTED"
       ) {
-        this.patch({ status: "CONNECTED", voiceReference: undefined });
+        this.patch({
+          status: "CONNECTED",
+          voiceReference: undefined,
+          voiceMessage: undefined,
+        });
         this.enqueue();
       }
     };
@@ -408,7 +429,10 @@ export class VoiceConnection {
     if (this.stopped || this.failurePending || track.readyState !== "live")
       return;
     if (transceiver.mid === null || !peer.localDescription?.sdp)
-      throw new VoiceSignalingError("UNAVAILABLE");
+      throw new VoiceSignalingError(
+        "UNAVAILABLE",
+        "The browser did not create a voice offer.",
+      );
     const { publicationId } = await this.request(
       { type: "voice.publisher.session.create", payload: {} },
       "voice.publisher.session.created",
@@ -441,7 +465,11 @@ export class VoiceConnection {
       return;
     this.published = true;
     if (peer.connectionState === "connected")
-      this.patch({ status: "CONNECTED", voiceReference: undefined });
+      this.patch({
+        status: "CONNECTED",
+        voiceReference: undefined,
+        voiceMessage: undefined,
+      });
     else this.emit();
     this.monitor(this.dependencies.participantId, stream);
   }
@@ -521,11 +549,18 @@ export class VoiceConnection {
     expected: T,
   ): Promise<VoicePayload[T]> {
     if (!this.available || this.stopped)
-      throw new VoiceSignalingError("UNAVAILABLE");
-    const [reply, error] = await this.dependencies.request(request);
-    if (!reply) throw new VoiceSignalingError(error);
+      throw new VoiceSignalingError(
+        "UNAVAILABLE",
+        "The room is not connected for voice signaling.",
+      );
+    const result = await this.dependencies.request(request);
+    const [reply, error] = result;
+    if (!reply) throw new VoiceSignalingError(error, socketDetail(result));
     if (this.stopped || reply.type !== expected)
-      throw new VoiceSignalingError("UNAVAILABLE");
+      throw new VoiceSignalingError(
+        "UNAVAILABLE",
+        "The room returned an unexpected voice reply.",
+      );
     return reply.payload as VoicePayload[T];
   }
 
@@ -534,6 +569,7 @@ export class VoiceConnection {
     this.connectionUncertain = true;
     this.patch({
       status: "RECONNECTING",
+      voiceMessage: this.view.voiceMessage ?? voiceFailure(error),
       voiceReference: this.view.voiceReference ?? reportError("voice", error),
     });
     this.failurePending = true;
@@ -572,8 +608,17 @@ export class VoiceConnection {
         if (error instanceof DOMException)
           console.warn("Remote audio playback failed.", error.name);
         else console.error("Remote audio playback failed.");
-        reportError("audio", error);
-        this.blockedAudio.add(audio);
+        const explanation =
+          error instanceof DOMException && error.name === "NotAllowedError"
+            ? "Your browser blocked room audio. Select Enable audio to hear other participants."
+            : error instanceof DOMException &&
+                error.name === "NotSupportedError"
+              ? "The browser cannot play this audio format."
+              : "Room audio could not play. Select Enable audio to retry.";
+        this.blockedAudio.set(
+          audio,
+          withReference(explanation, reportError("audio", error)),
+        );
         this.emit();
       },
     );

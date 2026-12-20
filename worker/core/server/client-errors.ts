@@ -1,7 +1,7 @@
 import { compiledAppVersion } from "../../../src/shared/config/build-settings";
 import { clientErrorSchema } from "../../../src/shared/contracts/client-errors";
 import { readBoundedJson } from "./admission";
-import { errorResponse } from "./errors";
+import { errorResponse, unavailable } from "./errors";
 
 /**
  * Reports may precede admission. Origin checking protects browser callers,
@@ -27,7 +27,7 @@ export async function storeClientError(
     "Client error",
   );
   if (!event) return errorResponse("INVALID_INPUT", status);
-  if (!db) return errorResponse("UNAVAILABLE");
+  if (!db) return unavailable("clientError");
   await db
     .prepare(
       "INSERT INTO client_errors(id,received_at,release,payload) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",

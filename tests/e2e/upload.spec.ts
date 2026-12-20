@@ -601,6 +601,9 @@ test("a fatal HLS error shows the same reference stored by the Worker", async ({
     /private response|playlist\.m3u8|Bearer|https?:/,
   );
   await expect(page.getByRole("alert")).toContainText(
+    "playlist could not load (HTTP 403)",
+  );
+  await expect(page.getByRole("alert")).toContainText(
     "Error code: " + event.id,
   );
 });

@@ -44,7 +44,7 @@ test.each(["error", "primitive"])(
       expect(response.status).toBe(503);
       expect(await response.json()).toEqual({
         code: "UNAVAILABLE",
-        message: "This service is temporarily unavailable.",
+        message: "The media access link could not be created.",
       });
       expect(output).not.toHaveBeenCalled();
     } finally {

@@ -551,3 +551,15 @@ test("logs an unexpected inspection value without exposing it", async () => {
     "Could not inspect this file. Select it again to retry or choose another file.",
   );
 });
+
+test("does not show arbitrary browser exception text when checking codecs", async () => {
+  vi.stubGlobal("MediaSource", {
+    isTypeSupported: () => {
+      throw new Error("private codec path");
+    },
+  });
+  const { controller, latest } = setup();
+  await controller.inspect(new File(["x"], "movie.mp4"));
+  controller.start();
+  expect(latest().message).toBe("Choose a supported file.");
+});

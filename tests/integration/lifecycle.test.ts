@@ -1,3 +1,6 @@
+import { Playback } from "../../worker/core/rooms/playback";
+import { RoomMembership } from "../../worker/core/rooms/membership";
+import { RoomLifecycle } from "../../worker/core/rooms/lifecycle";
 import { env, exports } from "cloudflare:workers";
 import {
   evictDurableObject,
@@ -764,7 +767,10 @@ test("an unavailable signer configuration leaves the upload in processing", asyn
   try {
     expect(await sendUpload(host, "upload.authorize", manifest)).toMatchObject({
       type: "error",
-      payload: { code: "UNAVAILABLE" },
+      payload: {
+        code: "UNAVAILABLE",
+        message: "The room could not create upload links. Try again.",
+      },
     });
     expect(
       await runInDurableObject(stub, (_room, context) =>
@@ -1097,18 +1103,26 @@ test.each([false, true])(
         context.storage.sql.exec(
           "CREATE TRIGGER fail_adoption AFTER UPDATE ON room_playback BEGIN SELECT RAISE(ABORT, 'fixture'); END",
         );
-        await expect(
-          room.webSocketMessage(
-            socket,
-            JSON.stringify({
-              type: "room.leave",
-              requestId: "failed",
-              payload: {},
-            }),
-          ),
-        ).rejects.toThrow("fixture");
+        await room.webSocketMessage(
+          socket,
+          JSON.stringify({
+            type: "room.leave",
+            requestId: "failed",
+            payload: {},
+          }),
+        );
         context.storage.sql.exec("DROP TRIGGER fail_adoption");
       });
+      await expect
+        .poll(() => host.frames.at(-1))
+        .toEqual({
+          type: "error",
+          requestId: "failed",
+          payload: {
+            code: "UNAVAILABLE",
+            message: "The room could not confirm your departure.",
+          },
+        });
       const retry = await connect(admission);
       try {
         expect(retry.snapshot.room.hostParticipantId).toBe(
@@ -1276,4 +1290,42 @@ test("completion is trusted, irreversible and idempotent for a short video", asy
   expect(await sendUpload(host, "upload.start", uploadStart())).toMatchObject({
     type: "error",
   });
+});
+
+test("failed room commands keep their request ID and explain which operation failed", async () => {
+  const host = await connect(await identity("Host"));
+  const play = vi
+    .spyOn(Playback.prototype, "command")
+    .mockImplementationOnce(() => {
+      throw new Error("private");
+    });
+  const leave = vi
+    .spyOn(RoomMembership.prototype, "leave")
+    .mockImplementationOnce(() => {
+      throw "private";
+    });
+  const end = vi
+    .spyOn(RoomLifecycle.prototype, "terminate")
+    .mockRejectedValueOnce(new Error("private"));
+  try {
+    for (const [type, payload, message] of [
+      [
+        "playback.play",
+        { positionSeconds: 1 },
+        "The room could not update playback.",
+      ],
+      ["room.leave", {}, "The room could not confirm your departure."],
+      ["room.terminate", {}, "The room could not confirm that it was closed."],
+    ] as const) {
+      expect(await sendUpload(host, type, payload)).toMatchObject({
+        type: "error",
+        payload: { code: "UNAVAILABLE", message },
+      });
+    }
+  } finally {
+    play.mockRestore();
+    leave.mockRestore();
+    end.mockRestore();
+    host.socket.close();
+  }
 });

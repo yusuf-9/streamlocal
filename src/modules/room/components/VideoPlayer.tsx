@@ -61,6 +61,7 @@ export default function VideoPlayer({
     captions,
     subtitleError,
     subtitleReference,
+    subtitleMessage,
     error,
     blocked,
     buffering,
@@ -105,15 +106,22 @@ export default function VideoPlayer({
   function fullscreen() {
     const player = frame.current;
     if (!player || !document.fullscreenEnabled) return;
-    const operation =
-      document.fullscreenElement === player
-        ? document.exitFullscreen()
-        : player.requestFullscreen();
+    const exiting = document.fullscreenElement === player;
+    const operation = exiting
+      ? document.exitFullscreen()
+      : player.requestFullscreen();
     void operation.catch((reason: unknown) => {
       if (reason instanceof DOMException)
         console.warn("Fullscreen unavailable.", reason.name);
       else console.error("Fullscreen unavailable.");
-      toast.error("Fullscreen could not be opened.");
+      toast.error(
+        reason instanceof DOMException &&
+          ["NotAllowedError", "SecurityError"].includes(reason.name)
+          ? "The browser denied fullscreen access."
+          : exiting
+            ? "Fullscreen could not be closed."
+            : "Fullscreen could not be opened.",
+      );
     });
   }
 
@@ -221,7 +229,7 @@ export default function VideoPlayer({
           ) : null}
           {subtitleError && !error && (
             <p className="video-notice" role="status">
-              Subtitles unavailable. Toggle them to retry.
+              Subtitles unavailable. {subtitleMessage} Toggle them to retry.
               {subtitleReference && " Error code: " + subtitleReference}
             </p>
           )}

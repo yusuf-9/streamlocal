@@ -1,3 +1,4 @@
+import { mediaFailure } from "./media-failure";
 import { reportError, withReference } from "@/common/services/error-reporting";
 import type { RoomSnapshot } from "@/shared/contracts/domain";
 import type { PlaybackInput } from "@/shared/contracts/realtime";
@@ -20,6 +21,7 @@ export interface PlaybackView {
   captions: boolean;
   subtitleError: boolean;
   subtitleReference?: string;
+  subtitleMessage?: string;
   error: string;
   blocked: boolean;
   buffering: boolean;
@@ -225,7 +227,7 @@ export class PlaybackSession {
       this.media,
       this.options.path,
       this.options.token,
-      (subtitleReference) => {
+      (subtitleReference, subtitleMessage) => {
         if (this.disposed) return;
         this.captionsCleanup?.();
         this.captionsCleanup = undefined;
@@ -233,6 +235,7 @@ export class PlaybackSession {
           captions: false,
           subtitleError: true,
           subtitleReference,
+          subtitleMessage,
         });
       },
     );
@@ -362,7 +365,10 @@ export class PlaybackSession {
       else
         this.patchView({
           error: withReference(
-            "Video could not play. Retry playback or use a compatible browser.",
+            mediaFailure(
+              reason,
+              "Video could not play. Retry playback or use a compatible browser.",
+            ),
             reference,
           ),
         });

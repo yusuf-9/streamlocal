@@ -330,3 +330,32 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
     );
   }
 });
+
+test("shows the verified join failure and keeps unknown response text private", async ({
+  page,
+  baseURL,
+}) => {
+  await mockChallenge(page.context(), new URL(baseURL!).origin);
+  const timeout =
+    "The security check timed out during verification. Try again.";
+  let message = timeout;
+  await page.route("**/api/rooms/*/join", (route) =>
+    route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message } }),
+  );
+  await page.goto("/room/9d6f7281-8ad3-4ecd-a2b5-8a01a73eab41");
+  const delivery = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/client-errors") &&
+      response.request().postDataJSON().operation === "join",
+  );
+  await admit(page, "Lin", "Join room");
+  await expect(page.getByRole("alert")).toHaveText(timeout);
+  const report = await delivery;
+  expect(report.status()).toBe(204);
+  expect(report.request().postDataJSON().rawError.message).toBe(timeout);
+  message = "private provider detail";
+  await admit(page, "Lin", "Join room");
+  await expect(page.getByRole("alert")).not.toHaveText(timeout);
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(message);
+});

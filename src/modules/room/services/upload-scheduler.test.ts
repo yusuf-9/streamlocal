@@ -138,3 +138,53 @@ it("stops at a lost connection before starting the next transfer", async () => {
   await job.run(new AbortController().signal);
   expect(puts).toEqual(names);
 });
+
+it("distinguishes invalid segments, unreachable storage and refused PUTs", async () => {
+  const options = {
+    roomId: "r",
+    videoId: crypto.randomUUID(),
+    origin: "https://app.test",
+    concurrency: 1,
+    retries: 0,
+    progress: vi.fn(),
+    authorize: vi.fn(),
+  };
+  expect(
+    () => new UploadScheduler({ files: [], playlist: "" }, options),
+  ).toThrow(/invalid segment list/);
+  const job = new UploadScheduler(
+    {
+      playlist: "",
+      files: ["init.mp4", "seg_000.m4s"].map((name) => ({
+        name,
+        body: new Blob(),
+        duration: 1,
+      })),
+    },
+    options,
+  );
+  options.authorize.mockResolvedValue({
+    videoId: options.videoId,
+    expiresAt: Date.now() + 60000,
+    urls: { "init.mp4": "https://storage.invalid/private" },
+  });
+  const cause = new TypeError("private URL");
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockRejectedValueOnce(cause)
+      .mockResolvedValueOnce(new Response(null, { status: 403 })),
+  );
+  try {
+    await expect(job.run(new AbortController().signal)).rejects.toMatchObject({
+      message: "The browser could not reach upload storage.",
+      cause,
+    });
+    await expect(job.run(new AbortController().signal)).rejects.toThrow(
+      "Storage rejected the upload (HTTP 403).",
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

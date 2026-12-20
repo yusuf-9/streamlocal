@@ -57,3 +57,19 @@ test("returns probe output and releases its one-use worker after success", async
   expect(wasmWorker.off).toHaveBeenCalledWith("log", expect.any(Function));
   expect(wasmWorker.terminate).toHaveBeenCalledOnce();
 });
+
+test.each([new TypeError("private URL"), "private value"])(
+  "identifies the failed processor download (%#)",
+  async (cause) => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(cause));
+    const processor = new FfmpegProcessor();
+    try {
+      await expect(processor.load()).rejects.toMatchObject({
+        message: "The browser could not download the video processor.",
+        cause,
+      });
+    } finally {
+      processor.terminate();
+    }
+  },
+);
