@@ -19,21 +19,30 @@ export function participantVoiceLabel({
   capture,
   published,
   publicationId,
-  subscribed,
+  receiver,
+  creatingSession,
 }: {
   status: VoiceStatus | undefined;
   local: boolean;
   capture?: VoiceView["capture"];
   published?: boolean;
   publicationId?: string | null;
-  subscribed?: boolean;
+  receiver?: ReturnType<VoiceView["receivers"]["get"]>;
+  creatingSession?: boolean;
 }): string | null {
-  if (!status) return null;
-  if (status !== "CONNECTED") return voiceStatusLabel[status];
-  if (local && capture === "pending") return "Voice connecting";
-  if (local && capture === "available" && !published) return "Publishing";
-  if (!local && publicationId && !subscribed) return "Subscribing";
-  return voiceStatusLabel.CONNECTED;
+  if (local) {
+    if (capture === "unavailable") return "Mic unavailable";
+    if (status === "FAILED" || status === "RECONNECTING")
+      return voiceStatusLabel[status];
+    if (capture === "pending") return "Voice connecting";
+    if (creatingSession) return "Creating session";
+    if (!published) return "Publishing";
+    return status === "CONNECTED" ? "Voice connected" : "Voice connecting";
+  }
+  if (!publicationId || status !== "CONNECTED") return "Waiting for publisher";
+  if (receiver === "CREATING") return "Creating session";
+  if (!receiver || receiver === "SUBSCRIBING") return "Subscribing";
+  return voiceStatusLabel[receiver];
 }
 
 /**

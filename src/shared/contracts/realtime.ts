@@ -18,7 +18,6 @@ import {
   voiceAnswerSchema,
   voiceMidSchema,
   voiceOfferSchema,
-  voiceStatusSchema,
 } from "./voice";
 
 export const ROOM_PROTOCOL = "room-v1";
@@ -47,26 +46,27 @@ export const chatSendPayloadSchema = z.strictObject({
   body: z.string().min(1),
 });
 
+const publication = z.strictObject({ publicationId: uuidSchema });
+const subscription = publication.extend({ subscriptionId: uuidSchema });
 const voiceRequests = {
-  "voice.connect": emptyPayload,
-  "voice.publish": z.strictObject({
+  "voice.publisher.session.create": emptyPayload,
+  "voice.publisher.offer": publication.extend({
     mid: voiceMidSchema,
     description: voiceOfferSchema,
   }),
-  "voice.subscribe": z.strictObject({
+  "voice.publisher.connected": publication,
+  "voice.publisher.session.close": publication,
+  "voice.publisher.mute": publication.extend({ micStatus: micStatusSchema }),
+  "voice.subscriber.session.create": publication.extend({
     participantId: uuidSchema,
-    publicationId: uuidSchema,
-    subscriptionId: uuidSchema,
-    remove: z.boolean(),
   }),
-  "voice.renegotiate": z.strictObject({
-    publicationId: uuidSchema,
-    subscriptionId: uuidSchema,
+  "voice.subscriber.offer.request": subscription,
+  "voice.subscriber.answer": subscription.extend({
     description: voiceAnswerSchema,
   }),
+  "voice.subscriber.connected": subscription,
+  "voice.subscriber.session.close": subscription,
   "voice.turn.credentials": emptyPayload,
-  "voice.mute": z.strictObject({ micStatus: micStatusSchema }),
-  "voice.status": z.strictObject({ status: voiceStatusSchema }),
 } as const;
 
 function voiceRequest<T extends keyof typeof voiceRequests>(type: T) {
@@ -78,20 +78,24 @@ function voiceRequest<T extends keyof typeof voiceRequests>(type: T) {
 }
 
 const voiceReplies = {
-  "voice.connected": voiceSessionSchema,
-  "voice.published": z.strictObject({
-    description: voiceAnswerSchema,
-    session: voiceSessionSchema,
+  "voice.publisher.session.created": publication,
+  "voice.publisher.answer": z.strictObject({ description: voiceAnswerSchema }),
+  "voice.publisher.connected.ack": emptyPayload,
+  "voice.publisher.session.closed": emptyPayload,
+  "voice.publisher.mute.updated": voiceSessionSchema,
+  "voice.subscriber.session.created": z.strictObject({
+    subscriptionId: uuidSchema,
   }),
-  "voice.subscribed": z
-    .strictObject({ mid: voiceMidSchema, description: voiceOfferSchema })
-    .nullable(),
-  "voice.renegotiated": emptyPayload,
+  "voice.subscriber.offer": z.strictObject({
+    mid: voiceMidSchema,
+    description: voiceOfferSchema,
+  }),
+  "voice.subscriber.answer.accepted": emptyPayload,
+  "voice.subscriber.connected.ack": emptyPayload,
+  "voice.subscriber.session.closed": emptyPayload,
   "voice.turn.credentials.issued": z.strictObject({
     iceServers: z.array(iceServerSchema).min(1),
   }),
-  "voice.mute.updated": voiceSessionSchema,
-  "voice.status.updated": voiceSessionSchema,
 } as const;
 
 function voiceReply<T extends keyof typeof voiceReplies>(type: T) {
@@ -129,13 +133,17 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     requestId,
     payload: emptyPayload,
   }),
-  voiceRequest("voice.connect"),
-  voiceRequest("voice.publish"),
-  voiceRequest("voice.subscribe"),
-  voiceRequest("voice.renegotiate"),
+  voiceRequest("voice.publisher.session.create"),
+  voiceRequest("voice.publisher.offer"),
+  voiceRequest("voice.publisher.connected"),
+  voiceRequest("voice.publisher.session.close"),
+  voiceRequest("voice.publisher.mute"),
+  voiceRequest("voice.subscriber.session.create"),
+  voiceRequest("voice.subscriber.offer.request"),
+  voiceRequest("voice.subscriber.answer"),
+  voiceRequest("voice.subscriber.connected"),
+  voiceRequest("voice.subscriber.session.close"),
   voiceRequest("voice.turn.credentials"),
-  voiceRequest("voice.mute"),
-  voiceRequest("voice.status"),
   z.strictObject({
     type: z.literal("chat.send"),
     requestId,
@@ -206,23 +214,27 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("chat.message"),
     payload: chatMessageSchema,
   }),
-  voiceReply("voice.connected"),
-  voiceReply("voice.published"),
-  voiceReply("voice.subscribed"),
-  voiceReply("voice.renegotiated"),
+  voiceReply("voice.publisher.session.created"),
+  voiceReply("voice.publisher.answer"),
+  voiceReply("voice.publisher.connected.ack"),
+  voiceReply("voice.publisher.session.closed"),
+  voiceReply("voice.publisher.mute.updated"),
+  voiceReply("voice.subscriber.session.created"),
+  voiceReply("voice.subscriber.offer"),
+  voiceReply("voice.subscriber.answer.accepted"),
+  voiceReply("voice.subscriber.connected.ack"),
+  voiceReply("voice.subscriber.session.closed"),
   voiceReply("voice.turn.credentials.issued"),
-  voiceReply("voice.mute.updated"),
-  voiceReply("voice.status.updated"),
   z.strictObject({
-    type: z.literal("voice.track.published"),
+    type: z.literal("voice.publisher.available"),
     payload: voiceSessionSchema,
   }),
   z.strictObject({
-    type: z.literal("voice.track.removed"),
+    type: z.literal("voice.publisher.unavailable"),
     payload: voiceSessionSchema,
   }),
   z.strictObject({
-    type: z.literal("voice.participant.updated"),
+    type: z.literal("voice.publisher.updated"),
     payload: voiceSessionSchema,
   }),
   z.strictObject({

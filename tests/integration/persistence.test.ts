@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { expect, test } from "vitest";
+import { roomMigrations } from "../../worker/core/rooms/schema";
 import { RoomRepository } from "../../worker/core/rooms/repository";
 
 const fixture = () => ({
@@ -57,6 +58,7 @@ test("creation commits current migrations, room, initial host and playback atomi
         { version: 3 },
         { version: 4 },
         { version: 5 },
+        { version: 6 },
       ],
     );
     expect(sql.exec("SELECT status FROM participants").one().status).toBe(
@@ -105,8 +107,7 @@ test("migrates a previously initialized room without losing admission or playbac
     expect(repo.initialize(input)).toBe(true);
     context.storage.transactionSync(() => {
       const { sql } = context.storage;
-      sql.exec("DROP TABLE voice_subscriptions");
-      sql.exec("DROP TABLE voice_sessions");
+      sql.exec("DROP TABLE voice_media_sessions");
       sql.exec("ALTER TABLE uploads DROP COLUMN start_id");
       sql.exec("ALTER TABLE uploads DROP COLUMN sweep_at");
       sql.exec("DELETE FROM schema_migrations WHERE version >= 2");
@@ -128,15 +129,16 @@ test("migrates a previously initialized room without losing admission or playbac
       { version: 3 },
       { version: 4 },
       { version: 5 },
+      { version: 6 },
     ]);
     expect(
-      context.storage.sql.exec("SELECT * FROM voice_sessions").toArray(),
+      context.storage.sql.exec("SELECT * FROM voice_media_sessions").toArray(),
     ).toEqual([]);
     expect(repo.findRoom()?.hostParticipantId).toBe(input.participantId);
   });
 });
 
-test("adds unresolved track locators without replacing existing voice sessions", async () => {
+test("retires a version 2 voice summary without deleting its participant", async () => {
   const input = fixture();
   const room = env.ROOMS.getByName(input.roomId);
   await runInDurableObject(room, (_room, context) => {
@@ -144,10 +146,8 @@ test("adds unresolved track locators without replacing existing voice sessions",
     expect(repo.initialize(input)).toBe(true);
     context.storage.transactionSync(() => {
       const { sql } = context.storage;
-      sql.exec("ALTER TABLE voice_sessions DROP COLUMN pending_track_id");
-      sql.exec(
-        "ALTER TABLE voice_sessions ADD COLUMN awaiting_answer INTEGER DEFAULT 0",
-      );
+      sql.exec("DROP TABLE voice_media_sessions");
+      for (const statement of roomMigrations[1].statements) sql.exec(statement);
       sql.exec("ALTER TABLE uploads DROP COLUMN start_id");
       sql.exec("ALTER TABLE uploads DROP COLUMN sweep_at");
       sql.exec("DELETE FROM schema_migrations WHERE version >= 3");
@@ -165,17 +165,11 @@ test("adds unresolved track locators without replacing existing voice sessions",
       input.roomId,
     );
     expect(
-      context.storage.sql
-        .exec(
-          "SELECT participant_id, status, mic_status, pending_track_id FROM voice_sessions",
-        )
-        .one(),
-    ).toEqual({
-      participant_id: input.participantId,
-      status: "CONNECTED",
-      mic_status: "UNMUTED",
-      pending_track_id: null,
-    });
+      context.storage.sql.exec("SELECT * FROM voice_media_sessions").toArray(),
+    ).toEqual([]);
+    expect(new RoomRepository(context.storage).participants()[0].id).toBe(
+      input.participantId,
+    );
   });
 });
 
@@ -187,14 +181,10 @@ test("version 5 journals old shared mids before retiring the shared session", as
       const repo = new RoomRepository(context.storage);
       expect(repo.initialize(input)).toBe(true);
       const sql = context.storage.sql;
-      sql.exec("DELETE FROM schema_migrations WHERE version=5");
-      sql.exec(
-        "ALTER TABLE voice_sessions ADD COLUMN awaiting_answer INTEGER DEFAULT 0",
-      );
-      sql.exec("DROP TABLE voice_subscriptions");
-      sql.exec(
-        "CREATE TABLE voice_subscriptions(participant_id TEXT,publication_id TEXT,mid TEXT)",
-      );
+      sql.exec("DELETE FROM schema_migrations WHERE version>=5");
+      sql.exec("DROP TABLE voice_media_sessions");
+      for (const migration of [roomMigrations[1], roomMigrations[2]])
+        for (const statement of migration.statements) sql.exec(statement);
       sql.exec(
         "INSERT INTO voice_sessions(participant_id,sfu_session_id,audio_mid,status,mic_status,updated_at) VALUES(?,'old','0','CONNECTED','UNMUTED',1000)",
         input.participantId,
@@ -205,7 +195,9 @@ test("version 5 journals old shared mids before retiring the shared session", as
         crypto.randomUUID(),
       );
       expect(repo.findRoom()?.id).toBe(input.roomId);
-      expect(sql.exec("SELECT * FROM voice_sessions").toArray()).toEqual([]);
+      expect(sql.exec("SELECT * FROM voice_media_sessions").toArray()).toEqual(
+        [],
+      );
       expect(
         JSON.parse(
           String(
@@ -214,6 +206,60 @@ test("version 5 journals old shared mids before retiring the shared session", as
           ),
         ),
       ).toEqual({ sessionId: "old", mids: ["1", "0"] });
+    },
+  );
+});
+
+test("version 6 journals dedicated publishers and uncertain receiver allocations", async () => {
+  const input = fixture();
+  await runInDurableObject(
+    env.ROOMS.getByName(input.roomId),
+    (_room, context) => {
+      const repo = new RoomRepository(context.storage);
+      expect(repo.initialize(input)).toBe(true);
+      const { sql } = context.storage;
+      sql.exec("DELETE FROM schema_migrations WHERE version=6");
+      sql.exec("DROP TABLE voice_media_sessions");
+      for (const migration of [
+        roomMigrations[1],
+        roomMigrations[2],
+        roomMigrations[4],
+      ])
+        for (const statement of migration.statements) sql.exec(statement);
+      const publicationId = crypto.randomUUID();
+      const publisherId = crypto.randomUUID();
+      repo.insertParticipant(
+        input.roomId,
+        publisherId,
+        "Other",
+        input.createdAt,
+      );
+      sql.exec(
+        "INSERT INTO voice_sessions(participant_id,sfu_session_id,audio_mid,status,mic_status,updated_at) VALUES(?,'old','0','CONNECTED','UNMUTED',1000)",
+        input.participantId,
+      );
+      sql.exec(
+        "INSERT INTO voice_subscriptions VALUES(?,?,?,?,'receiver',NULL,0)",
+        input.participantId,
+        publisherId,
+        publicationId,
+        crypto.randomUUID(),
+      );
+      expect(repo.findRoom()?.id).toBe(input.roomId);
+      expect(sql.exec("SELECT * FROM voice_media_sessions").toArray()).toEqual(
+        [],
+      );
+      expect(
+        sql
+          .exec("SELECT resource_identifier FROM cleanup_tasks")
+          .toArray()
+          .map((row) => JSON.parse(String(row.resource_identifier))),
+      ).toEqual(
+        expect.arrayContaining([
+          { sessionId: "old", mids: ["0"] },
+          { sessionId: "receiver", pendingTrackId: publicationId, mids: [] },
+        ]),
+      );
     },
   );
 });

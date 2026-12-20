@@ -31,13 +31,13 @@ test("shows publishing and subscribing before a connected voice path is ready", 
       capture: "unavailable",
       published: false,
     }),
-  ).toBe("Voice connected");
+  ).toBe("Mic unavailable");
   expect(
     participantVoiceLabel({
       status: "CONNECTED",
       local: false,
       publicationId: "2c309fe6-1d2a-4f0d-8a8a-8d8f6a5b4c3d",
-      subscribed: false,
+      receiver: "SUBSCRIBING",
     }),
   ).toBe("Subscribing");
   expect(
@@ -45,15 +45,15 @@ test("shows publishing and subscribing before a connected voice path is ready", 
       status: "CONNECTED",
       local: false,
       publicationId: "2c309fe6-1d2a-4f0d-8a8a-8d8f6a5b4c3d",
-      subscribed: true,
+      receiver: "CONNECTED",
     }),
   ).toBe("Voice connected");
   expect(
     participantVoiceLabel({
-      status: "RECONNECTING",
+      status: "CONNECTED",
       local: false,
       publicationId: "2c309fe6-1d2a-4f0d-8a8a-8d8f6a5b4c3d",
-      subscribed: false,
+      receiver: "RECONNECTING",
     }),
   ).toBe("Voice reconnecting");
 });

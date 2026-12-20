@@ -105,6 +105,7 @@ export class RoomRepository {
     const sql = this.storage.sql;
     for (const migration of roomMigrations) {
       if (migration.version <= version) continue;
+      if (migration.version === 6) this.retireIndependentSessions();
       if (migration.version === 5) this.retireSharedVoiceSessions();
       for (const statement of migration.statements) sql.exec(statement);
       sql.exec(
@@ -151,6 +152,38 @@ export class RoomRepository {
         row.updated_at,
       );
     }
+  }
+
+  /**
+   * Older clients cannot identify or confirm the new attempts. Transfer
+   * every existing provider allocation to durable cleanup before cutover.
+   */
+  private retireIndependentSessions(): void {
+    const sql = this.storage.sql;
+    const cleanup = new CleanupRepository(sql, () => crypto.randomUUID());
+    const rows = sql
+      .exec<{
+        session_id: string;
+        mid: string | null;
+        pending: string | null;
+        updated_at: number;
+      }>(
+        `
+    SELECT sfu_session_id AS session_id,audio_mid AS mid,pending_track_id AS pending,updated_at FROM voice_sessions WHERE sfu_session_id IS NOT NULL
+    UNION ALL
+    SELECT s.sfu_session_id,s.mid,CASE WHEN s.mid IS NULL THEN s.publication_id END,v.updated_at
+    FROM voice_subscriptions s JOIN voice_sessions v ON v.participant_id=s.participant_id`,
+      )
+      .toArray();
+    for (const row of rows)
+      cleanup.queueVoice(
+        {
+          sessionId: row.session_id,
+          mids: row.mid ? [row.mid] : [],
+          pendingTrackId: row.pending ?? undefined,
+        },
+        row.updated_at,
+      );
   }
 
   findRoom(): Room | null {

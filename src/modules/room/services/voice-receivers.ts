@@ -29,17 +29,20 @@ interface Stream {
   attempt?: Attempt;
 }
 
+export type ReceiverState =
+  "CREATING" | "SUBSCRIBING" | "CONNECTED" | "RECONNECTING" | "FAILED";
+
 interface Attempt {
-  id: string;
+  id?: string;
   lifetime: AbortController;
   peer?: RTCPeerConnection;
   track?: MediaStreamTrack;
   confirmed: boolean;
-  requested: boolean;
+  reported: boolean;
+  reportRetry?: ReturnType<typeof setTimeout>;
 }
 
 interface Removal {
-  participantId: string;
   publicationId: string;
   subscriptionId: string;
 }
@@ -60,14 +63,23 @@ export class VoiceReceivers {
 
   constructor(private readonly dependencies: ReceiverDependencies) {}
 
-  get active(): boolean {
-    return this.streams.size > 0;
-  }
-  get connected(): boolean {
-    return [...this.streams.values()].some(
-      ({ attempt }) =>
-        attempt?.confirmed && attempt.peer?.connectionState === "connected",
-    );
+  /** Derive each row independently. Track attachment can precede connectivity. */
+  get states(): ReadonlyMap<string, ReceiverState> {
+    const states = new Map<string, ReceiverState>();
+    for (const stream of this.streams.values()) {
+      const { attempt, participantId, failures } = stream;
+      if (failures > this.dependencies.settings.maxVoiceRecoveryAttempts)
+        states.set(participantId, "FAILED");
+      else if (
+        attempt?.confirmed &&
+        attempt.track &&
+        attempt.peer?.connectionState === "connected"
+      )
+        states.set(participantId, "CONNECTED");
+      else if (failures) states.set(participantId, "RECONNECTING");
+      else states.set(participantId, attempt?.id ? "SUBSCRIBING" : "CREATING");
+    }
+    return states;
   }
   get unavailable(): boolean {
     return [...this.streams.values()].some(
@@ -83,14 +95,17 @@ export class VoiceReceivers {
   synchronize(available: boolean, sessions: VoiceSession[]): void {
     this.available = available;
     if (!available || this.stopped) return;
-    const wanted = new Set(sessions.map((session) => session.publicationId));
+    const ready = sessions.filter(
+      (s) => s.status === "CONNECTED" && s.publicationId,
+    );
+    const wanted = new Set(ready.map((session) => session.publicationId));
     for (const stream of this.streams.values()) {
       if (wanted.has(stream.publicationId)) continue;
       this.streams.delete(stream.publicationId);
       clearTimeout(stream.retry);
       this.close(stream, true);
     }
-    for (const { participantId, publicationId } of sessions) {
+    for (const { participantId, publicationId } of ready) {
       if (!publicationId) continue;
       const stream = this.streams.get(publicationId) ?? {
         participantId,
@@ -99,6 +114,7 @@ export class VoiceReceivers {
       };
       this.streams.set(publicationId, stream);
       this.start(stream);
+      if (stream.attempt) this.reportConnected(stream, stream.attempt);
     }
     this.flushRemovals();
     this.dependencies.changed();
@@ -137,12 +153,12 @@ export class VoiceReceivers {
     )
       return;
     const attempt: Attempt = {
-      id: crypto.randomUUID(),
       lifetime: new AbortController(),
       confirmed: false,
-      requested: false,
+      reported: false,
     };
     stream.attempt = attempt;
+    this.dependencies.changed();
     void this.negotiate(stream, attempt).catch((error: unknown) =>
       this.fail(stream, attempt, error),
     );
@@ -179,31 +195,35 @@ export class VoiceReceivers {
       if (needsRecovery(peer))
         this.fail(stream, attempt, new VoiceSignalingError("UNAVAILABLE"));
       else if (attempt.confirmed && peer.connectionState === "connected") {
-        stream.failures = 0;
+        this.reportConnected(stream, attempt);
         this.dependencies.changed();
       }
     };
     peer.addEventListener("connectionstatechange", changed, { signal });
     peer.addEventListener("iceconnectionstatechange", changed, { signal });
     const { participantId, publicationId } = stream;
-    const subscriptionId = attempt.id;
-    const offer = await this.withSlot(signal, () => {
-      attempt.requested = true;
-      return this.dependencies.request(
+    const { subscriptionId } = await this.withSlot(signal, () =>
+      this.dependencies.request(
         {
-          type: "voice.subscribe",
-          payload: {
-            participantId,
-            publicationId,
-            subscriptionId,
-            remove: false,
-          },
+          type: "voice.subscriber.session.create",
+          payload: { participantId, publicationId },
         },
-        "voice.subscribed",
-      );
-    });
+        "voice.subscriber.session.created",
+      ),
+    );
     signal.throwIfAborted();
-    if (!offer) throw new VoiceSignalingError("UNAVAILABLE");
+    attempt.id = subscriptionId;
+    this.dependencies.changed();
+    const offer = await this.withSlot(signal, () =>
+      this.dependencies.request(
+        {
+          type: "voice.subscriber.offer.request",
+          payload: { publicationId, subscriptionId },
+        },
+        "voice.subscriber.offer",
+      ),
+    );
+    signal.throwIfAborted();
     peer.addEventListener(
       "track",
       ({ track, transceiver }) => {
@@ -215,6 +235,7 @@ export class VoiceReceivers {
           return;
         attempt.track = track;
         this.dependencies.attach(participantId, track);
+        this.dependencies.changed();
       },
       { signal },
     );
@@ -228,19 +249,70 @@ export class VoiceReceivers {
     await this.withSlot(signal, () =>
       this.dependencies.request(
         {
-          type: "voice.renegotiate",
+          type: "voice.subscriber.answer",
           payload: {
             publicationId,
             subscriptionId,
             description: { type: "answer", sdp },
           },
         },
-        "voice.renegotiated",
+        "voice.subscriber.answer.accepted",
       ),
     );
     signal.throwIfAborted();
     attempt.confirmed = true;
     changed();
+  }
+
+  /**
+   * Connectivity reports are idempotent. Losing a reply or the room socket
+   * never requires replacing a functioning receiver.
+   */
+  private reportConnected(stream: Stream, attempt: Attempt): void {
+    if (
+      !this.available ||
+      attempt.reported ||
+      attempt.reportRetry !== undefined ||
+      !attempt.id ||
+      !attempt.confirmed ||
+      attempt.peer?.connectionState !== "connected"
+    )
+      return;
+    attempt.reported = true;
+    const { signal } = attempt.lifetime;
+    const payload = {
+      publicationId: stream.publicationId,
+      subscriptionId: attempt.id,
+    };
+    void this.withSlot(signal, () =>
+      this.dependencies.request(
+        { type: "voice.subscriber.connected", payload },
+        "voice.subscriber.connected.ack",
+      ),
+    ).then(
+      () => {
+        if (signal.aborted) return;
+        stream.failures = 0;
+        this.dependencies.changed();
+      },
+      (error: unknown) => {
+        if (signal.aborted) return;
+        if (
+          error instanceof VoiceSignalingError &&
+          error.code === "FORBIDDEN"
+        ) {
+          this.fail(stream, attempt, error);
+          return;
+        }
+        logVoiceFailure("Voice receiver status update failed.", error);
+        attempt.reported = false;
+        if (!this.available) return;
+        attempt.reportRetry = setTimeout(() => {
+          attempt.reportRetry = undefined;
+          this.reportConnected(stream, attempt);
+        }, this.dependencies.settings.voiceRecoveryIntervalMs);
+      },
+    );
   }
 
   private fail(stream: Stream, attempt: Attempt, error: unknown): void {
@@ -270,13 +342,13 @@ export class VoiceReceivers {
     const attempt = stream.attempt;
     if (!attempt) return;
     stream.attempt = undefined;
+    clearTimeout(attempt.reportRetry);
     attempt.lifetime.abort();
     attempt.peer?.close();
     attempt.track?.stop();
     this.dependencies.detach(stream.participantId);
-    if (remove && attempt.requested) {
+    if (remove && attempt.id) {
       this.removals.set(attempt.id, {
-        participantId: stream.participantId,
         publicationId: stream.publicationId,
         subscriptionId: attempt.id,
       });
@@ -301,8 +373,8 @@ export class VoiceReceivers {
     this.removing = true;
     void this.dependencies
       .request(
-        { type: "voice.subscribe", payload: { ...next, remove: true } },
-        "voice.subscribed",
+        { type: "voice.subscriber.session.close", payload: next },
+        "voice.subscriber.session.closed",
       )
       .then(
         () => {

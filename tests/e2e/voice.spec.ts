@@ -45,6 +45,13 @@ async function fixture(
     });
 
     let holdOffer = false;
+    let heldTransport: "publisher" | "subscriber" | undefined;
+    window.addEventListener("fixture-hold-publisher", () => {
+      heldTransport = "publisher";
+    });
+    window.addEventListener("fixture-hold-subscriber", () => {
+      heldTransport = "subscriber";
+    });
     window.addEventListener("fixture-hold-next-offer", () => {
       holdOffer = true;
     });
@@ -117,12 +124,16 @@ async function fixture(
           );
           window.dispatchEvent(new Event("fixture-offer-gathering"));
         }
-        if (value.type === "answer") this.connected();
+        if (value.type === "answer" && heldTransport !== "subscriber")
+          this.connected();
       }
       async setRemoteDescription(value: RTCSessionDescriptionInit) {
-        if (value.type === "answer") this.connected();
-        // A subscribe offer must deliver a remote track. The UI stays on
-        // Subscribing until that audio is attached and can actually play.
+        if (value.type === "answer") {
+          if (heldTransport === "publisher")
+            document.body.dataset.answerApplied = "true";
+          else this.connected();
+        }
+        // Deliver the remote track before the transport connects.
         if (value.type === "offer") this.receiveRemoteAudio(value.sdp);
       }
       close() {
@@ -143,7 +154,11 @@ async function fixture(
       }
 
       private connected() {
-        if (this.connectionState === "connected") return;
+        if (
+          this.connectionState === "connected" ||
+          this.connectionState === "closed"
+        )
+          return;
         this.connectionState = "connected";
         queueMicrotask(() =>
           this.dispatchEvent(new Event("connectionstatechange")),
@@ -208,13 +223,12 @@ test("a listener enables the microphone later and keeps mute after voice replace
 
     const sent: Array<{
       type?: string;
-      payload?: { micStatus?: string; status?: string };
+      payload?: { micStatus?: string; publicationId?: string };
     }> = [];
-    let releaseConnectingStatus: (() => void) | undefined;
-    let holdConnectingStatus = true;
+    let releaseAnswer: (() => void) | undefined;
     let rejectReplacements = false;
     let rejectFirstSubscription = true;
-    let disconnectOnFailureReport = true;
+    let disconnectOnClose = false;
     await guest.routeWebSocket("**/api/rooms/*/ws", (socket) => {
       const server = socket.connectToServer();
       socket.onMessage((message) => {
@@ -223,8 +237,7 @@ test("a listener enables the microphone later and keeps mute after voice replace
         );
         sent.push(frame);
         if (
-          frame.type === "voice.subscribe" &&
-          !frame.payload.remove &&
+          frame.type === "voice.subscriber.session.create" &&
           rejectFirstSubscription
         ) {
           rejectFirstSubscription = false;
@@ -240,25 +253,22 @@ test("a listener enables the microphone later and keeps mute after voice replace
           );
           return;
         }
-        if (
-          frame.type === "voice.status" &&
-          frame.payload.status === "CONNECTING" &&
-          holdConnectingStatus
-        ) {
-          holdConnectingStatus = false;
-          releaseConnectingStatus = () => server.send(message);
+        if (frame.type === "voice.subscriber.answer" && !releaseAnswer) {
+          releaseAnswer = () => server.send(message);
           return;
         }
         if (
-          frame.type === "voice.status" &&
-          frame.payload.status === "FAILED" &&
-          disconnectOnFailureReport
+          frame.type === "voice.publisher.session.close" &&
+          disconnectOnClose
         ) {
-          disconnectOnFailureReport = false;
+          disconnectOnClose = false;
           void socket.close({ code: 1011 });
           return;
         }
-        if (rejectReplacements && frame.type === "voice.connect") {
+        if (
+          rejectReplacements &&
+          frame.type === "voice.publisher.session.create"
+        ) {
           socket.send(
             JSON.stringify({
               type: "error",
@@ -304,22 +314,19 @@ test("a listener enables the microphone later and keeps mute after voice replace
     await expect(
       guest.getByRole("button", { name: "Enable microphone" }),
     ).toBeVisible();
-    await expect.poll(() => releaseConnectingStatus !== undefined).toBe(true);
+    await expect.poll(() => releaseAnswer !== undefined).toBe(true);
     await guest.evaluate(() =>
       window.dispatchEvent(new Event("fixture-connect-voice")),
     );
-    releaseConnectingStatus?.();
+    releaseAnswer?.();
     await expect
       .poll(() =>
-        sent.some(
-          ({ type, payload }) =>
-            type === "voice.status" && payload?.status === "CONNECTED",
-        ),
+        sent.some(({ type }) => type === "voice.subscriber.connected"),
       )
       .toBe(true);
-    await expect
-      .poll(() => sent.some(({ type }) => type === "voice.renegotiate"))
-      .toBe(true);
+    expect(
+      sent.filter(({ type }) => type === "voice.subscriber.answer"),
+    ).toHaveLength(1);
     const guestRow = host
       .getByRole("listitem")
       .filter({ has: host.getByText("Guest", { exact: true }) });
@@ -327,22 +334,31 @@ test("a listener enables the microphone later and keeps mute after voice replace
       guestRow.getByText("Mic unavailable", { exact: true }),
     ).toBeVisible();
     await expect(
-      guestRow.getByText("Voice connected", { exact: true }),
+      guestRow.getByText("Waiting for publisher", { exact: true }),
     ).toBeVisible();
-    expect(sent.some(({ type }) => type === "voice.publish")).toBe(false);
-    expect(sent.filter(({ type }) => type === "voice.subscribe")).toHaveLength(
-      2,
+    expect(sent.some(({ type }) => type === "voice.publisher.offer")).toBe(
+      false,
     );
-    expect(sent.filter(({ type }) => type === "voice.connect")).toHaveLength(0);
+    expect(
+      sent.filter(({ type }) => type === "voice.subscriber.session.create"),
+    ).toHaveLength(2);
+    expect(
+      sent.filter(({ type }) => type === "voice.publisher.session.create"),
+    ).toHaveLength(0);
 
     await guest.evaluate(() =>
       window.dispatchEvent(new Event("fixture-allow-microphone")),
     );
     await guest.getByRole("button", { name: "Enable microphone" }).click();
     await expect
-      .poll(() => sent.filter(({ type }) => type === "voice.publish").length)
+      .poll(
+        () =>
+          sent.filter(({ type }) => type === "voice.publisher.offer").length,
+      )
       .toBe(1);
-    expect(sent.filter(({ type }) => type === "voice.connect")).toHaveLength(1);
+    expect(
+      sent.filter(({ type }) => type === "voice.publisher.session.create"),
+    ).toHaveLength(1);
     await expect(
       guestRow.getByText("Mic unmuted", { exact: true }),
     ).toBeVisible();
@@ -360,7 +376,11 @@ test("a listener enables the microphone later and keeps mute after voice replace
       window.dispatchEvent(new Event("fixture-fail-voice")),
     );
     await expect
-      .poll(() => sent.filter(({ type }) => type === "voice.connect").length)
+      .poll(
+        () =>
+          sent.filter(({ type }) => type === "voice.publisher.session.create")
+            .length,
+      )
       .toBe(2);
     await expect
       .poll(() =>
@@ -368,7 +388,7 @@ test("a listener enables the microphone later and keeps mute after voice replace
           .slice(afterMute)
           .some(
             ({ type, payload }) =>
-              type === "voice.mute" && payload?.micStatus === "MUTED",
+              type === "voice.publisher.mute" && payload?.micStatus === "MUTED",
           ),
       )
       .toBe(true);
@@ -383,26 +403,34 @@ test("a listener enables the microphone later and keeps mute after voice replace
     await expect(host.getByText("Mic muted", { exact: true })).toBeVisible();
     await expect(guestRow.locator(".lucide-mic-off")).toBeVisible();
     rejectReplacements = true;
+    disconnectOnClose = true;
+    const beforeFailure = sent.length;
     await guest.evaluate(() =>
       window.dispatchEvent(new Event("fixture-fail-voice")),
     );
     await expect(
       guest.getByRole("button", { name: "Retry voice" }),
     ).toBeVisible({ timeout: 10_000 });
-    expect(sent.filter(({ type }) => type === "voice.connect")).toHaveLength(5);
-    await expect(
-      host.getByText("Voice unavailable", { exact: true }),
-    ).toBeVisible();
     expect(
-      sent.filter(
-        ({ type, payload }) =>
-          type === "voice.status" && payload?.status === "FAILED",
-      ),
-    ).toHaveLength(2);
+      sent.filter(({ type }) => type === "voice.publisher.session.create"),
+    ).toHaveLength(5);
+    await expect(
+      guestRow.getByText("Waiting for publisher", { exact: true }),
+    ).toBeVisible();
+    const closes = sent
+      .slice(beforeFailure)
+      .filter(({ type }) => type === "voice.publisher.session.close");
+    expect(closes).toHaveLength(2);
+    expect(closes[0].payload?.publicationId).toBeTruthy();
+    expect(closes[1].payload).toEqual(closes[0].payload);
     rejectReplacements = false;
     await guest.getByRole("button", { name: "Retry voice" }).click();
     await expect
-      .poll(() => sent.filter(({ type }) => type === "voice.connect").length)
+      .poll(
+        () =>
+          sent.filter(({ type }) => type === "voice.publisher.session.create")
+            .length,
+      )
       .toBe(6);
     await expect(host.getByText("Mic muted", { exact: true })).toBeVisible();
   } finally {
@@ -431,8 +459,9 @@ test("voice assignments recover a lost acknowledgement and socket without replac
         const frame = JSON.parse(
           typeof message === "string" ? message : message.toString("utf8"),
         );
-        if (frame.type === "voice.connect") voiceConnections += 1;
-        if (frame.type === "voice.mute") {
+        if (frame.type === "voice.publisher.session.create")
+          voiceConnections += 1;
+        if (frame.type === "voice.publisher.mute") {
           muteRequests.set(frame.requestId, frame.payload.micStatus);
           if (disconnectOnMute) {
             disconnectOnMute = false;
@@ -446,7 +475,7 @@ test("voice assignments recover a lost acknowledgement and socket without replac
         const frame = JSON.parse(
           typeof message === "string" ? message : message.toString("utf8"),
         );
-        if (frame.type === "voice.mute.updated") {
+        if (frame.type === "voice.publisher.mute.updated") {
           const sent = muteRequests.get(frame.requestId);
           if (sent === "MUTED" && dropMuteAck) {
             dropMuteAck = false;
@@ -531,28 +560,53 @@ test("a denied-microphone listener subscribes when another participant publishes
     expect(
       hostFrames.some(({ type }) => type === "voice.turn.credentials"),
     ).toBe(false);
-    expect(hostFrames.some(({ type }) => type === "voice.connect")).toBe(false);
-    expect(hostFrames.some(({ type }) => type === "voice.publish")).toBe(false);
+    expect(
+      hostFrames.some(({ type }) => type === "voice.publisher.session.create"),
+    ).toBe(false);
+    expect(
+      hostFrames.some(({ type }) => type === "voice.publisher.offer"),
+    ).toBe(false);
 
+    await host.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-hold-subscriber")),
+    );
     await guest.goto(host.url());
     await guest.getByRole("textbox", { name: "Display name" }).fill("Guest");
     await guest.getByRole("button", { name: "Join room" }).click();
     await expect
-      .poll(() => hostFrames.some(({ type }) => type === "voice.subscribe"))
+      .poll(() =>
+        hostFrames.some(
+          ({ type }) => type === "voice.subscriber.session.create",
+        ),
+      )
       .toBe(true);
     await expect
-      .poll(() => hostFrames.some(({ type }) => type === "voice.renegotiate"))
+      .poll(() =>
+        hostFrames.some(({ type }) => type === "voice.subscriber.answer"),
+      )
+      .toBe(true);
+    await expect(host.getByText("Subscribing", { exact: true })).toBeVisible();
+    expect(
+      hostFrames.some(({ type }) => type === "voice.subscriber.connected"),
+    ).toBe(false);
+    await host.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-connect-voice")),
+    );
+    await expect
+      .poll(() =>
+        hostFrames.some(({ type }) => type === "voice.subscriber.connected"),
+      )
       .toBe(true);
     expect(
       hostFrames
         .map(({ type }) => type)
-        .filter(
-          (type) => type?.startsWith("voice.") && type !== "voice.status",
-        ),
+        .filter((type) => type?.startsWith("voice.")),
     ).toEqual([
       "voice.turn.credentials",
-      "voice.subscribe",
-      "voice.renegotiate",
+      "voice.subscriber.session.create",
+      "voice.subscriber.offer.request",
+      "voice.subscriber.answer",
+      "voice.subscriber.connected",
     ]);
     const guestRow = host
       .getByRole("listitem")
@@ -563,7 +617,9 @@ test("a denied-microphone listener subscribes when another participant publishes
     await expect(
       guestRow.getByText("Voice connected", { exact: true }),
     ).toBeVisible();
-    expect(hostFrames.some(({ type }) => type === "voice.publish")).toBe(false);
+    expect(
+      hostFrames.some(({ type }) => type === "voice.publisher.offer"),
+    ).toBe(false);
   } finally {
     await Promise.all([hostContext.close(), guestContext.close()]);
   }
@@ -607,8 +663,13 @@ test("a new speaker connects while the microphone peer is still gathering", asyn
     await guest.goto(host.url());
     await guest.getByRole("textbox", { name: "Display name" }).fill("Guest");
     await guest.getByRole("button", { name: "Join room" }).click();
-    await expect.poll(() => commands.includes("voice.renegotiate")).toBe(true);
-    expect(commands).not.toContain("voice.connect");
+    await expect
+      .poll(() => commands.includes("voice.subscriber.answer"))
+      .toBe(true);
+    await expect
+      .poll(() => commands.includes("voice.subscriber.connected"))
+      .toBe(true);
+    expect(commands).not.toContain("voice.publisher.session.create");
     await host.evaluate(() =>
       window.dispatchEvent(new Event("fixture-release-offer")),
     );
@@ -617,18 +678,22 @@ test("a new speaker connects while the microphone peer is still gathering", asyn
         .locator("header.room-header")
         .getByRole("button", { name: "Mute microphone" }),
     ).toBeVisible();
-    await expect.poll(() => commands.includes("voice.publish")).toBe(true);
-    expect(
-      commands.filter(
-        (type) => type !== "voice.mute" && type !== "voice.status",
-      ),
-    ).toEqual([
+    await expect
+      .poll(() => commands.includes("voice.publisher.offer"))
+      .toBe(true);
+    await expect
+      .poll(() => commands.includes("voice.publisher.connected"))
+      .toBe(true);
+    expect(commands.filter((type) => type !== "voice.publisher.mute")).toEqual([
       "voice.turn.credentials",
       "voice.turn.credentials",
-      "voice.subscribe",
-      "voice.renegotiate",
-      "voice.connect",
-      "voice.publish",
+      "voice.subscriber.session.create",
+      "voice.subscriber.offer.request",
+      "voice.subscriber.answer",
+      "voice.subscriber.connected",
+      "voice.publisher.session.create",
+      "voice.publisher.offer",
+      "voice.publisher.connected",
     ]);
     await expect(
       guest
@@ -656,19 +721,35 @@ test("three speakers have one sender and two receivers each and replace only the
     const pages = await Promise.all(
       contexts.map((context) => context.newPage()),
     );
-    const [host] = pages;
+    const [host, listener, other] = pages;
+    const listenerRequests: string[] = [];
+    listener.on("websocket", (socket) =>
+      socket.on("framesent", ({ payload }) => {
+        const frame = JSON.parse(payload.toString());
+        if (frame.type === "voice.subscriber.session.create")
+          listenerRequests.push(frame.payload.publicationId);
+      }),
+    );
     const publications: string[] = [];
     let connects = 0;
     host.on("websocket", (socket) =>
       socket.on("framesent", ({ payload }) => {
         const frame = JSON.parse(payload.toString());
-        if (frame.type === "voice.connect") connects++;
-        if (frame.type === "voice.subscribe" && !frame.payload.remove)
+        if (frame.type === "voice.publisher.session.create") connects++;
+        if (frame.type === "voice.subscriber.session.create")
           publications.push(frame.payload.publicationId);
       }),
     );
     for (const [index, page] of pages.entries()) {
       await page.goto(index === 0 ? "/" : host.url());
+      if (index === 0)
+        await host.evaluate(() =>
+          window.dispatchEvent(new Event("fixture-hold-publisher")),
+        );
+      if (index === 1)
+        await listener.evaluate(() =>
+          window.dispatchEvent(new Event("fixture-hold-subscriber")),
+        );
       await page
         .getByRole("textbox", { name: "Display name" })
         .fill("Speaker " + index);
@@ -682,7 +763,42 @@ test("three speakers have one sender and two receivers each and replace only the
           .locator("header.room-header")
           .getByRole("button", { name: "Mute microphone" }),
       ).toBeVisible();
+      if (index === 0)
+        await expect(host.locator("body")).toHaveAttribute(
+          "data-answer-applied",
+          "true",
+        );
+      if (index === 1) {
+        // The second speaker joined after the first applied its SDP answer.
+        // Its own publication can succeed without discovering the pending peer.
+        await expect.poll(() => publications.length).toBe(1);
+        expect(listenerRequests).toHaveLength(0);
+      }
     }
+    const hostVoice = (page: typeof host) =>
+      page
+        .getByRole("listitem")
+        .filter({ has: page.getByText("Speaker 0", { exact: true }) });
+    await expect.poll(() => listenerRequests.length).toBe(1);
+    await expect(
+      hostVoice(listener).getByText("Waiting for publisher", { exact: true }),
+    ).toBeVisible();
+    await host.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-connect-voice")),
+    );
+    await expect(
+      hostVoice(other).getByText("Voice connected", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      hostVoice(listener).getByText("Subscribing", { exact: true }),
+    ).toBeVisible();
+    await expect.poll(() => listenerRequests.length).toBe(2);
+    await listener.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-connect-voice")),
+    );
+    await expect(
+      hostVoice(listener).getByText("Voice connected", { exact: true }),
+    ).toBeVisible();
     const checkPeers = async () => {
       for (const page of pages) {
         await expect

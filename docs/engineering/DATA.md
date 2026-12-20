@@ -94,20 +94,23 @@ Initialize one record on room creation. Persist host commands, host reassignment
 
 ## Voice sessions (92)
 
-| voice_sessions column | Type    | Constraint                                  |
-| --------------------- | ------- | ------------------------------------------- |
-| participant_id        | TEXT    | PK, FK participants.id                      |
-| sfu_session_id        | TEXT    | Nullable                                    |
-| publication_id        | TEXT    | Nullable UUID; also the SFU track name      |
-| audio_mid             | TEXT    | Nullable; required for forced closure       |
-| pending_track_id      | TEXT    | Nullable UUID of an unresolved allocation   |
-| status                | TEXT    | CONNECTING, CONNECTED, RECONNECTING, FAILED |
-| mic_status            | TEXT    | UNAVAILABLE, MUTED, UNMUTED                 |
-| updated_at            | INTEGER |                                             |
+Room schema version 6 stores each active peer once in `voice_media_sessions`.
 
-Each participant has at most one voice summary. Its SFU fields belong only to the microphone. A listener can have a summary without a publisher session. Schema version 5 journals legacy shared tracks for closure and removes their provider mappings before installing the per-stream table.
+| Column               | Type    | Constraint                                                                       |
+| -------------------- | ------- | -------------------------------------------------------------------------------- |
+| id                   | TEXT    | Server-assigned UUID primary key, used as publication or subscription ID         |
+| participant_id       | TEXT    | Owner, FK participants.id                                                        |
+| type                 | TEXT    | PUBLISHER or SUBSCRIBER                                                          |
+| publisher_session_id | TEXT    | Subscriber only, FK voice_media_sessions.id                                      |
+| sfu_session_id       | TEXT    | Private Cloudflare session ID                                                    |
+| mid                  | TEXT    | Nullable until assigned, scoped to the SFU session                               |
+| status               | TEXT    | SESSION_CREATED, ALLOCATING, AWAITING_ANSWER, ANSWERING, CONNECTING or CONNECTED |
+| mic_status           | TEXT    | Publisher only, UNAVAILABLE, MUTED or UNMUTED                                    |
+| updated_at           | INTEGER | Last change                                                                      |
 
-`voice_subscriptions` uses the composite key `(participant_id, publication_id)` and a unique constraint on `(participant_id, publisher_id)`. It stores the receiver attempt UUID `subscription_id`, private `sfu_session_id`, nullable receiving `mid` and Boolean `awaiting_answer`. A null mid records an unresolved allocation. A mid belongs to that SFU session only. A lookup of a missing room stays read-only. Departing participants' voice rows and subscriptions are deleted. A durable SFU cleanup task retains the retired session ID, its known mids and the publication UUID of any unresolved allocation. When inspection discovers the allocated mids, the task stores them and clears the unresolved UUID before external closure. The snapshot maps to the public voice session and does not include provider session IDs, SDP, ICE candidates or TURN credentials. Speaking detection is entirely client-side.
+A partial unique index permits one publisher per owner. Each listener can have one receiving row per publisher session, even without a publishing row of their own. The server validates the referenced publisher and derives the sender from the socket. The offer and answer phases record pending provider operations. The connected transition identifies the exact attempt. Derive the public summary from the publisher row. Keep subscriber state, provider IDs, SDP, ICE candidates and TURN credentials out of the snapshot.
+
+Retire referencing subscriptions before deleting a publisher. Preserve the owning SFU session ID and known mids or the unresolved track name in durable cleanup tasks. If inspection discovers a mid, persist it before closure. Migration from version 5 journals outstanding allocations before removing the old mappings. Membership, playback, messages and uploads survive the voice migration. A lookup of a missing room stays read-only.
 
 ## R2 object keys (93)
 

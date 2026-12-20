@@ -53,7 +53,8 @@ function voiceView(overrides: Partial<VoiceView> = {}): VoiceView {
     audioBlocked: false,
     subscriptionUnavailable: false,
     published: true,
-    subscribedParticipantIds: new Set<string>(),
+    receivers: new Map(),
+    creatingSession: false,
     speaking: new Set<string>(),
     ...overrides,
   };

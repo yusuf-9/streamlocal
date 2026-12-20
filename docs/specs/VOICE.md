@@ -10,7 +10,9 @@ Status: Approved decisions 125–133 with documented Cloudflare API details for 
 
 ## Initialization (126)
 
-After room.snapshot, request microphone access and subscribe to remote publications independently of capture and video. Request temporary TURN credentials for new transports. Concurrent lookups can share an in-flight request. If no media exists, create no peer. Gather the microphone offer before voice.connect, then publish on that dedicated session. A denied or pending microphone permits listen-only participation. Later capture creates a separate publishing session and preserves receivers.
+After room.snapshot, request microphone access and subscribe to remote publications independently of capture and video. Request temporary TURN credentials for new transports. Concurrent lookups can share an in-flight request. If no media exists, create no peer. Gather the microphone offer before `voice.publisher.session.create`, then publish on that dedicated session. A denied or pending microphone permits listen-only participation. Later capture creates a separate publishing session and preserves receivers.
+
+After `voice.publisher.session.created`, send the local SDP offer and apply the returned answer. Keep the allocated track private during negotiation. Once the answer has been applied and the peer is connected, send `voice.publisher.connected` for this session. Recheck the current connection state when negotiation settles to cover an early callback. Only the current authenticated publisher can make this session available. A lost acknowledgement must not duplicate the availability announcement.
 
 Use an ICE candidate pool size of one per peer. For both offers and answers, measure the wait from when the local description has been set. Check the initial SDP for pooled candidates and recheck on candidate and state changes.
 
@@ -22,7 +24,9 @@ Clear gathering timers on settlement or disposal. No gathering timer applies to 
 
 ## Subscriptions (127)
 
-Each remote publication gets a dedicated receiving peer and a fresh subscription UUID. The server validates the current publisher and allocates the receiving SFU session during voice.subscribe. Only that receiver answers the returned offer. Receiving mids may repeat on different peers. Each peer serializes its own SDP operations. Signaling and ICE gathering proceed independently across streams.
+Discover available publishers through the initial or reconnect snapshot and live `voice.publisher.available` events. Withhold the publication ID from other participants until the publisher is connected. Apply the same readiness check on the server before allowing a subscription.
+
+Each remote publication gets a dedicated receiving peer. The server validates the current publisher, allocates a receiving SFU session and returns the subscription UUID in `voice.subscriber.session.created`. The client requests the SFU offer in a separate message. Only that receiver answers the returned offer. After the SFU accepts the answer and the browser peer connects, report `voice.subscriber.connected` privately. Receiving mids may repeat on different peers. Each peer serializes its own SDP operations. Signaling and ICE gathering proceed independently across streams.
 
 Automatically subscribe to new publications and close unavailable subscriptions, releasing audio resources. Replace subscriptions when session or track identifiers change. Maintain participant-to-track mapping for playback and activity analysis. Remote audio autoplays where permitted. A definitive rejection of an individual subscription uses the voice retry interval and attempt limit while established audio continues. The existing voice retry action retries failed subscriptions when automatic retries are exhausted. No per-subscription controls. Mute disables the local track without unpublishing; unmute requires no renegotiation.
 

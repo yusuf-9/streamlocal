@@ -101,10 +101,7 @@ export default function ParticipantsPanel({
                 )}
                 speaking={voice.view?.speaking.has(participant.id) ?? false}
                 local={participant.id === selfParticipantId ? voice.view : null}
-                subscribed={
-                  voice.view?.subscribedParticipantIds.has(participant.id) ??
-                  false
-                }
+                receiver={voice.view?.receivers.get(participant.id)}
               />
             </li>
           );

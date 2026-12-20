@@ -18,12 +18,12 @@ export default function VoiceIndicator({
   session,
   speaking,
   local,
-  subscribed,
+  receiver,
 }: {
   session?: VoiceSession;
   speaking: boolean;
   local: VoiceView | null;
-  subscribed: boolean;
+  receiver: ReturnType<VoiceView["receivers"]["get"]>;
 }) {
   const status = local?.status ?? session?.status;
   const micStatus =
@@ -42,8 +42,9 @@ export default function VoiceIndicator({
     local: local !== null,
     capture: local?.capture,
     published: local?.published,
+    creatingSession: local?.creatingSession,
     publicationId: session?.publicationId,
-    subscribed,
+    receiver,
   });
 
   return (

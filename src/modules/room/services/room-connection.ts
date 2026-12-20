@@ -27,13 +27,17 @@ type ChatResult = Result<ChatMessage, ErrorCode>;
 type UploadResult = Result<UploadReply, ErrorCode>;
 type VoiceResult = Result<VoiceReply, ErrorCode>;
 const voiceResponse: Record<VoiceRequest["type"], VoiceReply["type"]> = {
-  "voice.connect": "voice.connected",
-  "voice.publish": "voice.published",
-  "voice.subscribe": "voice.subscribed",
-  "voice.renegotiate": "voice.renegotiated",
+  "voice.publisher.session.create": "voice.publisher.session.created",
+  "voice.publisher.offer": "voice.publisher.answer",
+  "voice.publisher.connected": "voice.publisher.connected.ack",
+  "voice.publisher.session.close": "voice.publisher.session.closed",
+  "voice.publisher.mute": "voice.publisher.mute.updated",
+  "voice.subscriber.session.create": "voice.subscriber.session.created",
+  "voice.subscriber.offer.request": "voice.subscriber.offer",
+  "voice.subscriber.answer": "voice.subscriber.answer.accepted",
+  "voice.subscriber.connected": "voice.subscriber.connected.ack",
+  "voice.subscriber.session.close": "voice.subscriber.session.closed",
   "voice.turn.credentials": "voice.turn.credentials.issued",
-  "voice.mute": "voice.mute.updated",
-  "voice.status": "voice.status.updated",
 };
 export type ConnectionState =
   | "connecting"

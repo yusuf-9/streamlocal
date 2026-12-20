@@ -107,3 +107,7 @@ The owner approved one RTCPeerConnection and Cloudflare SFU session per stream. 
 ## Adaptive ICE gathering — 2026-12-20
 
 The owner approved candidate pooling, adaptive gathering and timing diagnostics for publication and subscription (VOICE §§126–128). This supersedes waiting indefinitely for complete gathering. Prefer both server-reflexive and relay candidates, accept either after 1.5 seconds and use any available candidate at 10 seconds. The deadlines apply only to gathering the local SDP. Keep established peers and the existing event-driven transport recovery policy.
+
+## Voice media sessions and readiness — 2026-12-20
+
+The owner approved distinct publishing and subscribing exchanges, including a separate subscriber session creation acknowledgement before requesting the offer. Associate each peer with one media session and each subscription with its publisher session. Replace the stored participant voice summary with a publisher projection. Advertise the publication only after WebRTC connects. Display the local publisher's state on the self row and the viewer's own receiver state for each available remote publisher. This amends decisions 92, 105 and 125–129 and supersedes the earlier attachment-based participant labels. See [ADR 0005](../adr/0005-voice-media-sessions.md).

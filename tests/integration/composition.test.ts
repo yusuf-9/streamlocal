@@ -130,7 +130,10 @@ test("missing provider credentials fail independently of admission and membershi
           { clock: () => NOW },
         );
         const [server] = context.getWebSockets(host.participantId);
-        for (const type of ["voice.connect", "voice.turn.credentials"]) {
+        for (const type of [
+          "voice.publisher.session.create",
+          "voice.turn.credentials",
+        ]) {
           await services.commands.dispatch(
             server,
             JSON.stringify({ type, requestId: type, payload: {} }),
@@ -150,7 +153,7 @@ test("missing provider credentials fail independently of admission and membershi
     expect(frames.slice(1)).toMatchObject([
       {
         type: "error",
-        requestId: "voice.connect",
+        requestId: "voice.publisher.session.create",
         payload: { code: "UNAVAILABLE" },
       },
       {

@@ -48,14 +48,21 @@ test.each([
 ] as const)("reports safe voice failure %#", (error, key) => {
   const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
   const message = reportVoiceFailure(
-    { type: "voice.connect", requestId: "private", payload: {} },
+    {
+      type: "voice.publisher.session.create",
+      requestId: "private",
+      payload: {},
+    },
     123,
     { error },
   );
   expect(message).toEqual(expect.any(String));
   expect(message).toBe(VOICE_FAILURE_MESSAGES[key]);
   expect(log).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ durationMs: 123, command: "voice.connect" }),
+    expect.objectContaining({
+      durationMs: 123,
+      command: "voice.publisher.session.create",
+    }),
   );
   expect(JSON.stringify(log.mock.calls)).not.toContain("private");
 });

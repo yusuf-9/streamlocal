@@ -7,7 +7,7 @@ import type { MicStatus, VoiceStatus } from "@/shared/contracts/voice";
 import MicrophoneService from "./microphone";
 import { SpeakingMonitor } from "./speaking-monitor";
 
-import { VoiceReceivers } from "./voice-receivers";
+import { VoiceReceivers, type ReceiverState } from "./voice-receivers";
 import {
   gatherCandidates,
   needsRecovery,
@@ -31,7 +31,8 @@ export interface VoiceView {
   audioBlocked: boolean;
   subscriptionUnavailable: boolean;
   published: boolean;
-  subscribedParticipantIds: ReadonlySet<string>;
+  receivers: ReadonlyMap<string, ReceiverState>;
+  creatingSession: boolean;
   speaking: ReadonlySet<string>;
 }
 
@@ -89,7 +90,8 @@ export class VoiceConnection {
   private connectionUncertain = false;
   private sessions: VoiceSession[] = [];
   private lastMic: MicStatus | null = null;
-  private lastStatus: VoiceStatus | null = null;
+  private publicationId: string | null = null;
+  private announced = false;
   private view: Pick<
     VoiceView,
     | "status"
@@ -112,25 +114,8 @@ export class VoiceConnection {
       iceServers: () => this.iceServers(),
       attach: (id, track) => this.attachTrack(id, track),
       detach: (id) => this.removeAudio(id),
-      changed: () => this.receiverChanged(),
+      changed: () => this.emit(),
     });
-  }
-
-  private receiverChanged(): void {
-    if (this.stopped) return;
-    if (
-      !this.peer &&
-      !this.connectionUncertain &&
-      this.view.status !== "FAILED"
-    ) {
-      const status = this.receivers.connected ? "CONNECTED" : "CONNECTING";
-      if (status !== this.view.status) {
-        this.patch({ status });
-        this.enqueue();
-        return;
-      }
-    }
-    this.emit();
   }
 
   private get stopped(): boolean {
@@ -175,6 +160,8 @@ export class VoiceConnection {
             () => {
               if (this.stopped) return;
               console.warn("Microphone capture ended.");
+              this.failurePending = true;
+              this.connectionUncertain = true;
               this.removeAudio(this.dependencies.participantId);
               this.patch({
                 capture: "unavailable",
@@ -283,20 +270,30 @@ export class VoiceConnection {
         [...this.monitors.values()].some((monitor) => monitor.isSuspended()),
       subscriptionUnavailable: this.receivers.unavailable,
       published: this.published,
-      subscribedParticipantIds: new Set(this.audio.keys()),
+      receivers: this.receivers.states,
+      creatingSession: !!this.peer && !this.publicationId,
     });
   }
 
   private enqueue(): void {
     this.queue = this.queue.then(async () => {
-      if (this.stopped || this.recovery !== null) return;
+      if (this.stopped) return;
       // Retire the failed publication in queue order. Keep the report pending
       // until a ready room socket returns the acknowledgement.
       if (this.failurePending) {
         if (this.peer) this.closePeer();
         if (!this.available || this.failureRetry !== null) return;
         try {
-          await this.syncStatus("FAILED");
+          if (this.publicationId) {
+            await this.request(
+              {
+                type: "voice.publisher.session.close",
+                payload: { publicationId: this.publicationId },
+              },
+              "voice.publisher.session.closed",
+            );
+            this.publicationId = null;
+          }
           this.failurePending = false;
         } catch (error: unknown) {
           if (error instanceof VoiceSignalingError)
@@ -310,7 +307,12 @@ export class VoiceConnection {
           return;
         }
       }
-      if (!this.available || this.view.status === "FAILED") return;
+      if (
+        this.recovery !== null ||
+        !this.available ||
+        this.view.status === "FAILED"
+      )
+        return;
       try {
         await this.synchronizePeer();
       } catch (error: unknown) {
@@ -333,9 +335,9 @@ export class VoiceConnection {
       if (this.stopped || !this.available) return;
       await this.publish(iceServers, stream);
     }
-    if (this.published || this.receivers.active || this.lastStatus !== null)
-      await this.syncAssignments();
-    if (this.peer?.connectionState === "connected") this.retries = 0;
+    if (this.published) await this.syncAssignments();
+    if (this.announced && this.peer?.connectionState === "connected")
+      this.retries = 0;
   }
 
   /**
@@ -358,6 +360,7 @@ export class VoiceConnection {
     this.connectionUncertain = false;
     const peer = new RTCPeerConnection({ iceServers, iceCandidatePoolSize: 1 });
     this.peer = peer;
+    this.emit();
     const onConnectionChange = () => {
       if (this.peer !== peer || this.failurePending) return;
       if (needsRecovery(peer)) {
@@ -402,33 +405,45 @@ export class VoiceConnection {
       ]);
     await peer.setLocalDescription(await peer.createOffer());
     await gatherCandidates(peer, this.lifetime.signal);
-    if (this.stopped) return;
+    if (this.stopped || this.failurePending || track.readyState !== "live")
+      return;
     if (transceiver.mid === null || !peer.localDescription?.sdp)
       throw new VoiceSignalingError("UNAVAILABLE");
-    await this.request(
-      { type: "voice.connect", payload: {} },
-      "voice.connected",
+    const { publicationId } = await this.request(
+      { type: "voice.publisher.session.create", payload: {} },
+      "voice.publisher.session.created",
     );
+    this.publicationId = publicationId;
+    if (this.failurePending || track.readyState !== "live") return;
     this.lastMic = null;
-    this.lastStatus = null;
+    this.announced = false;
     if (this.view.status !== "RECONNECTING")
       this.patch({ status: "CONNECTING" });
     const payload = await this.request(
       {
-        type: "voice.publish",
+        type: "voice.publisher.offer",
         payload: {
+          publicationId,
           mid: transceiver.mid,
           description: { type: "offer", sdp: peer.localDescription.sdp },
         },
       },
-      "voice.published",
+      "voice.publisher.answer",
     );
     await peer.setRemoteDescription(payload.description);
     // Room exit can race the browser applying the answer.
-    if (this.stopped) return;
+    if (
+      this.stopped ||
+      this.failurePending ||
+      track.readyState !== "live" ||
+      this.peer !== peer
+    )
+      return;
     this.published = true;
+    if (peer.connectionState === "connected")
+      this.patch({ status: "CONNECTED", voiceReference: undefined });
+    else this.emit();
     this.monitor(this.dependencies.participantId, stream);
-    if (peer.connectionState === "connected") this.enqueue();
   }
 
   private async syncAssignments(): Promise<void> {
@@ -444,7 +459,7 @@ export class VoiceConnection {
     };
     if (this.published) await this.syncMute().catch(retryAssignment);
     if (!this.failurePending && this.available && !this.stopped)
-      await this.syncStatus(this.view.status).catch(retryAssignment);
+      await this.announce().catch(retryAssignment);
 
     if (!failed) this.assignmentBackoff = 0;
     else if (this.available && !this.failurePending && !this.stopped) {
@@ -470,26 +485,35 @@ export class VoiceConnection {
           ? "MUTED"
           : "UNMUTED"
         : "UNAVAILABLE";
+    const publicationId = this.publicationId;
+    if (!publicationId) return;
     if (this.lastMic !== micStatus) {
       // Invalidate the earlier acknowledgement before sending. The desired
       // value can change back to it while this request is awaiting a reply.
       this.lastMic = null;
       await this.request(
-        { type: "voice.mute", payload: { micStatus } },
-        "voice.mute.updated",
+        { type: "voice.publisher.mute", payload: { publicationId, micStatus } },
+        "voice.publisher.mute.updated",
       );
       this.lastMic = micStatus;
     }
   }
 
-  private async syncStatus(status: VoiceStatus): Promise<void> {
-    if (this.lastStatus === status) return;
-    this.lastStatus = null;
+  /** Announce only the negotiated, still-live publisher on this transport. */
+  private async announce(): Promise<void> {
+    const publicationId = this.publicationId;
+    if (
+      !publicationId ||
+      this.announced ||
+      this.connectionUncertain ||
+      this.peer?.connectionState !== "connected"
+    )
+      return;
     await this.request(
-      { type: "voice.status", payload: { status } },
-      "voice.status.updated",
+      { type: "voice.publisher.connected", payload: { publicationId } },
+      "voice.publisher.connected.ack",
     );
-    this.lastStatus = status;
+    this.announced = true;
   }
 
   private async request<T extends VoiceReply["type"]>(
@@ -512,10 +536,10 @@ export class VoiceConnection {
       status: "RECONNECTING",
       voiceReference: this.view.voiceReference ?? reportError("voice", error),
     });
+    this.failurePending = true;
+    this.enqueue();
     if (this.retries >= this.dependencies.settings.maxVoiceRecoveryAttempts) {
-      this.failurePending = true;
       this.patch({ status: "FAILED" });
-      this.enqueue();
       return;
     }
     if (!this.available) return;
@@ -599,8 +623,7 @@ export class VoiceConnection {
 
   private closePeer(): void {
     this.resetAssignmentRetry();
-    if (this.recovery !== null) clearTimeout(this.recovery);
-    this.recovery = null;
+    if (this.stopped && this.recovery !== null) clearTimeout(this.recovery);
     const peer = this.peer;
     this.peer = null;
     peer?.close();
@@ -608,7 +631,7 @@ export class VoiceConnection {
     this.published = false;
     this.connectionUncertain = false;
     this.lastMic = null;
-    this.lastStatus = null;
+    this.announced = false;
     this.emit();
   }
 }

@@ -370,13 +370,13 @@ test("projects playback, video, voice and chat frames without extra notices", ()
   expect(store.getState().snapshot?.upload).toBeNull();
 
   sockets[0].deliver({
-    type: "voice.track.published",
+    type: "voice.publisher.available",
     payload: voiceSession,
   });
   expect(store.getState().snapshot?.voiceSessions).toEqual([voiceSession]);
 
   sockets[0].deliver({
-    type: "voice.participant.updated",
+    type: "voice.publisher.updated",
     payload: { ...voiceSession, micStatus: "UNMUTED", updatedAt: 11 },
   });
   expect(store.getState().snapshot?.voiceSessions[0]?.micStatus).toBe(
@@ -384,7 +384,7 @@ test("projects playback, video, voice and chat frames without extra notices", ()
   );
 
   sockets[0].deliver({
-    type: "voice.track.removed",
+    type: "voice.publisher.unavailable",
     payload: {
       ...voiceSession,
       publicationId: null,
@@ -392,7 +392,7 @@ test("projects playback, video, voice and chat frames without extra notices", ()
       updatedAt: 12,
     },
   });
-  expect(store.getState().snapshot?.voiceSessions[0]?.publicationId).toBeNull();
+  expect(store.getState().snapshot?.voiceSessions).toEqual([]);
 
   sockets[0].deliver({
     type: "chat.sent",
@@ -663,7 +663,7 @@ test("settles disposed commands as unavailable without sending", async () => {
     }),
   ).resolves.toEqual([null, "UNAVAILABLE"]);
   await expect(
-    session.sendVoice({ type: "voice.connect", payload: {} }),
+    session.sendVoice({ type: "voice.publisher.session.create", payload: {} }),
   ).resolves.toEqual([null, "UNAVAILABLE"]);
 
   expect(sockets[0].send).toHaveBeenCalledTimes(sendCount);

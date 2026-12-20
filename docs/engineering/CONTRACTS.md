@@ -77,25 +77,29 @@ Progress reports the published contiguous count and duration. The client may rep
 
 ## Voice (105)
 
-| Request                | Ack                           | Purpose                    |
-| ---------------------- | ----------------------------- | -------------------------- |
-| voice.connect          | voice.connected               | Initialize publisher       |
-| voice.publish          | voice.published               | Publish audio              |
-| voice.subscribe        | voice.subscribed              | Subscribe to audio         |
-| voice.renegotiate      | voice.renegotiated            | SDP renegotiation          |
-| voice.turn.credentials | voice.turn.credentials.issued | Temporary TURN credentials |
-| voice.mute             | voice.mute.updated            | Mic state                  |
-| voice.status           | voice.status.updated          | Voice connection state     |
+Commands and private replies use `{type, requestId, payload}`. The room derives the sender from the authenticated socket. Each creation reply identifies one attempt with a fresh server-assigned UUID. The publisher's UUID is also its SFU track name. Only the server knows the provider session IDs.
 
-Voice errors retain their stable code and request ID. For `UNAVAILABLE`, the message describes the known failure in safe language, including session state, timeouts, rate limits and rejected or invalid responses. Clients use the code for recovery. Provider details stay out of the socket response.
+| Request                         | Payload                                        | Reply                            | Reply payload        |
+| ------------------------------- | ---------------------------------------------- | -------------------------------- | -------------------- |
+| voice.turn.credentials          | `{}`                                           | voice.turn.credentials.issued    | `{iceServers}`       |
+| voice.publisher.session.create  | `{}`                                           | voice.publisher.session.created  | `{publicationId}`    |
+| voice.publisher.offer           | `{publicationId, mid, description}`            | voice.publisher.answer           | `{description}`      |
+| voice.publisher.connected       | `{publicationId}`                              | voice.publisher.connected.ack    | `{}`                 |
+| voice.publisher.mute            | `{publicationId, micStatus}`                   | voice.publisher.mute.updated     | Publisher summary    |
+| voice.publisher.session.close   | `{publicationId}`                              | voice.publisher.session.closed   | `{}`                 |
+| voice.subscriber.session.create | `{participantId, publicationId}`               | voice.subscriber.session.created | `{subscriptionId}`   |
+| voice.subscriber.offer.request  | `{publicationId, subscriptionId}`              | voice.subscriber.offer           | `{mid, description}` |
+| voice.subscriber.answer         | `{publicationId, subscriptionId, description}` | voice.subscriber.answer.accepted | `{}`                 |
+| voice.subscriber.connected      | `{publicationId, subscriptionId}`              | voice.subscriber.connected.ack   | `{}`                 |
+| voice.subscriber.session.close  | `{publicationId, subscriptionId}`              | voice.subscriber.session.closed  | `{}`                 |
 
-All voice commands carry a request ID. `voice.connect` and `voice.turn.credentials` accept an empty object. Connect creates or replaces only the microphone SFU session and returns the public voice summary. TURN returns `{iceServers}` to the requester only. Publish accepts `{mid, description}` with an offer for one sending audio track and returns `{description, session}` with an answer.
+The publisher offers one sending audio track. The SFU answers. Once the browser applies the answer and observes a connected transport, it reports connectivity for that publication. The room commits the transition before announcing availability. Repeated reports are safe and cannot reannounce the same publisher.
 
-Subscribe accepts `{participantId, publicationId, subscriptionId, remove}`. Each new receiver attempt uses a fresh UUID for subscriptionId. The server derives receiver identity from the socket, validates the publication and creates a dedicated SFU session. The client never sends a provider session ID. A fresh attempt replaces only the receiver for that publisher. A successful subscription returns `{mid, description}` with a receiving mid and SFU offer. Removal targets the exact attempt and returns a null payload even if superseded. A definitive provider rejection of a single subscription without an SDP offer receives `NOT_FOUND` and can be retried on a fresh receiver. An uncertain provider outcome receives `UNAVAILABLE` and requires replacement of that stream. The browser answers with `voice.renegotiate` (`{publicationId, subscriptionId, description}`, empty acknowledgement). The server consumes each answer slot before contacting the SFU, even when the response is lost. A stale answer cannot change a replacement session.
+A subscription targets the named participant's current connected publication. The SFU offers the receiving track. The browser answers on that peer and reports connectivity after answer acceptance. Consume the answer slot before contacting the SFU to prevent replay. A stale close or connectivity report cannot affect a replacement. Subscriber state remains private.
 
-Mute and status take `{micStatus}` and `{status}` respectively and return the updated public session. Mute and ordinary status assignments may be retried with the latest desired state after a lost acknowledgement. The client keeps the existing peer connection for these assignment retries. The client retries an unacknowledged terminal voice status when a room socket is available so the room can retire a failed publication.
+`voice.publisher.updated`, `voice.publisher.available` and `voice.publisher.unavailable` notify other participants. The public publisher summary carries `{participantId, publicationId, status, micStatus, updatedAt}`. The room snapshot uses the same projection in `voiceSessions`. Only connected publishers expose a non-null publication ID for subscription. Retiring a publisher removes its receivers. Speaking detection is client-only.
 
-Events: `voice.track.published`, `voice.track.removed`, and `voice.participant.updated` carry the public voice session `{participantId, publicationId, status, micStatus, updatedAt}`, with a null publication ID when no microphone is published. Snapshots carry the same projection. Provider session IDs and provider mids for other participants are not exposed. Speaking detection is client-only. Media flows directly to Cloudflare infrastructure. Voice frames allow up to 65,536 UTF-8 bytes for SDP; the chat and lifecycle limits are unchanged. See [VOICE.md](../specs/VOICE.md) for the provider exchange and failure semantics.
+Voice errors retain their stable code and request ID. For `UNAVAILABLE`, describe the known failure in safe language without provider details. A definitive track rejection without an offer can return `NOT_FOUND`. Replace only the affected stream after an uncertain SDP outcome. Voice frames allow up to 65,536 UTF-8 bytes for SDP. See [VOICE.md](../specs/VOICE.md) for provider and recovery semantics.
 
 ## Connection lifecycle (106)
 

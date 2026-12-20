@@ -222,10 +222,13 @@ function applyRoomFrame(
   onNotice: (notice: RoomSessionNotice) => void,
 ): void {
   switch (frame.type) {
-    case "voice.track.published":
-    case "voice.track.removed":
-    case "voice.participant.updated":
-      state.applyVoice(frame.payload);
+    case "voice.publisher.available":
+    case "voice.publisher.unavailable":
+    case "voice.publisher.updated":
+      state.applyVoice(
+        frame.payload,
+        frame.type === "voice.publisher.unavailable",
+      );
       return;
     case "participant.playback.updated":
       state.applyPosition(frame.payload);

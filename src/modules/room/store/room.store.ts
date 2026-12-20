@@ -47,7 +47,7 @@ export interface RoomState {
   applyMembership(event: MembershipEvent): void;
   applyChatMessage(message: ChatMessage): void;
   applyPosition(report: ParticipantPlayback): void;
-  applyVoice(session: VoiceSession): void;
+  applyVoice(session: VoiceSession, removed?: boolean): void;
   queueChat(message: NewChatMessage): void;
   failChat(clientMessageId: string): void;
   reset(): void;
@@ -117,7 +117,7 @@ export function createRoomStore(): StoreApi<RoomState> {
       ),
 
     // An event for a departed participant cannot restore their session.
-    applyVoice: (session) =>
+    applyVoice: (session, removed) =>
       set(({ snapshot }) => {
         if (
           !snapshot ||
@@ -131,7 +131,7 @@ export function createRoomStore(): StoreApi<RoomState> {
               ...snapshot.voiceSessions.filter(
                 ({ participantId }) => participantId !== session.participantId,
               ),
-              session,
+              ...(removed ? [] : [session]),
             ],
           },
         };

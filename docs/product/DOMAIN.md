@@ -4,16 +4,16 @@ Status: Confirmed domain requirements (decisions 60–69). This document defines
 
 ## 1. Entities and relationships
 
-| Entity               | Responsibility                                     | Ownership / cardinality             |
-| -------------------- | -------------------------------------------------- | ----------------------------------- |
-| Room                 | Lifecycle, expiry, host ownership                  | Aggregate root                      |
-| Participant          | Identity, membership, connectivity                 | Room: 0..many                       |
-| Chat Message         | Immutable participant-authored message             | Room: 0..many; participant: 0..many |
-| Video                | Selected media, metadata, availability             | Room: 0..1                          |
-| Upload               | Processing, transfer, progress and recovery        | Video: exactly 1                    |
-| Room Playback        | Authoritative playback intent and position         | Room: exactly 1                     |
-| Participant Playback | Actual local player state                          | Participant: 0..1                   |
-| Voice Session        | Voice connectivity, microphone and published track | Participant: 0..1                   |
+| Entity               | Responsibility                              | Ownership / cardinality             |
+| -------------------- | ------------------------------------------- | ----------------------------------- |
+| Room                 | Lifecycle, expiry, host ownership           | Aggregate root                      |
+| Participant          | Identity, membership, connectivity          | Room: 0..many                       |
+| Chat Message         | Immutable participant-authored message      | Room: 0..many; participant: 0..many |
+| Video                | Selected media, metadata, availability      | Room: 0..1                          |
+| Upload               | Processing, transfer, progress and recovery | Video: exactly 1                    |
+| Room Playback        | Authoritative playback intent and position  | Room: exactly 1                     |
+| Participant Playback | Actual local player state                   | Participant: 0..1                   |
+| Voice Session        | One sending or receiving transport          | Participant: 0..N                   |
 
 Host is a participant role, not an entity. There is no User entity or persistent cross-room identity. Invitations are derived from room IDs, not separate entities. System alerts are transient events, not chat entities. No child exists independently of its room. Departed participant records survive only for historical attribution. Participant playback and voice represent current state, not historical records.
 
@@ -96,14 +96,9 @@ When host disconnects, authoritative state remains and PLAYING position advances
 
 ## 8. Voice session
 
-One participant voice summary covers an optional microphone transport and a separate receiving transport for each remote publication. A receiver failure can affect only one speaker while other audio continues.
+A participant can publish one microphone and subscribe once to each other publisher. A publishing session becomes available when its negotiated WebRTC connection reaches connected and the room accepts the report. A receiving session belongs to the listener and references that exact publishing session. Replacing a publication retires its receivers. A receiver failure affects only that listener's connection to that speaker.
 
-| State        | Meaning                                             |
-| ------------ | --------------------------------------------------- |
-| CONNECTING   | Establishing voice                                  |
-| CONNECTED    | Operational                                         |
-| RECONNECTING | Recovery underway                                   |
-| FAILED       | Automatic recovery exhausted; manual retry required |
+A participant's row reflects the local publishing connection for self and the local receiving connection for each available speaker. Recovery and exhausted retry states belong to the affected browser stream. A listener can receive audio while capture is pending or unavailable.
 
 Microphone state is independent: UNAVAILABLE (permission denied/no usable input), MUTED (available but transmission disabled), UNMUTED (transmission enabled). Default unmuted subject to permission. Receive-only participation is supported. Muting does not terminate voice. Speaking activity is transient. Voice failure does not affect membership; mute preference survives same-instance reconnect. Leave/removal destroys voice session; room termination destroys all sessions. Voice is available independently of video.
 

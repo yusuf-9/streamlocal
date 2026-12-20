@@ -122,6 +122,29 @@ export const roomMigrations = [
       )`,
     ],
   },
+  {
+    version: 6,
+    statements: [
+      "DROP TABLE voice_subscriptions",
+      "DROP TABLE voice_sessions",
+      `CREATE TABLE voice_media_sessions (
+id TEXT PRIMARY KEY NOT NULL,
+participant_id TEXT NOT NULL REFERENCES participants(id),
+type TEXT NOT NULL CHECK(type IN ('PUBLISHER','SUBSCRIBER')),
+publisher_session_id TEXT REFERENCES voice_media_sessions(id),
+sfu_session_id TEXT NOT NULL,
+mid TEXT,
+status TEXT NOT NULL CHECK(status IN ('SESSION_CREATED','ALLOCATING','AWAITING_ANSWER','ANSWERING','CONNECTING','CONNECTED')),
+mic_status TEXT CHECK(mic_status IN ('UNAVAILABLE','MUTED','UNMUTED')),
+updated_at INTEGER NOT NULL,
+CHECK ((type='PUBLISHER' AND publisher_session_id IS NULL AND mic_status IS NOT NULL) OR
+(type='SUBSCRIBER' AND publisher_session_id IS NOT NULL AND mic_status IS NULL)),
+UNIQUE (participant_id,publisher_session_id)
+)`,
+      "CREATE UNIQUE INDEX voice_publisher ON voice_media_sessions(participant_id) WHERE type='PUBLISHER'",
+      "CREATE INDEX voice_receivers ON voice_media_sessions(publisher_session_id)",
+    ],
+  },
 ] as const;
 
 export const currentRoomSchemaVersion =

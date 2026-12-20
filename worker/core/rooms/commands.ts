@@ -121,13 +121,17 @@ export class RoomCommands {
       case "upload.complete":
         await this.handleUpload(context, message);
         break;
-      case "voice.connect":
-      case "voice.publish":
-      case "voice.subscribe":
-      case "voice.renegotiate":
+      case "voice.publisher.session.create":
+      case "voice.publisher.offer":
+      case "voice.publisher.connected":
+      case "voice.publisher.session.close":
+      case "voice.publisher.mute":
+      case "voice.subscriber.session.create":
+      case "voice.subscriber.offer.request":
+      case "voice.subscriber.answer":
+      case "voice.subscriber.connected":
+      case "voice.subscriber.session.close":
       case "voice.turn.credentials":
-      case "voice.mute":
-      case "voice.status":
         await this.handleVoice(context, message);
         break;
       default:

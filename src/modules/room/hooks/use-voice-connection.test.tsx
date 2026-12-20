@@ -132,7 +132,8 @@ function voiceView(overrides: Partial<VoiceView> = {}): VoiceView {
     audioBlocked: false,
     subscriptionUnavailable: false,
     published: true,
-    subscribedParticipantIds: new Set<string>(),
+    receivers: new Map(),
+    creatingSession: false,
     speaking: new Set<string>(),
     ...overrides,
   };
@@ -244,10 +245,13 @@ test("keeps the same voice connection when request and settings identities chang
   expect(instances).toHaveLength(1);
   expect(instances[0]?.dispose).not.toHaveBeenCalled();
   expect(instances[0]?.settings.maxVoiceRecoveryAttempts).toBe(5);
-  await instances[0]?.request({ type: "voice.connect", payload: {} });
+  await instances[0]?.request({
+    type: "voice.publisher.session.create",
+    payload: {},
+  });
   expect(firstRequest).not.toHaveBeenCalled();
   expect(nextRequest).toHaveBeenCalledWith({
-    type: "voice.connect",
+    type: "voice.publisher.session.create",
     payload: {},
   });
 });

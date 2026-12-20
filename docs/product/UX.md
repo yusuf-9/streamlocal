@@ -38,7 +38,9 @@ Player controls: play/pause, seek, current position and available duration, volu
 
 ## 4. Participant list
 
-Each entry shows display name, host/self labels where applicable, connection status, microphone status, voice status, speaking indicator, playback timestamp and playback status (playing, paused, buffering or ended when applicable). Voice status is Connecting, Publishing, Subscribing, Connected, Reconnecting or Unavailable, so a participant is not labelled connected before local audio is published or remote audio is subscribed. Host first, others in admission order. Disconnected participants remain visible with reduced opacity and a reconnecting label. Count includes disconnected participants within grace. Extrapolate timestamps locally between server updates while appropriate; disconnected participants retain last known position. No context menus or moderation controls.
+Each entry shows display name, host/self labels where applicable, connection status, microphone status, voice status, speaking indicator, playback timestamp and playback status (playing, paused, buffering or ended when applicable). The self row shows microphone publication progress. Remote rows wait for the speaker's publication, then show the viewer's own subscription progress, connectivity or failure. Two viewers can see different states for the same speaker. An SDP answer or track attachment alone cannot show a connected peer. Keep the microphone indicator independent of the receiver's connection.
+
+Host first, others in admission order. Disconnected participants remain visible with reduced opacity and a reconnecting label. Count includes disconnected participants within grace. Extrapolate timestamps locally between server updates while appropriate; disconnected participants retain last known position. No context menus or moderation controls.
 
 ## 5. Chat
 
