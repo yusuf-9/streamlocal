@@ -4,6 +4,10 @@
   "version": "0.1.23",
   "type": "module",
   "scripts": {
+    "infra:plan:dev": "node infrastructure/terraform.mjs development plan",
+    "infra:apply:dev": "node infrastructure/terraform.mjs development apply",
+    "infra:plan:prod": "node infrastructure/terraform.mjs production plan",
+    "infra:apply:prod": "node infrastructure/terraform.mjs production apply",
     "dev": "CLOUDFLARE_ENV=development vite",
     "build": "tsc -b && vite build && vite build --config vite.prerender.config.ts && node dist/prerender/prerender.js",
     "preview": "vite preview",

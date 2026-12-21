@@ -1,6 +1,6 @@
 resource "cloudflare_r2_bucket" "media" {
   account_id = var.account_id
-  name       = "streamlocal-prod"
+  name       = local.development ? "streamlocal-test" : "streamlocal-prod"
   lifecycle {
     prevent_destroy = true
   }
@@ -11,7 +11,7 @@ resource "cloudflare_r2_bucket_cors" "media" {
   bucket_name = cloudflare_r2_bucket.media.name
   rules = [{
     allowed = {
-      origins = ["https://${var.hostname}"]
+      origins = local.development ? [for host in local.local_hosts : "http://${host}:5173"] : ["https://${var.hostname}"]
       methods = ["GET", "PUT"]
       headers = ["Content-Type", "Cache-Control", "Range", "Authorization"]
     }

@@ -137,3 +137,7 @@ Owner amendment to OQ-20 on 2026-12-21. Reuse the Cloudflare user token for Terr
 ## Production Realtime provisioning — 2026-12-21
 
 The owner requested replacing the production SFU application and TURN key under ADR 0008. Terraform manages both resources. After a successful apply the helper synchronizes their four credentials into the private production environment file. Worker deployment remains manual. Development resources remain separate.
+
+## Development infrastructure — 2026-12-21
+
+The owner requested separate Terraform runs for local development and production under ADR 0008. Each uses a separate remote state key and local backend cache. Development provisioning synchronizes development D1 and Turnstile settings and preserves the existing external voice pair by default. Fresh accounts may opt into Terraform-managed development voice. Production deployments and database migrations remain manual.

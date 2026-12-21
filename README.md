@@ -65,11 +65,10 @@ From the repository root:
 ```bash
 npm ci
 npx playwright install chromium
-cp .dev.vars.example .dev.vars
-npm run dev
+cp -n .dev.vars.example .dev.vars
 ```
 
-Fill in `.dev.vars` with development credentials, set the development Turnstile site key and bucket name in `wrangler.jsonc`, and copy `.dev.vars.example` values from your Cloudflare dashboard. Local Wrangler emulates Worker bindings including R2, while browser requests signed for R2 reach the configured remote bucket. Check remote storage after manual tests.
+Follow the [development Terraform setup](infrastructure/README.md#local-development) for `npm run infra:apply:dev`, the remaining development credentials and D1 migrations. Alternatively, provision manually and fill in `.dev.vars` and the development bindings in `wrangler.jsonc`. Then run `npm run dev`. Local Wrangler emulates Worker bindings including R2, while browser requests signed for R2 reach the configured remote bucket. Check remote storage after manual tests.
 
 Open the app at [http://localhost:5173](http://localhost:5173). Automated tests use provider fixtures and do not need credentials.
 

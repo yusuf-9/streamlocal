@@ -1,4 +1,6 @@
 import process from "node:process";
+import { join } from "node:path";
+import { developmentBindings } from "./development-bindings.mjs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -41,10 +43,10 @@ const voiceKeys = [
  * Keep comments and unrelated secrets intact. Reject malformed credentials
  * before writing anything, including values that could add dotenv entries.
  */
-export function updateRealtime(source, values) {
+function updateSecrets(source, values, keys) {
   const newline = source.includes("\r\n") ? "\r\n" : "\n";
   let next = source;
-  for (const name of voiceKeys) {
+  for (const name of keys) {
     const value = values?.[name];
     if (typeof value !== "string" || !/^[A-Za-z0-9_+.=/~-]+$/.test(value))
       throw new Error("Invalid " + name);
@@ -61,21 +63,41 @@ export function updateRealtime(source, values) {
   const before = parseEnv(source),
     after = parseEnv(next);
   if (
-    voiceKeys.some((name) => after[name] !== values[name]) ||
+    keys.some((name) => after[name] !== values[name]) ||
     Object.keys({ ...before, ...after }).some(
-      (name) => !voiceKeys.includes(name) && before[name] !== after[name],
+      (name) => !keys.includes(name) && before[name] !== after[name],
     )
   )
-    throw new Error("Unexpected production environment changes.");
+    throw new Error("Unexpected environment changes.");
   return next;
+}
+
+/**
+ * Synchronize the full voice pair together to avoid mixing old and new IDs.
+ */
+export function updateRealtime(source, values) {
+  return updateSecrets(source, values, voiceKeys);
+}
+
+/**
+ * An externally managed development voice pair has no Terraform output.
+ * Preserve it while rotating the development widget secret.
+ */
+export function updateDevelopment(source, outputs) {
+  const voice = outputs.realtime_credentials?.value;
+  return updateSecrets(
+    voice ? updateRealtime(source, voice) : source,
+    { TURNSTILE_SECRET_KEY: outputs.turnstile_secret?.value },
+    ["TURNSTILE_SECRET_KEY"],
+  );
 }
 
 /**
  * Cloudflare provider 5.30.0 stores the generated SFU identifier as uid,
  * but its read and delete operations require app_id. Only fill that missing
- * field for this stack's single production app. Never override another ID.
+ * field for the selected environment's app. Never override another ID.
  */
-export function normalizeSfuId(state) {
+export function normalizeSfuId(state, environment = "production") {
   const resource = state.resources.find(
     (r) =>
       !r.module &&
@@ -83,17 +105,20 @@ export function normalizeSfuId(state) {
       r.type === "cloudflare_calls_sfu_app" &&
       r.name === "voice",
   );
-  if (!resource) return false;
+  if (!resource || resource.instances.length === 0) return false;
   const attributes = resource.instances[0]?.attributes;
   if (
     resource.instances.length !== 1 ||
-    attributes?.name !== "streamlocal-prod" ||
+    attributes?.name !==
+      (environment === "development"
+        ? "streamlocal-dev"
+        : "streamlocal-prod") ||
     state.outputs?.realtime_credentials?.value?.REALTIME_SFU_APP_ID !==
       attributes.uid ||
     !/^[0-9a-f]{32}$/i.test(attributes.uid) ||
     (attributes.app_id != null && attributes.app_id !== attributes.uid)
   )
-    throw new Error("SFU identity mismatch. Inspect the production state.");
+    throw new Error("SFU identity mismatch. Inspect the selected state.");
   if (attributes.app_id === attributes.uid) return false;
   attributes.app_id = attributes.uid;
   return true;
@@ -103,7 +128,7 @@ export function normalizeSfuId(state) {
  * Keep state in memory and let Terraform enforce backend locking and lineage
  * checks. Never force a write if the remote state changes during the repair.
  */
-function readRealtimeCredentials(env) {
+function readOutputs(env, environment) {
   const options = {
     cwd: import.meta.dirname,
     env,
@@ -113,8 +138,16 @@ function readRealtimeCredentials(env) {
   const pull = spawnSync("terraform", ["state", "pull"], options);
   if (pull.status !== 0) throw new Error("Failed to read Terraform state.");
   const state = JSON.parse(pull.stdout);
-  const credentials = state.outputs?.realtime_credentials?.value;
-  if (!normalizeSfuId(state)) return credentials;
+  const database = state.resources.find(
+    (r) =>
+      r.type === "cloudflare_d1_database" && r.name === "errors" && !r.module,
+  );
+  if (
+    database?.instances[0]?.attributes?.name !==
+    "streamlocal-errors-" + environment
+  )
+    throw new Error("Wrong or incomplete Terraform state for " + environment);
+  if (!normalizeSfuId(state, environment)) return state.outputs;
   state.serial += 1;
   const write = spawnSync("terraform", ["state", "push", "-"], {
     ...options,
@@ -124,33 +157,84 @@ function readRealtimeCredentials(env) {
     throw new Error(
       "Failed to save SFU lookup ID. Inspect remote state before retrying.",
     );
-  return credentials;
+  return state.outputs;
 }
 
 /**
- * Capture sensitive output through a pipe. A failed read or validation leaves
- * production unchanged. Rename a private file on the same filesystem atomically.
+ * Validate the selected state and both edits before replacing either file.
+ * Only public values are ever passed to the Wrangler configuration editor.
  */
-function syncRealtime(env) {
-  const values = readRealtimeCredentials(env);
-  const file = new URL("../.env.production", import.meta.url);
-  const next = updateRealtime(
-    existsSync(file) ? readFileSync(file, "utf8") : "",
-    values,
-  );
+function syncEnvironment(env, environment) {
+  const outputs = readOutputs(env, environment);
+  const development = environment === "development";
+  const name = development ? ".dev.vars" : ".env.production";
+  const file = new URL("../" + name, import.meta.url);
+  const source = existsSync(file) ? readFileSync(file, "utf8") : "";
+  const next = development
+    ? updateDevelopment(source, outputs)
+    : updateRealtime(source, outputs.realtime_credentials?.value);
+  const config = new URL("../wrangler.jsonc", import.meta.url);
+  const bindings = development
+    ? developmentBindings(
+        readFileSync(config, "utf8"),
+        outputs.client_errors_database_id?.value,
+        outputs.turnstile_site_key?.value,
+      )
+    : null;
   const directory = mkdtempSync(
     new URL("../.env.terraform.tmp-", import.meta.url),
   );
   try {
-    const temporary = directory + "/production";
+    const temporary = join(directory, "credentials");
     writeFileSync(temporary, next, { mode: 0o600, flag: "wx" });
+    if (bindings) {
+      const publicFile = join(directory, "wrangler.jsonc");
+      writeFileSync(publicFile, bindings);
+      renameSync(publicFile, config);
+    }
     renameSync(temporary, file);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
   process.stdout.write(
-    "Synchronized four Realtime credentials in .env.production.\n",
+    "Synchronized " +
+      name +
+      (development ? " and development Wrangler bindings" : "") +
+      ".\n",
   );
+}
+
+function runCommand(args, env, stdout = "inherit") {
+  const child = spawnSync("terraform", args, {
+    cwd: import.meta.dirname,
+    env,
+    stdio: ["inherit", stdout, "inherit"],
+  });
+  if (child.error) throw child.error;
+  process.exitCode = child.status ?? 1;
+  return child.status === 0;
+}
+
+/**
+ * Select the backend key and CLI inputs together. Each environment caches
+ * its own backend metadata even when both run from the same checkout.
+ */
+export function selectTarget(args) {
+  const named = ["development", "production"].includes(args[0]);
+  const environment = named ? args[0] : "production";
+  const [command, ...flags] = named ? args.slice(1) : args;
+  if (!command) throw new Error("Specify a Terraform command.");
+  const init = [
+    "init",
+    "-reconfigure",
+    "-backend-config=backend.hcl",
+    "-backend-config=key=" + environment + "/terraform.tfstate",
+  ];
+  const commandArgs = [command, ...flags];
+  if (["plan", "apply", "destroy", "refresh"].includes(command)) {
+    commandArgs.push("-var=environment=" + environment);
+  }
+  return { environment, init, commandArgs };
 }
 
 async function runTerraform() {
@@ -178,22 +262,23 @@ async function runTerraform() {
     ...backendCredentials(token, result),
   };
   delete env.AWS_SESSION_TOKEN;
-  if (process.argv[2] === "sync-realtime") return syncRealtime(env);
-  const child = spawnSync("terraform", process.argv.slice(2), {
-    cwd: import.meta.dirname,
-    env,
-    stdio: "inherit",
-  });
-  if (child.error) throw child.error;
-  process.exitCode = child.status ?? 1;
+  const { environment, init, commandArgs } = selectTarget(
+    process.argv.slice(2),
+  );
+  const [command, ...flags] = commandArgs;
+  env.TF_DATA_DIR = join(import.meta.dirname, ".terraform", environment);
+  env.TF_WORKSPACE = "default";
+  // Reserve stdout for the requested command, including machine-readable output.
+  if (!runCommand(init, env, 2) || command === "init") return;
+  if (command === "sync-realtime" || command === "sync")
+    return syncEnvironment(env, environment);
+  if (!runCommand(commandArgs, env)) return;
   if (
-    child.status === 0 &&
-    process.argv[2] === "apply" &&
-    !process.argv.includes("-destroy") &&
-    !process.argv.includes("-help") &&
-    !process.argv.includes("--help")
-  )
-    syncRealtime(env);
+    command === "apply" &&
+    !flags.some((flag) => ["-destroy", "-help", "--help"].includes(flag))
+  ) {
+    syncEnvironment(env, environment);
+  }
 }
 
 if (

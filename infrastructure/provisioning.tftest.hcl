@@ -48,7 +48,44 @@ run "production_voice" {
     hostname   = "streamlocal.example.com"
   }
   assert {
-    condition     = cloudflare_calls_sfu_app.voice.name == "streamlocal-prod" && cloudflare_calls_turn_app.voice.name == "streamlocal-prod"
+    condition     = cloudflare_calls_sfu_app.voice[0].name == "streamlocal-prod" && cloudflare_calls_turn_app.voice[0].name == "streamlocal-prod"
     error_message = "Voice resources must be dedicated to production."
+  }
+}
+
+run "local_development" {
+  command = plan
+  variables {
+    account_id  = "00000000000000000000000000000000"
+    hostname    = "production.example.com"
+    environment = "development"
+  }
+  assert {
+    condition = (
+      cloudflare_d1_database.errors.name == "streamlocal-errors-development" &&
+      cloudflare_r2_bucket.media.name == "streamlocal-test" &&
+      cloudflare_turnstile_widget.app.name == "streamlocal-dev" &&
+      toset(cloudflare_turnstile_widget.app.domains) == toset(["localhost", "127.0.0.1"]) &&
+      toset(cloudflare_r2_bucket_cors.media.rules[0].allowed.origins) == toset(["http://localhost:5173", "http://127.0.0.1:5173"])
+    )
+    error_message = "Development resources and origins must be isolated from production."
+  }
+  assert {
+    condition     = length(cloudflare_calls_sfu_app.voice) == 0 && length(cloudflare_calls_turn_app.voice) == 0
+    error_message = "Reuse the existing development voice pair by default."
+  }
+}
+
+run "fresh_development_voice" {
+  command = plan
+  variables {
+    account_id                  = "00000000000000000000000000000000"
+    hostname                    = "production.example.com"
+    environment                 = "development"
+    manage_development_realtime = true
+  }
+  assert {
+    condition     = cloudflare_calls_sfu_app.voice[0].name == "streamlocal-dev" && cloudflare_calls_turn_app.voice[0].name == "streamlocal-dev"
+    error_message = "New development accounts can opt into a dedicated voice pair."
   }
 }

@@ -5,7 +5,7 @@
     {
       "binding": "CLIENT_ERRORS",
       "database_name": "streamlocal-errors-development",
-      "database_id": "37a5a5f5-366d-45cb-bef5-cc4e34ff91a0",
+      "database_id": "d01ba71e-b2ac-498c-8571-906b0f8ae3ea",
     },
   ],
   "main": "./worker/index.ts",
@@ -77,12 +77,12 @@
         {
           "binding": "CLIENT_ERRORS",
           "database_name": "streamlocal-errors-development",
-          "database_id": "37a5a5f5-366d-45cb-bef5-cc4e34ff91a0",
+          "database_id": "d01ba71e-b2ac-498c-8571-906b0f8ae3ea",
         },
       ],
       "vars": {
         "APP_SETTINGS": {
-          "TURNSTILE_SITE_KEY": "0x4AAAAAAGpfCTERCByMIkJk",
+          "TURNSTILE_SITE_KEY": "0x4AAAAAAG69f8qxcirFt-VW",
         },
       },
       "durable_objects": {

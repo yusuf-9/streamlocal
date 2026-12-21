@@ -1,3 +1,25 @@
+variable "environment" {
+  type    = string
+  default = "production"
+
+  validation {
+    condition     = contains(["development", "production"], var.environment)
+    error_message = "Select development or production."
+  }
+}
+
+variable "manage_development_realtime" {
+  type        = bool
+  default     = false
+  description = "Create a new development SFU app and TURN key instead of using the existing pair in .dev.vars."
+}
+
+locals {
+  development  = var.environment == "development"
+  service_name = local.development ? "streamlocal-dev" : "streamlocal-prod"
+  local_hosts  = ["localhost", "127.0.0.1"]
+}
+
 variable "account_id" {
   type = string
   validation {
@@ -16,7 +38,7 @@ variable "hostname" {
 
 resource "cloudflare_d1_database" "errors" {
   account_id = var.account_id
-  name       = "streamlocal-errors-production"
+  name       = "streamlocal-errors-${var.environment}"
   lifecycle {
     prevent_destroy = true
   }
@@ -24,9 +46,9 @@ resource "cloudflare_d1_database" "errors" {
 
 resource "cloudflare_turnstile_widget" "app" {
   account_id = var.account_id
-  name       = "streamlocal-prod"
+  name       = local.service_name
   mode       = "managed"
-  domains    = [var.hostname]
+  domains    = local.development ? local.local_hosts : [var.hostname]
 }
 
 output "client_errors_database_id" {
@@ -35,4 +57,9 @@ output "client_errors_database_id" {
 
 output "turnstile_site_key" {
   value = cloudflare_turnstile_widget.app.sitekey
+}
+
+output "turnstile_secret" {
+  sensitive = true
+  value     = local.development ? cloudflare_turnstile_widget.app.secret : null
 }
