@@ -159,7 +159,10 @@ export class PlaybackSession {
     if (type === "playback.seek") this.patchView({ position: positionSeconds });
     if (this.isHost() && !(this.view.blocked && type === "playback.play")) {
       if (this.context.connected)
-        this.options.send({ type, payload: { positionSeconds } });
+        this.options.send({
+          type,
+          payload: { videoId: this.context.video.id, positionSeconds },
+        });
       return;
     }
     this.apply(
@@ -278,7 +281,11 @@ export class PlaybackSession {
     if (!context.connected) return;
     this.options.send({
       type: "playback.position",
-      payload: { status, positionSeconds: this.clamp(media.currentTime) },
+      payload: {
+        videoId: context.video.id,
+        status,
+        positionSeconds: this.clamp(media.currentTime),
+      },
     });
   };
 
@@ -295,7 +302,7 @@ export class PlaybackSession {
     if (this.isHost() && context.connected)
       this.options.send({
         type: "playback.end",
-        payload: { positionSeconds: this.limit() },
+        payload: { videoId: context.video.id, positionSeconds: this.limit() },
       });
     this.report();
   };

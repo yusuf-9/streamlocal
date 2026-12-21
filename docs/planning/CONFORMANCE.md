@@ -149,7 +149,7 @@ The rows below record M0 evidence and the scope of later work. For later milesto
 | Contiguous published prefix; no playlist gaps                   | VIDEO §110                    | Conforms. Out-of-order completion waits for the gap before publishing progress.                                                                         | M3     | Out-of-order test                             |
 | Initial threshold 60s or completion                             | VIDEO §112                    | Conforms. Workerd verified exactly one start at 60 seconds or short-video completion.                                                                   | M3     | Clock test                                    |
 | Client-trusted completion; no R2 verification                   | VIDEO §115, DECISIONS 115     | Conforms. Workerd completes an authorized short video without existing R2 objects.                                                                      | M3     | Code/test audit                               |
-| Discard with confirmation, reset, cleanup and upload block      | VIDEO §119                    | Conforms. Chromium confirms discard, and durable cleanup blocks a new upload until deletion.                                                            | M3     | Integration/E2E test                          |
+| Discard with immediate replacement and independent cleanup      | VIDEO §119                    | Conforms. Local Workerd verified that a replacement survives cleanup of the retired video.                                                              | M3     | Integration/E2E test                          |
 | Interrupted upload retained; host transfer keep/discard         | DOMAIN §5, VIDEO §113         | Conforms. Workerd verifies successor retention and discard rights and rejects successor resume.                                                         | M3     | Recovery test                                 |
 | 2 GB decimal default, configurable                              | VIDEO §121, SECURITY §141     | Conforms. Client and Worker validate the configurable decimal source limit.                                                                             | M0/M3  | Config and M3 boundary tests                  |
 | Single stable `playlist.m3u8`, EVENT → VOD in place             | VIDEO §111, OQ-03             | Conforms. Chromium refreshed EVENT at the Worker URL and played through the final VOD update.                                                           | M3     | Playlist test                                 |
@@ -254,7 +254,7 @@ Verified on `fix/remove-r2-if-match` with Node 24.24.0, local Workerd, and Chrom
 
 - Chromium completed the silent MP4 fixture without an `If-Match` request header. Workerd verified that the grant signs only `host`, carries no ETags, and creates no R2 objects.
 - A local browser smoke run routed the same fixture's three PUTs to Wrangler's local S3 endpoint using loopback signatures. Init, segment, and final playlist PUTs all returned HTTP 200. The stored playlist ended with `ENDLIST`. After ending the room, all three objects returned HTTP 404.
-- The Workerd discard test verified immediate deletion, rejection of further authorization and a new upload, and deletion of simulated late media by the delayed sweep after eviction. The successor test verified retry after a cleanup failure.
+- Before ADR 0007, the Workerd discard test verified immediate deletion, rejection of further authorization and a new upload, and deletion of simulated late media by the delayed sweep after eviction. The successor test verified retry after a cleanup failure.
 - The deployed browser origin, bucket CORS policy and lifecycle expiry backstop remain unverified for the amended upload path.
 
 ## M4 local acceptance — 2026-12-15
@@ -482,3 +482,11 @@ the local tracks.mkv fixture and simulated viewports. Seek into the first cue,
 enable subtitles, rotate to landscape fullscreen and let the toolbar fade.
 The portrait toolbar fit on one line. The Hello cue moved down while the
 picture and side bars stayed fixed. Physical phones were not exercised.
+
+## Independent video cleanup — 2026-12-21
+
+M3.8, M4 playback and M6.4 retain their status under [ADR 0007](../adr/0007-independent-video-cleanup.md). On Linux with Node 24.24.0 and local Workerd, the replacement regression failed before implementation and passed after the active slot was separated from storage cleanup. In Chromium with one Playwright worker, the host backed out of the confirmation dialog, confirmed discard on the next attempt and started a second upload while storage requests were held.
+
+Manual acceptance steps for a host and viewer on the same local build are to start playback from a partial upload, confirm discard, check that both players reset, and upload a replacement. Check that playback continues after the former video's sweep. These two-person steps remain unverified manually. See OQ-02 for the production storage limitation.
+
+Focused checks ran serially with one worker. Vitest passed 245 room, contract and Worker unit tests and 50 lifecycle, persistence and runtime integration tests. The latter exercised schema 7 migration with active and discarded uploads, unique active ownership, staggered sweeps, late writes, stale commands, media access and room termination. The focused Chromium discard test passed. Typecheck and lint passed.

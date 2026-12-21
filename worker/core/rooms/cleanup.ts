@@ -21,7 +21,7 @@ export function cleanupRetryAt(now: number, attempts: number): number {
 
 /**
  * Runs durable cleanup one task at a time. The lifecycle coordinator owns
- * alarms and final purge. Discard completion is published only after commit.
+ * alarms and final purge. Cleanup never changes active playback.
  */
 export class RoomCleanup {
   constructor(
@@ -31,7 +31,6 @@ export class RoomCleanup {
     private readonly clock: () => number,
     private readonly retireVoice: (now: number) => void,
     private readonly hasVoiceOperations: () => boolean,
-    private readonly discarded: (id: string) => void,
   ) {}
 
   /**
@@ -63,11 +62,11 @@ export class RoomCleanup {
   async run(): Promise<void> {
     if (this.hasVoiceOperations()) return;
     for (const task of this.tasks.due(this.clock())) {
-      let result: "retry" | "done" | { discarded: string };
+      let result: "retry" | "done";
       try {
         result =
           task.type === "R2_PREFIX"
-            ? await this.deletePrefix(task.id, task.identifier)
+            ? await this.deletePrefix(task)
             : await this.closeVoice(task.id, voiceLocator(task.identifier));
       } catch (error: unknown) {
         // Provider failures are typed results. Journal errors leave a durable
@@ -78,8 +77,6 @@ export class RoomCleanup {
         continue;
       }
       if (result === "retry") this.retry(task);
-      else if (result !== "done" && this.rooms.findRoom()?.status === "ACTIVE")
-        this.discarded(result.discarded);
     }
   }
 
@@ -87,28 +84,23 @@ export class RoomCleanup {
     this.tasks.retry(task.id, cleanupRetryAt(this.clock(), task.attempts));
   }
 
-  private async deletePrefix(
-    id: string,
-    prefix: string,
-  ): Promise<"retry" | "done" | { discarded: string }> {
-    const [, failure] = await this.providers.delete(prefix);
+  private async deletePrefix({
+    id,
+    identifier,
+    videoId,
+  }: CleanupTask): Promise<"retry" | "done"> {
+    const startedAt = this.clock();
+    const [, failure] = await this.providers.delete(identifier);
     if (failure) return "retry";
-    const upload = this.tasks.upload();
-    if (upload?.sweep && upload.sweep > this.clock()) {
-      this.tasks.scheduleSweep(id, upload.sweep);
+    const deadline = this.tasks.sweep(videoId);
+    if (deadline && deadline > startedAt) {
+      this.tasks.scheduleSweep(id, deadline);
       return "done";
     }
-    if (
-      upload?.status === "DISCARDING" &&
-      prefix.endsWith("/videos/" + upload.id + "/")
-    ) {
-      this.rooms.transact(() => {
-        this.tasks.removeVideo(upload.id);
-        this.tasks.complete(id);
-      });
-      return { discarded: upload.id };
-    }
-    this.tasks.complete(id);
+    this.rooms.transact(() => {
+      this.tasks.complete(id);
+      if (videoId) this.tasks.removeVideo(videoId);
+    });
     return "done";
   }
 

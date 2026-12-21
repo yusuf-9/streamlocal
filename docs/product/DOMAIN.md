@@ -9,7 +9,7 @@ Status: Confirmed domain requirements (decisions 60–69). This document defines
 | Room                 | Lifecycle, expiry, host ownership           | Aggregate root                      |
 | Participant          | Identity, membership, connectivity          | Room: 0..many                       |
 | Chat Message         | Immutable participant-authored message      | Room: 0..many; participant: 0..many |
-| Video                | Selected media, metadata, availability      | Room: 0..1                          |
+| Video                | Selected media, metadata, availability      | Room: 0..1 active, 0..many retiring |
 | Upload               | Processing, transfer, progress and recovery | Video: exactly 1                    |
 | Room Playback        | Authoritative playback intent and position  | Room: exactly 1                     |
 | Participant Playback | Actual local player state                   | Participant: 0..1                   |
@@ -62,9 +62,9 @@ Identity is scoped to the current browser tab's stored admission. The JWT lives 
 | COMPLETED   | All selected media successfully uploaded                    |
 | DISCARDING  | Processing/transfer stopped; associated media being deleted |
 
-Processing and uploading may overlap. Normal progression is PROCESSING → UPLOADING → COMPLETED; interruption may occur during processing or uploading. Recovery returns to the applicable processing/uploading phase, only by the original host application instance while it still holds ownership. Successfully uploaded segments are retained on recovery. Host succession does not discard media; successor may retain available media or discard it, but cannot resume the former host's local upload.
+Segmentation completes before transfer begins. Normal progression is PROCESSING → UPLOADING → COMPLETED; interruption may occur during processing or uploading. Recovery returns to the applicable processing/uploading phase, only by the original host application instance while it still holds ownership. Successfully uploaded segments are retained on recovery. Host succession does not discard media; successor may retain available media or discard it, but cannot resume the former host's local upload.
 
-Cancellation of incomplete upload equals discard and requires confirmation. Discard stops playback for everyone immediately, deletes associated media and removes video/upload entities, resetting playback to IDLE. New upload is blocked until cleanup completes. COMPLETED cannot be discarded or replaced. Room termination overrides all upload states.
+Cancellation of incomplete upload equals discard and requires confirmation. Discard immediately resets playback to IDLE and retires the active video. The host may upload another video as soon as discard commits. The room retains the discarded video and upload until their background cleanup succeeds. COMPLETED cannot be discarded or replaced. Room termination overrides all upload states.
 
 Selected media consists of one video track, one audio track if present, and optionally one embedded subtitle track. If multiple tracks exist, host selects before processing; audio cannot be omitted if present. Audio-less files accepted; video-less files rejected. Unsupported unselected tracks do not invalidate compatible selected tracks. No changes after upload begins. Video/audio must be stream-copied, not transcoded.
 
@@ -78,7 +78,7 @@ Selected media consists of one video track, one audio track if present, and opti
 - Available duration is monotonic within an upload; interruption does not reduce it.
 - Availability begins when initial buffering threshold is reached or upload completes, whichever occurs first. Server initiates playback for all.
 - Seek is restricted to available duration; reaching incomplete frontier buffers rather than ends playback.
-- Discard removes entity; fully available video survives until room termination.
+- Discard removes the video from the active room view; fully available video survives until room termination.
 
 ## 7. Playback
 

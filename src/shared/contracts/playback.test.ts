@@ -3,11 +3,16 @@ import { parseClientFrame } from "./realtime";
 it("keeps participant reports uncorrelated, unversioned and identity free", () => {
   const report = {
     type: "playback.position",
-    payload: { positionSeconds: 1, status: "BUFFERING" },
+    payload: {
+      videoId: crypto.randomUUID(),
+      positionSeconds: 1,
+      status: "BUFFERING",
+    },
   };
   const valid = (frame: unknown) => parseClientFrame(JSON.stringify(frame)).ok;
   expect(valid(report)).toBe(true);
   for (const extra of [
+    { videoId: undefined },
     { version: 1 },
     { participantId: crypto.randomUUID() },
     { timestamp: 12 },

@@ -564,3 +564,43 @@ test("does not show arbitrary browser exception text when checking codecs", asyn
   controller.start();
   expect(latest().message).toBe("Choose a supported file.");
 });
+
+test.each(["accepted", "failed"])(
+  "rejoining without an active video releases the old job and ignores a late %s discard reply",
+  async (result) => {
+    vi.stubGlobal("MediaSource", { isTypeSupported: () => true });
+    const pending = deferred<Result<UploadReply, ErrorCode>>();
+    const job = jobFake();
+    const { controller, latest, setSnapshot } = setup({
+      jobs: [job],
+      send: () => pending.promise,
+    });
+    await controller.inspect(new File(["a"], "first.mp4"));
+    controller.start();
+    setSnapshot(uploadingSnapshot());
+    const discard = controller.discard();
+    setSnapshot(snapshot());
+    expect(job.dispose).toHaveBeenCalled();
+    expect(latest().cancelling).toBeUndefined();
+    await controller.inspect(new File(["b"], "second.mp4"));
+    expect(latest().source?.fileName).toBe("second.mp4");
+    const replacement = latest();
+    pending.resolve(
+      result === "accepted"
+        ? [
+            {
+              type: "upload.discard.accepted",
+              requestId: "old-discard",
+              payload: {
+                videoId,
+                playback: { status: "IDLE", positionSeconds: 0, updatedAt: 12 },
+              },
+            },
+            null,
+          ]
+        : [null, "UNAVAILABLE"],
+    );
+    await discard;
+    expect(latest()).toEqual(replacement);
+  },
+);

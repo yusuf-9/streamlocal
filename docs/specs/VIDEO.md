@@ -40,7 +40,7 @@ Trust authorized client's completion report; atomically mark upload COMPLETED an
 
 ## Discard and cancellation (119, 123)
 
-Host confirms cancellation/discard before completion. Terminate FFmpeg worker during segmentation or abort outstanding HTTP uploads and stop scheduling during upload. Server marks DISCARDING, rejects further authorization, resets playback for everyone, and deletes R2 video prefix. Account for outstanding signed PUTs using the delayed sweep and bucket lifecycle rule described under upload authorization. Retry failed cleanup via alarms. Delete video/upload records after cleanup; only then allow new upload. Release browser resources. Chat, voice and membership unaffected. Completed video cannot be discarded. No manual pause/resume upload controls.
+Host confirms cancellation/discard before completion. Terminate FFmpeg worker during segmentation or abort outstanding HTTP uploads and stop scheduling during upload. In one transaction the server marks the active video and upload DISCARDING, queues deletion of that video’s R2 prefix and resets room playback. Reject media and upload requests for that ID. Clear participant playback reports and notify everyone immediately after commit. A replacement can start immediately. Account for outstanding signed PUTs using the delayed sweep and bucket lifecycle rule described under upload authorization. Retry failed cleanup via alarms. Retain each retired video, its upload and the cleanup task until its own final deletion succeeds. Cleanup completion must not change active playback or authorization. Release browser resources. Chat, voice and membership unaffected. Completed video cannot be discarded. No manual pause/resume upload controls.
 
 ## Configuration (121)
 
@@ -84,7 +84,7 @@ Isolate failures to affected participant/feature. Viewer failures never alter au
 - Server starts playback once at threshold, including host as recipient.
 - Independent viewer controls and buffering do not change room state.
 - Interrupted uploads retain playable media and retry without repeating successful segments.
-- Completion trusts client report; discard resets playback and prevents new upload until cleanup completes.
+- Completion trusts client report; discard resets playback and allows immediate replacement during cleanup, including retries.
 - Late join/reconnect follows snapshot rules; subtitle failure and video failure do not disrupt chat or voice.
 - Default 2 GB limit is configurable and enforced consistently.
 

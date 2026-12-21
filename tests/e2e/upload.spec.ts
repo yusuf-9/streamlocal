@@ -211,10 +211,12 @@ test("host may back out of discard before aborting a pending upload", async ({
     await expect(page.getByText("Uploading", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Discard upload" }).click();
     await page.getByRole("button", { name: "Confirm discard" }).click();
-    await expect(
-      page.getByText("Removing video…", { exact: true }),
-    ).toBeVisible();
-    await expect(page.getByLabel("Choose video")).toHaveCount(0);
+    await expect(upload).toHaveCount(0);
+    await page
+      .getByLabel("Choose video")
+      .setInputFiles("tests/e2e/fixtures/silent.mp4");
+    await page.getByRole("button", { name: "Start upload" }).click();
+    await expect(page.getByText("Uploading", { exact: true })).toBeVisible();
   } finally {
     release();
   }

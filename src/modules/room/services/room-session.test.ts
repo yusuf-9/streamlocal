@@ -247,8 +247,19 @@ test("projects playback, video, voice and chat frames without extra notices", ()
   notice.mockClear();
 
   sockets[0].deliver({
+    type: "video.created",
+    payload: {
+      video,
+      upload,
+      playback: { status: "IDLE", positionSeconds: 0, updatedAt: 0 },
+    },
+  });
+  expect(store.getState().snapshot?.video?.id).toBe(videoId);
+  expect(store.getState().snapshot?.upload?.id).toBe(uploadId);
+
+  sockets[0].deliver({
     type: "playback.changed",
-    payload: { status: "PLAYING", positionSeconds: 4, updatedAt: 4 },
+    payload: { videoId, status: "PLAYING", positionSeconds: 4, updatedAt: 4 },
   });
   expect(store.getState().snapshot?.playback).toEqual({
     status: "PLAYING",
@@ -259,6 +270,7 @@ test("projects playback, video, voice and chat frames without extra notices", ()
   sockets[0].deliver({
     type: "participant.playback.updated",
     payload: {
+      videoId,
       participantId,
       status: "PLAYING",
       positionSeconds: 4,
@@ -274,34 +286,16 @@ test("projects playback, video, voice and chat frames without extra notices", ()
     },
   ]);
 
-  sockets[0].deliver({
-    type: "playback.reset",
-    payload: { status: "IDLE", positionSeconds: 0, updatedAt: 5 },
-  });
-  expect(store.getState().snapshot?.playback.status).toBe("IDLE");
-  expect(store.getState().snapshot?.participantPlaybacks).toEqual([]);
-
   void session.sendPlayback({
     type: "playback.pause",
-    payload: { positionSeconds: 0 },
+    payload: { videoId, positionSeconds: 0 },
   });
   sockets[0].deliver({
     type: "playback.updated",
     requestId: "request",
-    payload: { status: "PAUSED", positionSeconds: 0, updatedAt: 6 },
+    payload: { videoId, status: "PAUSED", positionSeconds: 0, updatedAt: 6 },
   });
   expect(store.getState().snapshot?.playback.status).toBe("PAUSED");
-
-  sockets[0].deliver({
-    type: "video.created",
-    payload: {
-      video,
-      upload,
-      playback: { status: "IDLE", positionSeconds: 0, updatedAt: 0 },
-    },
-  });
-  expect(store.getState().snapshot?.video?.id).toBe(videoId);
-  expect(store.getState().snapshot?.upload?.id).toBe(uploadId);
 
   sockets[0].deliver({
     type: "upload.updated",
@@ -363,10 +357,46 @@ test("projects playback, video, voice and chat frames without extra notices", ()
   });
   expect(store.getState().snapshot?.playback.status).toBe("PLAYING");
 
+  const retiredId = crypto.randomUUID();
+  sockets[0].deliver({
+    type: "playback.changed",
+    payload: {
+      videoId: retiredId,
+      status: "PAUSED",
+      positionSeconds: 3,
+      updatedAt: 11,
+    },
+  });
+  sockets[0].deliver({
+    type: "participant.playback.updated",
+    payload: {
+      videoId: retiredId,
+      participantId,
+      status: "PAUSED",
+      positionSeconds: 3,
+      timestamp: 11,
+    },
+  });
+  expect(
+    store.getState().snapshot?.participantPlaybacks[0]?.positionSeconds,
+  ).toBe(4);
   sockets[0].deliver({
     type: "video.discarded",
-    payload: { videoId },
+    payload: {
+      videoId: retiredId,
+      playback: { status: "IDLE", positionSeconds: 0, updatedAt: 11 },
+    },
   });
+  expect(store.getState().snapshot?.playback.status).toBe("PLAYING");
+  sockets[0].deliver({
+    type: "video.discarded",
+    payload: {
+      videoId,
+      playback: { status: "IDLE", positionSeconds: 0, updatedAt: 11 },
+    },
+  });
+  expect(store.getState().snapshot?.playback.status).toBe("IDLE");
+  expect(store.getState().snapshot?.participantPlaybacks).toEqual([]);
   expect(store.getState().snapshot?.video).toBeNull();
   expect(store.getState().snapshot?.upload).toBeNull();
 
@@ -509,9 +539,20 @@ test("applies local playback reports and sends them on the admitted socket", () 
   const { session, sockets, store } = fixture();
   sockets[0].deliver(snapshot);
 
+  sockets[0].deliver({
+    type: "video.created",
+    payload: {
+      video,
+      upload,
+      playback: { status: "IDLE", positionSeconds: 0, updatedAt: 0 },
+    },
+  });
+  expect(store.getState().snapshot?.video?.id).toBe(videoId);
+  expect(store.getState().snapshot?.upload?.id).toBe(uploadId);
+
   session.sendPlayback({
     type: "playback.position",
-    payload: { status: "PLAYING", positionSeconds: 3 },
+    payload: { videoId, status: "PLAYING", positionSeconds: 3 },
   });
 
   expect(store.getState().snapshot?.participantPlaybacks[0]).toMatchObject({
@@ -521,7 +562,7 @@ test("applies local playback reports and sends them on the admitted socket", () 
   });
   expect(JSON.parse(sockets[0].send.mock.calls[0]?.[0] ?? "{}")).toEqual({
     type: "playback.position",
-    payload: { status: "PLAYING", positionSeconds: 3 },
+    payload: { videoId, status: "PLAYING", positionSeconds: 3 },
   });
   session.dispose();
 });
@@ -654,7 +695,7 @@ test("settles disposed commands as unavailable without sending", async () => {
   await expect(
     session.sendPlayback({
       type: "playback.position",
-      payload: { status: "PLAYING", positionSeconds: 3 },
+      payload: { videoId, status: "PLAYING", positionSeconds: 3 },
     }),
   ).resolves.toEqual([null, "UNAVAILABLE"]);
   await expect(

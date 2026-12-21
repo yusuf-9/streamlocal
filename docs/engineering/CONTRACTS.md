@@ -52,15 +52,15 @@ Events: `participant.joined` (Participant, on HTTP admission); `participant.conn
 
 ## Playback (103)
 
-Host requests `playback.play`, `playback.pause`, `playback.seek`, `playback.end` carry current, target or final position as appropriate; acknowledgement `playback.updated` carries authoritative state. Server validates seek within available duration and persists host commands before acknowledgement/broadcast.
+Host requests `playback.play`, `playback.pause`, `playback.seek`, `playback.end` carry videoId and the current, target or final position as appropriate; acknowledgement `playback.updated` carries videoId and authoritative state. Server validates seek within available duration and persists host commands before acknowledgement/broadcast.
 
-All participants send `playback.position` (position, status) every five seconds and immediately on local play/pause/seek/buffering/recovery/completion; no ack. Server broadcasts `participant.playback.updated` (participantId, position, status, timestamp) to others. Viewer controls local only. Sync with host uses latest authoritative state locally; no automatic corrective seeking.
+All participants send `playback.position` (videoId, position, status) every five seconds and immediately on local play/pause/seek/buffering/recovery/completion; no ack. Server broadcasts `participant.playback.updated` (videoId, participantId, position, status, timestamp) to others. Viewer controls local only. Sync with host uses latest authoritative state locally; no automatic corrective seeking.
 
 Server events:
 
 - `playback.started`: authoritative state, all participants including host.
-- `playback.changed`: authoritative state, others for host requests; everyone for server changes.
-- `playback.reset`: reset state, everyone on discard.
+- `playback.changed`: videoId and authoritative state, others for host requests; everyone for server changes.
+- `video.discarded`: videoId and reset playback state together. Apply only to the matching active video and clear participant reports.
 
 Server initiates first playback when reported upload progress meets playable threshold (or full availability per domain rules), atomically transitioning IDLE to PLAYING. Host handles playback.started identically to viewers; autoplay restrictions may require local interaction. Host controls subsequent authoritative playback.
 
@@ -74,9 +74,9 @@ Server initiates first playback when reported upload progress meets playable thr
 | upload.complete  | upload.completed         | Video ID                                   |
 | upload.discard   | upload.discard.accepted  | Video ID                                   |
 
-Events: `video.created`, `upload.updated`, `upload.interrupted`, `upload.finished`, and `playback.started` carry the current video, upload and room playback snapshot. `video.discarded` carries the video ID after cleanup. Start carries a client `startId` reused to recover a lost acknowledgement. Authorize takes the video ID, canonical init, ordered segments and durations, optional captions, playlist, and a window offset. The optional `playlistOnly` flag refreshes only the playlist grant. Replies include the video ID, expiration and object-keyed URLs for unconditional PUTs. The manifest is bounded to 8,192 segments and 524,288 UTF-8 bytes. Media paths are derived from the room and video IDs.
+Events: `video.created`, `upload.updated`, `upload.interrupted`, `upload.finished`, and `playback.started` carry the current video, upload and room playback snapshot. `video.discarded` and `upload.discard.accepted` carry `{videoId, playback}` immediately after the discard transaction commits. Cleanup sends no further playback events. Start carries a client `startId` reused to recover a lost acknowledgement. Authorize takes the video ID, canonical init, ordered segments and durations, optional captions, playlist, and a window offset. The optional `playlistOnly` flag refreshes only the playlist grant. Replies include the video ID, expiration and object-keyed URLs for unconditional PUTs. The manifest is bounded to 8,192 segments and 524,288 UTF-8 bytes. Media paths are derived from the room and video IDs.
 
-Progress reports the published contiguous count and duration. The client may repeat an equal report after a lost acknowledgement. Completion trusts the authorized client's report and does not inspect R2, per decision 115. Discard acknowledgement indicates cleanup initiation. No media bytes travel over WebSocket.
+Progress reports the published contiguous count and duration. The client may repeat an equal report after a lost acknowledgement. Completion trusts the authorized client's report and does not inspect R2, per decision 115. Discard acknowledgement frees the active slot while cleanup continues. Reject starts that replay a retired startId and reject commands or reports targeting any video other than the active one. No media bytes travel over WebSocket.
 
 ## Voice (105)
 

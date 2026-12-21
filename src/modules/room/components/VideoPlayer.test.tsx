@@ -83,7 +83,7 @@ test("samples every five seconds and reports waiting without sending a host comm
   expect(screen.getByRole("status").textContent).toBe("Buffering");
   expect(send).toHaveBeenCalledWith({
     type: "playback.position",
-    payload: { positionSeconds: 4, status: "BUFFERING" },
+    payload: { videoId: video.id, positionSeconds: 4, status: "BUFFERING" },
   });
   send.mockClear();
   act(() => vi.advanceTimersByTime(4999));
@@ -93,7 +93,7 @@ test("samples every five seconds and reports waiting without sending a host comm
   fireEvent.click(screen.getByText("Pause"));
   expect(send).toHaveBeenLastCalledWith({
     type: "playback.position",
-    payload: { positionSeconds: 4, status: "PAUSED" },
+    payload: { videoId: video.id, positionSeconds: 4, status: "PAUSED" },
   });
   expect(screen.queryByRole("status")).toBeNull();
 });
@@ -229,7 +229,7 @@ test("host pause sends an authoritative command while a viewer pause stays local
   fireEvent.click(screen.getByTitle("Pause"));
   expect(viewer.send).toHaveBeenCalledWith({
     type: "playback.position",
-    payload: { positionSeconds: 4, status: "PAUSED" },
+    payload: { videoId: video.id, positionSeconds: 4, status: "PAUSED" },
   });
   expect(viewer.send).not.toHaveBeenCalledWith(
     expect.objectContaining({ type: "playback.pause" }),
@@ -248,7 +248,7 @@ test("host pause sends an authoritative command while a viewer pause stays local
   fireEvent.click(screen.getByTitle("Pause"));
   expect(host.send).toHaveBeenCalledWith({
     type: "playback.pause",
-    payload: { positionSeconds: 4 },
+    payload: { videoId: video.id, positionSeconds: 4 },
   });
 });
 

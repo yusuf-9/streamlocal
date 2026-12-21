@@ -6,6 +6,7 @@ import {
 
 const cleanupTaskSchema = z.object({
   id: uuidSchema,
+  videoId: uuidSchema.nullable(),
   type: z.enum(["R2_PREFIX", "SFU_SESSION"]),
   identifier: z.string(),
   attempts: z.number().int().nonnegative(),
@@ -48,8 +49,14 @@ export class CleanupRepository {
   /**
    * Queues either a video prefix for discard or a full room prefix.
    */
-  queuePrefix(prefix: string, now: number): void {
-    this.insert("R2_PREFIX", prefix, now);
+  queuePrefix(prefix: string, now: number, videoId?: string): void {
+    const id = this.insert("R2_PREFIX", prefix, now);
+    if (videoId)
+      this.sql.exec(
+        "UPDATE cleanup_tasks SET video_id=? WHERE id=?",
+        videoId,
+        id,
+      );
   }
 
   /**
@@ -64,15 +71,17 @@ export class CleanupRepository {
     type: CleanupTask["type"],
     identifier: string,
     now: number,
-  ): void {
+  ): string {
+    const id = this.randomId();
     this.sql.exec(
       "INSERT INTO cleanup_tasks(id,resource_type,resource_identifier,next_retry_at,created_at) VALUES(?,?,?,?,?)",
-      this.randomId(),
+      id,
       type,
       identifier,
       now,
       now,
     );
+    return id;
   }
 
   /**
@@ -93,7 +102,7 @@ export class CleanupRepository {
   due(now: number): CleanupTask[] {
     return this.sql
       .exec(
-        `SELECT id,resource_type AS type,resource_identifier AS identifier,
+        `SELECT id,video_id AS videoId,resource_type AS type,resource_identifier AS identifier,
       attempt_count AS attempts,next_retry_at AS nextRetryAt
       FROM cleanup_tasks WHERE next_retry_at<=? ORDER BY next_retry_at,id`,
         now,
@@ -132,14 +141,17 @@ export class CleanupRepository {
   }
 
   /**
-   * Reads the latest sweep fence after the external prefix deletion.
+   * Room-wide cleanup waits for all grants. Per-video work must never
+   * inherit a replacement upload's later expiry.
    */
-  upload() {
+  sweep(videoId: string | null): number | null {
     return this.sql
-      .exec<{ id: string; sweep: number | null; status: string }>(
-        "SELECT video_id AS id,sweep_at AS sweep,status FROM uploads",
+      .exec<{ deadline: number | null }>(
+        "SELECT MAX(sweep_at) AS deadline FROM uploads WHERE ? IS NULL OR video_id=?",
+        videoId,
+        videoId,
       )
-      .toArray()[0];
+      .one().deadline;
   }
 
   /**
@@ -168,6 +180,15 @@ export class CleanupRepository {
    * Removes the discarded aggregate in the task completion transaction.
    */
   removeVideo(videoId: string): void {
+    if (
+      !this.sql
+        .exec(
+          "SELECT id FROM videos WHERE id=? AND status='DISCARDING'",
+          videoId,
+        )
+        .toArray().length
+    )
+      throw new Error("Invalid video cleanup target.");
     this.sql.exec("DELETE FROM uploads WHERE video_id=?", videoId);
     this.sql.exec("DELETE FROM videos WHERE id=?", videoId);
   }

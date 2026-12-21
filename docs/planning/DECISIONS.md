@@ -121,3 +121,9 @@ The owner reported that disabling echo cancellation restored video audio quality
 The owner requires a room name at creation. This amends the earlier create-and-join contract. Trim the name and accept 1–80 UTF-16 code units. Existing rooms receive “Watch room”. Anyone with an active invitation may read the name before admission. All other room data remains behind admission.
 
 Show the name in the room header. Remove the extra status row above the player. Announce arrivals and departures with sound and transient information toasts, including in fullscreen. Show upload preparation phases and the configured playback threshold to explain when viewing can begin.
+
+## Immediate video replacement after discard — 2026-12-21
+
+The owner approved [ADR 0007](../adr/0007-independent-video-cleanup.md). This amends decisions 89–91, 94, 103–104, 119 and 123. A room has at most one active video and may retain multiple discarded videos pending cleanup. Confirmed discard of an incomplete upload frees the active slot as soon as the transaction commits. The previous requirement to block replacement through the final R2 sweep is superseded. Completed videos remain final.
+
+Each discarded video keeps its own upload and cleanup deadline. Its former upload grants may still admit late writes, so immediate deletion, the delayed sweep and bucket lifecycle fallback still apply. Failure retains durable work for retry. Playback and authorization follow the active video. Old messages, cleanup retries and late replies must never reset the replacement or expose retired media.

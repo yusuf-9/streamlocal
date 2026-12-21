@@ -426,7 +426,11 @@ test("keeps local reports uncorrelated, never replaying a lost update", async ()
   const { connection, sockets, update } = fixture();
   const report = {
     type: "playback.position" as const,
-    payload: { positionSeconds: 5, status: "PAUSED" as const },
+    payload: {
+      videoId: crypto.randomUUID(),
+      positionSeconds: 5,
+      status: "PAUSED" as const,
+    },
   };
   expect(await connection.sendPlayback(report)).toEqual([null, "UNAVAILABLE"]);
   sockets[0].deliver(snapshot);

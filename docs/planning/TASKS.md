@@ -125,7 +125,7 @@ M5 implementation and supporting evidence are recorded in [CONFORMANCE.md](CONFO
 | M3.5  | Implement signed PUTs, four concurrent uploads, contiguous-prefix playlist and no duplicate successful PUTs | Upload scheduler tests with out-of-order completion                                   |
 | M3.6  | Implement 60-second initial threshold or completion; persist authoritative playback transition              | Integration test emits `playback.started` exactly once including host                 |
 | M3.7  | Implement interrupted/resume behavior, ownership recheck and host-transfer retention/discard                | Recovery tests; successful segments are not reuploaded; successor can keep or discard |
-| M3.8  | Implement discard: stop work, reject authorization, reset playback, delete prefix and retry cleanup         | Integration test blocks new upload until cleanup succeeds                             |
+| M3.8  | Implement discard: stop work, reject authorization, reset playback, delete prefix and retry cleanup         | Integration test replaces video while discarded media awaits cleanup                  |
 | M3.9  | Implement private R2, 307 media delivery, authorized playlist/subtitle fetch and cache controls             | Real local R2 test; redirects; no media proxying; no JWT in URLs                      |
 | M3.10 | Align file-size validation and remove HEAD-based completion verification                                    | Boundary tests at 2,000,000,000 bytes; completion trusts client report                |
 | M3.11 | Delete legacy REST video routes and the JSON upload record                                                  | Route and schema inventory                                                            |

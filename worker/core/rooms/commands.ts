@@ -264,10 +264,15 @@ export class RoomCommands {
     this.services.sockets.send(socket, {
       type: "playback.updated",
       requestId,
-      payload,
+      payload: { ...payload, videoId: message.payload.videoId },
     });
     this.services.sockets.broadcast(
-      [{ type: "playback.changed", payload }],
+      [
+        {
+          type: "playback.changed",
+          payload: { ...payload, videoId: message.payload.videoId },
+        },
+      ],
       identity.participantId,
     );
   }
@@ -289,7 +294,7 @@ export class RoomCommands {
         this.replyError(socket, outcome, requestId);
         return;
       }
-      if (outcome.events.some((event) => event.type === "playback.reset"))
+      if (outcome.events.some((event) => event.type === "video.discarded"))
         this.services.playback.resetReports();
       this.services.sockets.broadcast(outcome.events);
       if ("reply" in outcome) {

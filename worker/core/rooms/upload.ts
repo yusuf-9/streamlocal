@@ -33,7 +33,7 @@ type Outcome =
   | { events: ServerMessage[]; plan: SigningPlan };
 
 /**
- * Owns the single room video. Commands commit aggregate state and cleanup
+ * Owns the active room video. Commands commit aggregate state and cleanup
  * deadlines before any grant can leave the object. Manifest data is transient.
  */
 export class RoomUpload {
@@ -102,8 +102,7 @@ export class RoomUpload {
     const { upload } = state;
     if (command.type === "upload.discard")
       return this.discard(room, command, now, state);
-    if (upload.participantId !== participant || upload.status === "DISCARDING")
-      return "FORBIDDEN";
+    if (upload.participantId !== participant) return "FORBIDDEN";
     if (upload.status === "COMPLETED") {
       if (command.type !== "upload.complete") return "FORBIDDEN";
       return {
@@ -132,11 +131,11 @@ export class RoomUpload {
     const source = command.payload;
     if (source.fileSizeBytes > this.settings.maxUploadBytes)
       return "INVALID_INPUT";
+    if (this.uploads.retired(source.startId)) return "FORBIDDEN";
     if (state) {
       if (
         state.upload.participantId !== participant ||
-        state.upload.status === "DISCARDING" ||
-        !this.uploads.hasStart(source.startId)
+        !this.uploads.hasStart(state.video.id, source.startId)
       )
         return "FORBIDDEN";
     } else {
@@ -164,28 +163,19 @@ export class RoomUpload {
   ): Outcome {
     const { video, upload } = state;
     const { requestId } = command;
-    const events: ServerMessage[] = [];
     if (upload.status === "COMPLETED") return "FORBIDDEN";
-    if (upload.status !== "DISCARDING") {
-      this.uploads.discard(now);
-      this.cleanup.queuePrefix(videoPrefix(room.id, video.id), now);
-      this.repository.savePlayback({
-        status: "IDLE",
-        positionSeconds: 0,
-        updatedAt: now,
-      });
-      events.push(
-        { type: "playback.reset", payload: this.repository.playback() },
-        { type: "upload.updated", payload: this.current() },
-      );
-    }
+    this.uploads.discard(video.id, now);
+    this.cleanup.queuePrefix(videoPrefix(room.id, video.id), now, video.id);
+    const playback = {
+      status: "IDLE",
+      positionSeconds: 0,
+      updatedAt: now,
+    } as const;
+    this.repository.savePlayback(playback);
+    const payload = { videoId: video.id, playback };
     return {
-      events,
-      reply: {
-        type: "upload.discard.accepted",
-        requestId,
-        payload: this.current(),
-      },
+      events: [{ type: "video.discarded", payload }],
+      reply: { type: "upload.discard.accepted", requestId, payload },
     };
   }
 
@@ -223,7 +213,7 @@ export class RoomUpload {
     } catch (cause: unknown) {
       throw new ServiceFailure("uploadSigning", cause);
     }
-    this.uploads.reserveWindow(count, now, sweepAt);
+    this.uploads.reserveWindow(video.id, count, now, sweepAt);
     if (upload.status !== "UPLOADING")
       events.push({ type: "upload.updated", payload: this.current() });
     return {
@@ -264,6 +254,7 @@ export class RoomUpload {
       )
         return "INVALID_INPUT";
       this.uploads.progress(
+        video.id,
         interrupted
           ? "INTERRUPTED"
           : upload.totalSegments
@@ -276,7 +267,7 @@ export class RoomUpload {
     } else {
       if (upload.totalSegments !== upload.uploadedSegments)
         return "INVALID_INPUT";
-      this.uploads.complete(now);
+      this.uploads.complete(video.id, now);
     }
     if (
       complete ||
@@ -284,6 +275,7 @@ export class RoomUpload {
         settings.initialBufferSeconds
     ) {
       this.uploads.setAvailability(
+        video.id,
         complete ? "FULLY_AVAILABLE" : "PARTIALLY_AVAILABLE",
       );
       if (state.playback.status === "IDLE") {

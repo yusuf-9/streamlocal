@@ -4,6 +4,21 @@ import { expect, test } from "vitest";
 import { roomMigrations } from "../../worker/core/rooms/schema";
 import { RoomRepository } from "../../worker/core/rooms/repository";
 
+function restoreEmptyV7Media(sql: SqlStorage) {
+  sql.exec("ALTER TABLE cleanup_tasks DROP COLUMN video_id");
+  sql.exec("ALTER TABLE room_playback DROP COLUMN video_id");
+  sql.exec("DROP TABLE retired_upload_starts");
+  sql.exec("DROP TABLE uploads");
+  sql.exec("DROP TABLE videos");
+  for (const statement of roomMigrations[0].statements)
+    if (
+      statement.startsWith("CREATE TABLE videos") ||
+      statement.startsWith("CREATE TABLE uploads")
+    )
+      sql.exec(statement);
+  for (const statement of roomMigrations[3].statements) sql.exec(statement);
+}
+
 const fixture = () => ({
   roomId: crypto.randomUUID(),
   participantId: crypto.randomUUID(),
@@ -62,6 +77,7 @@ test("creation commits current migrations, room, initial host and playback atomi
         { version: 5 },
         { version: 6 },
         { version: 7 },
+        { version: 8 },
       ],
     );
     expect(sql.exec("SELECT status FROM participants").one().status).toBe(
@@ -110,6 +126,7 @@ test("migrates a previously initialized room without losing admission or playbac
     expect(repo.initialize(input)).toBe(true);
     context.storage.transactionSync(() => {
       const { sql } = context.storage;
+      restoreEmptyV7Media(sql);
       sql.exec("ALTER TABLE rooms DROP COLUMN name");
       sql.exec("DROP TABLE voice_media_sessions");
       sql.exec("ALTER TABLE uploads DROP COLUMN start_id");
@@ -135,6 +152,7 @@ test("migrates a previously initialized room without losing admission or playbac
       { version: 5 },
       { version: 6 },
       { version: 7 },
+      { version: 8 },
     ]);
     expect(
       context.storage.sql.exec("SELECT * FROM voice_media_sessions").toArray(),
@@ -151,6 +169,7 @@ test("retires a version 2 voice summary without deleting its participant", async
     expect(repo.initialize(input)).toBe(true);
     context.storage.transactionSync(() => {
       const { sql } = context.storage;
+      restoreEmptyV7Media(sql);
       sql.exec("ALTER TABLE rooms DROP COLUMN name");
       sql.exec("DROP TABLE voice_media_sessions");
       for (const statement of roomMigrations[1].statements) sql.exec(statement);
@@ -188,6 +207,7 @@ test("version 5 journals old shared mids before retiring the shared session", as
       expect(repo.initialize(input)).toBe(true);
       const sql = context.storage.sql;
       sql.exec("DELETE FROM schema_migrations WHERE version>=5");
+      restoreEmptyV7Media(sql);
       sql.exec("ALTER TABLE rooms DROP COLUMN name");
       sql.exec("DROP TABLE voice_media_sessions");
       for (const migration of [roomMigrations[1], roomMigrations[2]])
@@ -226,6 +246,7 @@ test("version 6 journals dedicated publishers and uncertain receiver allocations
       expect(repo.initialize(input)).toBe(true);
       const { sql } = context.storage;
       sql.exec("DELETE FROM schema_migrations WHERE version>=6");
+      restoreEmptyV7Media(sql);
       sql.exec("ALTER TABLE rooms DROP COLUMN name");
       sql.exec("DROP TABLE voice_media_sessions");
       for (const migration of [
@@ -271,3 +292,102 @@ test("version 6 journals dedicated publishers and uncertain receiver allocations
     },
   );
 });
+
+test.each(["UPLOADING", "DISCARDING"])(
+  "version 8 preserves a populated %s upload and links only its own playback or cleanup",
+  async (status) => {
+    const input = fixture();
+    const stub = env.ROOMS.getByName(input.roomId);
+    const videoId = crypto.randomUUID();
+    const startId = crypto.randomUUID();
+    const roomPrefix = "rooms/" + input.roomId + "/";
+    const prefix = roomPrefix + "videos/" + videoId + "/";
+    const insertVideo =
+      "INSERT INTO videos(id,room_id,filename,file_size_bytes,duration_seconds,width,height,frame_rate,video_codec,has_subtitles,availability,available_duration_seconds,created_at) VALUES (?,?,'movie.mp4',1000,60,1280,720,24,'h264',0,'PARTIALLY_AVAILABLE',30,1000)";
+    const retired = status === "DISCARDING";
+    await runInDurableObject(stub, (_room, ctx) => {
+      const repo = new RoomRepository(ctx.storage);
+      expect(repo.initialize(input)).toBe(true);
+      ctx.storage.transactionSync(() => {
+        const { sql } = ctx.storage;
+        restoreEmptyV7Media(sql);
+        sql.exec("DELETE FROM schema_migrations WHERE version=8");
+        sql.exec(insertVideo, videoId, input.roomId);
+        sql.exec(
+          "INSERT INTO uploads(id,video_id,participant_id,status,total_segments,uploaded_segments,created_at,updated_at,start_id,sweep_at) VALUES(?,?,?,?,2,1,1000,1100,?,5000)",
+          crypto.randomUUID(),
+          videoId,
+          input.participantId,
+          status,
+          startId,
+        );
+        if (!retired)
+          sql.exec(
+            "UPDATE room_playback SET status='PLAYING',position_seconds=5",
+          );
+        for (const locator of retired ? [prefix, roomPrefix] : [roomPrefix])
+          sql.exec(
+            "INSERT INTO cleanup_tasks(id,resource_type,resource_identifier,next_retry_at,created_at) VALUES(?,'R2_PREFIX',?,1200,1100)",
+            crypto.randomUUID(),
+            locator,
+          );
+      });
+    });
+    await evictDurableObject(stub);
+    await runInDurableObject(stub, (_room, ctx) => {
+      expect(new RoomRepository(ctx.storage).findRoom()?.id).toBe(input.roomId);
+      const { sql } = ctx.storage;
+      expect(
+        sql.exec("SELECT id,status,discarded_at FROM videos").one(),
+      ).toEqual({
+        id: videoId,
+        status: retired ? "DISCARDING" : "ACTIVE",
+        discarded_at: retired ? 1100 : null,
+      });
+      expect(
+        sql
+          .exec(
+            "SELECT video_id,status,sweep_at,start_id,uploaded_segments FROM uploads",
+          )
+          .one(),
+      ).toEqual({
+        video_id: videoId,
+        status,
+        sweep_at: 5000,
+        start_id: startId,
+        uploaded_segments: 1,
+      });
+      expect(
+        sql.exec("SELECT video_id,position_seconds FROM room_playback").one(),
+      ).toEqual({
+        video_id: retired ? null : videoId,
+        position_seconds: retired ? 0 : 5,
+      });
+      expect(
+        sql
+          .exec(
+            "SELECT video_id FROM cleanup_tasks WHERE resource_identifier=?",
+            roomPrefix,
+          )
+          .one(),
+      ).toEqual({ video_id: null });
+      if (retired) {
+        expect(
+          sql
+            .exec(
+              "SELECT video_id FROM cleanup_tasks WHERE resource_identifier=?",
+              prefix,
+            )
+            .one(),
+        ).toEqual({ video_id: videoId });
+        expect(
+          sql.exec("SELECT start_id FROM retired_upload_starts").one(),
+        ).toEqual({ start_id: startId });
+        sql.exec(insertVideo, crypto.randomUUID(), input.roomId);
+      }
+      expect(() =>
+        sql.exec(insertVideo, crypto.randomUUID(), input.roomId),
+      ).toThrow(/UNIQUE/);
+    });
+  },
+);

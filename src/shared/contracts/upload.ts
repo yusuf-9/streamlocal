@@ -11,6 +11,12 @@ export const MAX_SEGMENTS = 8192;
 export const SIGNING_WINDOW = 32;
 const index = z.number().int().nonnegative();
 const target = z.strictObject({ videoId: uuidSchema });
+const discarded = target.extend({
+  playback: roomPlaybackSchema.extend({
+    status: z.literal("IDLE"),
+    positionSeconds: z.literal(0),
+  }),
+});
 const start = videoSchema
   .omit({
     id: true,
@@ -114,12 +120,12 @@ export const uploadFrames = [
   command("upload.authorized", grants),
   command("upload.progress.accepted", state),
   command("upload.completed", state),
-  command("upload.discard.accepted", state),
+  command("upload.discard.accepted", discarded),
   event("video.created", state),
   event("upload.updated", state),
   event("upload.interrupted", state),
   event("upload.finished", state),
-  event("video.discarded", target),
+  event("video.discarded", discarded),
   event("playback.started", state),
 ] as const;
 export type UploadCommand = z.infer<(typeof uploadCommands)[number]>;

@@ -86,8 +86,6 @@ export function createRoomServices(
         voice.retire(session.participantId, now);
     },
     () => voice.hasPendingOperations(),
-    (videoId) =>
-      sockets.broadcast([{ type: "video.discarded", payload: { videoId } }]),
   );
   const membership = new RoomMembership(
     repository,

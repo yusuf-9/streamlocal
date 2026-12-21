@@ -124,7 +124,7 @@ test("viewer play and seek stay local while the host sends authoritative command
   expect(viewer.media.pause).toHaveBeenCalled();
   expect(viewer.send).toHaveBeenCalledWith({
     type: "playback.position",
-    payload: { positionSeconds: 4, status: "PAUSED" },
+    payload: { videoId: video.id, positionSeconds: 4, status: "PAUSED" },
   });
   expect(viewer.send).not.toHaveBeenCalledWith(
     expect.objectContaining({ type: "playback.pause" }),
@@ -140,13 +140,13 @@ test("viewer play and seek stay local while the host sends authoritative command
   host.session.command("playback.pause", 4);
   expect(host.send).toHaveBeenCalledWith({
     type: "playback.pause",
-    payload: { positionSeconds: 4 },
+    payload: { videoId: video.id, positionSeconds: 4 },
   });
   expect(host.media.pause).not.toHaveBeenCalled();
   host.session.command("playback.seek", 90);
   expect(host.send).toHaveBeenCalledWith({
     type: "playback.seek",
-    payload: { positionSeconds: 60 },
+    payload: { videoId: video.id, positionSeconds: 60 },
   });
   host.session.dispose();
 });
@@ -278,7 +278,7 @@ test("ended completion reports playback.end only for a connected host", () => {
   host.session.finish();
   expect(host.send).toHaveBeenCalledWith({
     type: "playback.end",
-    payload: { positionSeconds: 60 },
+    payload: { videoId: video.id, positionSeconds: 60 },
   });
   host.session.dispose();
 

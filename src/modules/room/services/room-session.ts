@@ -150,9 +150,10 @@ export class RoomSession {
     if (this.disposed) return Promise.resolve([null, "UNAVAILABLE"]);
     if (input.type === "playback.position") {
       const state = this.options.store.getState();
-      if (state.snapshot)
+      if (state.snapshot?.video?.id === input.payload.videoId)
         state.applyPosition({
-          ...input.payload,
+          status: input.payload.status,
+          positionSeconds: input.payload.positionSeconds,
           participantId: state.snapshot.selfParticipantId,
           timestamp: this.options.clock(),
         });
@@ -230,40 +231,47 @@ function applyRoomFrame(
         frame.type === "voice.publisher.unavailable",
       );
       return;
-    case "participant.playback.updated":
-      state.applyPosition(frame.payload);
+    case "participant.playback.updated": {
+      const { videoId, ...report } = frame.payload;
+      if (state.snapshot?.video?.id === videoId) state.applyPosition(report);
       return;
-    case "playback.reset":
+    }
     case "playback.changed":
-    case "playback.updated":
-      if (state.snapshot)
-        state.applySnapshot({
-          ...state.snapshot,
-          playback: frame.payload,
-          participantPlaybacks:
-            frame.type === "playback.reset"
-              ? []
-              : state.snapshot.participantPlaybacks,
-        });
+    case "playback.updated": {
+      const { videoId, ...playback } = frame.payload;
+      if (state.snapshot?.video?.id === videoId)
+        state.applySnapshot({ ...state.snapshot, playback });
       return;
+    }
     case "video.created":
     case "playback.started":
     case "upload.finished":
     case "upload.interrupted":
     case "upload.updated":
-      if (state.snapshot)
+      if (
+        state.snapshot &&
+        (frame.type === "video.created"
+          ? !state.snapshot.video
+          : state.snapshot.video?.id === frame.payload.video.id)
+      )
         state.applySnapshot({
           ...state.snapshot,
           ...frame.payload,
           playback:
-            frame.type === "playback.started"
+            frame.type === "playback.started" || frame.type === "video.created"
               ? frame.payload.playback
               : state.snapshot.playback,
         });
       return;
     case "video.discarded":
       if (state.snapshot?.video?.id === frame.payload.videoId)
-        state.applySnapshot({ ...state.snapshot, video: null, upload: null });
+        state.applySnapshot({
+          ...state.snapshot,
+          video: null,
+          upload: null,
+          playback: frame.payload.playback,
+          participantPlaybacks: [],
+        });
       return;
     case "room.snapshot":
       state.applySnapshot(frame.payload);

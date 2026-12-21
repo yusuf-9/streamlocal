@@ -85,12 +85,5 @@ test("grant delivery requires an active upload owned by the current host", () =>
       499,
     ),
   ).toBe(false);
-  expect(
-    auth.canDeliverGrant(
-      principal,
-      view,
-      { ...upload, status: "DISCARDING" },
-      499,
-    ),
-  ).toBe(false);
+  expect(auth.canDeliverGrant(principal, view, null, 499)).toBe(false);
 });

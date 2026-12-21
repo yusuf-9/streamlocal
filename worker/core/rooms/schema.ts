@@ -151,6 +151,75 @@ UNIQUE (participant_id,publisher_session_id)
       "ALTER TABLE rooms ADD COLUMN name TEXT NOT NULL DEFAULT 'Watch room'",
     ],
   },
+  {
+    version: 8,
+    // Rebuild the pair together so no foreign key ever points to a dropped parent.
+    statements: [
+      "ALTER TABLE uploads RENAME TO old_uploads",
+      "ALTER TABLE videos RENAME TO old_videos",
+      `CREATE TABLE videos (
+        id TEXT PRIMARY KEY NOT NULL,
+        room_id TEXT NOT NULL REFERENCES rooms(id),
+        status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK(status IN ('ACTIVE','DISCARDING')),
+        discarded_at INTEGER,
+        filename TEXT NOT NULL,
+        file_size_bytes INTEGER NOT NULL CHECK (file_size_bytes > 0),
+        duration_seconds REAL NOT NULL CHECK (duration_seconds > 0),
+        width INTEGER NOT NULL CHECK (width > 0),
+        height INTEGER NOT NULL CHECK (height > 0),
+        frame_rate REAL NOT NULL CHECK (frame_rate > 0),
+        video_codec TEXT NOT NULL,
+        audio_codec TEXT,
+        has_subtitles INTEGER NOT NULL CHECK (has_subtitles IN (0,1)),
+        availability TEXT NOT NULL CHECK (availability IN ('UNAVAILABLE','PARTIALLY_AVAILABLE','FULLY_AVAILABLE')),
+        available_duration_seconds REAL NOT NULL DEFAULT 0 CHECK (available_duration_seconds >= 0),
+        created_at INTEGER NOT NULL
+      )`,
+      `CREATE TABLE uploads (
+        id TEXT PRIMARY KEY NOT NULL,
+        video_id TEXT NOT NULL UNIQUE REFERENCES videos(id),
+        participant_id TEXT NOT NULL REFERENCES participants(id),
+        status TEXT NOT NULL CHECK (status IN ('PROCESSING','UPLOADING','INTERRUPTED','COMPLETED','DISCARDING')),
+        total_segments INTEGER CHECK (total_segments >= 0),
+        uploaded_segments INTEGER NOT NULL DEFAULT 0 CHECK (uploaded_segments >= 0),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        completed_at INTEGER,
+        start_id TEXT,
+        sweep_at INTEGER
+      )`,
+      "CREATE UNIQUE INDEX active_video ON videos(room_id) WHERE status='ACTIVE'",
+      "CREATE TABLE retired_upload_starts (start_id TEXT PRIMARY KEY NOT NULL)",
+      `INSERT INTO videos (
+        id,room_id,filename,file_size_bytes,duration_seconds,width,height,frame_rate,
+        video_codec,audio_codec,has_subtitles,availability,available_duration_seconds,
+        created_at,status,discarded_at
+      )
+      SELECT v.id,v.room_id,v.filename,v.file_size_bytes,v.duration_seconds,v.width,
+        v.height,v.frame_rate,v.video_codec,v.audio_codec,v.has_subtitles,v.availability,
+        v.available_duration_seconds,v.created_at,
+        CASE WHEN u.status='DISCARDING' THEN 'DISCARDING' ELSE 'ACTIVE' END,
+        CASE WHEN u.status='DISCARDING' THEN u.updated_at END
+      FROM old_videos v LEFT JOIN old_uploads u ON u.video_id=v.id`,
+      `INSERT INTO uploads (
+        id,video_id,participant_id,status,total_segments,uploaded_segments,
+        created_at,updated_at,completed_at,start_id,sweep_at
+      )
+      SELECT id,video_id,participant_id,status,total_segments,uploaded_segments,
+        created_at,updated_at,completed_at,start_id,sweep_at
+      FROM old_uploads`,
+      "INSERT INTO retired_upload_starts SELECT start_id FROM uploads WHERE status='DISCARDING' AND start_id IS NOT NULL",
+      "DROP TABLE old_uploads",
+      "DROP TABLE old_videos",
+      "ALTER TABLE room_playback ADD COLUMN video_id TEXT REFERENCES videos(id)",
+      "UPDATE room_playback SET video_id=(SELECT id FROM videos WHERE status='ACTIVE')",
+      "ALTER TABLE cleanup_tasks ADD COLUMN video_id TEXT REFERENCES videos(id)",
+      `UPDATE cleanup_tasks SET video_id=(
+        SELECT v.id FROM videos v WHERE v.status='DISCARDING'
+          AND cleanup_tasks.resource_identifier='rooms/'||v.room_id||'/videos/'||v.id||'/'
+      ) WHERE resource_type='R2_PREFIX'`,
+    ],
+  },
 ] as const;
 
 export const currentRoomSchemaVersion =

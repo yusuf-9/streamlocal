@@ -33,14 +33,14 @@ Status: consolidated draft for owner review. Later confirmed decisions supersede
 
 ## 5. Video selection and upload
 
-- One successfully completed video per room; no replacement or queue. Incomplete upload may be discarded and replaced. All video content types allowed subject to compatibility and rights.
+- One successfully completed video per room; no replacement or queue. After discarding an incomplete upload, the host may immediately start a replacement while storage cleanup continues. All video content types allowed subject to compatibility and rights.
 - Host selects local file; validate size, container and selected codecs before processing/upload; reject unsupported files with specific explanation. Turnstile on starting upload per baseline. Explicit confirmation before processing.
 - Exactly one video track required; select one if multiple. If source contains audio, select exactly one audio track; cannot omit it. Silent source accepted. Optional one embedded subtitle track, selectable or omitted. Ignore unsupported unselected tracks. No external subtitles, styling, audio switching or track changes after upload starts.
 - FFmpeg-wasm segments/remuxes in host browser; selected video and audio stream-copy only, never transcode. Upload HLS to R2; preserve entire uploaded timeline. Host reports progress; server starts playback automatically for everyone once sufficient media is uploaded (threshold TBD). Processing/upload independent of playback.
 - Show upload status, progress and available duration to all. Show filename, total duration, resolution, video/audio codecs and original size; technical details may be expandable. Warn host against refresh, closure or backgrounding during upload.
 - Host can cancel ongoing upload with confirmation. Temporary connectivity loss pauses upload; resume automatically on restoration while identity retained. Retry failed segments automatically, then offer manual retry; do not reupload successful segments. No dedicated pause/resume controls. Refresh/closure prevents original participant from resuming.
 - Interrupted upload retains previously uploaded playable media. On permanent host loss mark interrupted, transfer playback authority, retain media. Current host may keep it or discard and start another. No automatic discard on host transfer.
-- Discard requires confirmation, cancels processing/upload, stops all playback, deletes associated R2 media, resets video/playback state, returns everyone to waiting state; chat, voice and identities unaffected.
+- Discard requires confirmation, cancels processing/upload, stops all playback, queues durable deletion of associated R2 media, resets video/playback state, returns everyone to waiting state; chat, voice and identities unaffected.
 
 ## 6. Playback and synchronization
 
@@ -79,9 +79,9 @@ The following are not settled by the product discussion and must be resolved bef
 
 - Exact capacity, file size, message length, startup buffer, retry budgets, supported codecs/containers/subtitle formats, keyboard bindings and measurable reliability/latency targets.
 - WebSocket authentication transport compatible with room admission JWTs persisted in per-tab sessionStorage; authorization of HLS requests and revocation on departure; server-side enforcement of direct uploads and global room capacity. The baseline's no-global-database assumption may need revision for the latter.
-- Distinguish cancellation (section 5) from interruption and discard: whether explicit cancellation retains partial media or is identical to discard was not explicitly decided.
+- Explicit cancellation of processing follows the same confirmed discard flow as an incomplete transfer. Interruption retains partial media.
 - Playback state when host is absent, stalled, ended or replaced: exact extrapolation and late-join defaults need clarification, especially after host finishes. Drift warning versus timestamp-only UI also needs clarification.
 - Reconnection preference reset versus same-instance voice mute preservation: latter explicitly confirmed for voice recovery; clarify room WebSocket recovery behavior for other local preferences.
 - Initial admission without a successful WebSocket connection, silent disconnect detection, upload fencing/cleanup races, and expiry cleanup failures require domain/technical specifications.
 - Browser autoplay, background operation, disabled audio processing and native codec support are capability-dependent; verify with prototype and compatibility tests. No guarantee of universal playback.
-- Original draft's automatic discard on host loss, unconditional refresh-based identity restoration, no capacity limits, viewer-control exclusion and 15-second host heartbeat are superseded by later decisions. Refresh restoration now applies only to the same tab's stored admission revalidated against current server membership and grace. Discard now deletes partial media immediately as a product requirement, rather than allowing continued playback. Actual cleanup mechanics remain technical work.
+- Original draft's automatic discard on host loss, unconditional refresh-based identity restoration, no capacity limits, viewer-control exclusion and 15-second host heartbeat are superseded by later decisions. Refresh restoration now applies only to the same tab's stored admission revalidated against current server membership and grace. Discard immediately revokes new access to partial media. Background deletion follows ADR 0007.

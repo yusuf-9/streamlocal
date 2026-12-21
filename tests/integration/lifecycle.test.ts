@@ -20,6 +20,7 @@ import {
 } from "../../src/shared/contracts/http";
 import {
   invitationPath,
+  mediaPath,
   membershipPath,
   socketPath,
 } from "../../src/shared/contracts/paths";
@@ -393,7 +394,11 @@ test("a position report before playback returns an uncorrelated error", async ()
     connection.socket.send(
       JSON.stringify({
         type: "playback.position",
-        payload: { status: "PAUSED", positionSeconds: 0 },
+        payload: {
+          videoId: crypto.randomUUID(),
+          status: "PAUSED",
+          positionSeconds: 0,
+        },
       }),
     );
     await expect
@@ -743,7 +748,7 @@ test.each(["terminal", "discard"])(
       });
       const discarded = () =>
         viewer.frames.filter((frame) => frame.type === "video.discarded");
-      expect(discarded()).toHaveLength(0);
+      await expect.poll(discarded).toHaveLength(mode === "terminal" ? 0 : 1);
       await evictDurableObject(stub, { webSockets: "hibernate" });
       await stub.setTime(NOW + 5000);
       expect(await runDurableObjectAlarm(stub)).toBe(true);
@@ -757,9 +762,12 @@ test.each(["terminal", "discard"])(
         ).toEqual([]);
         expect(discarded()).toHaveLength(0);
       } else {
-        await expect
-          .poll(discarded)
-          .toEqual([{ type: "video.discarded", payload: { videoId } }]);
+        await expect.poll(discarded).toMatchObject([
+          {
+            type: "video.discarded",
+            payload: { videoId, playback: { status: "IDLE" } },
+          },
+        ]);
         expect(
           await runInDurableObject(stub, (_room, context) =>
             context.storage.sql
@@ -935,6 +943,27 @@ test.each([
   }
 });
 
+test("an immediate replacement survives the retired video's cleanup", async () => {
+  const { host, viewer, stub, videoId } = await prepareGrant();
+  expect(await sendUpload(host, "upload.discard", { videoId })).toMatchObject({
+    type: "upload.discard.accepted",
+  });
+  const replacement = await sendUpload(host, "upload.start", uploadStart());
+  expect(replacement).toMatchObject({ type: "upload.started" });
+  if (replacement?.type !== "upload.started")
+    throw new Error("missing replacement");
+  const next = replacement.payload.video.id;
+  expect(next).not.toBe(videoId);
+  await runDurableObjectAlarm(stub);
+  expect(
+    await runInDurableObject(stub, (_room, ctx) =>
+      ctx.storage.sql.exec("SELECT id FROM videos").one(),
+    ),
+  ).toEqual({ id: next });
+  host.socket.close();
+  viewer.socket.close();
+});
+
 test("host publishes monotonic video once and sweeps late writes after discard", async () => {
   const admission = await identity("Host");
   const host = await connect(admission);
@@ -987,24 +1016,24 @@ test("host publishes monotonic video once and sweeps late writes after discard",
       client.frames.filter((f) => f.type === "playback.started"),
     ).toHaveLength(1);
   expect(
-    await sendUpload(viewer, "playback.play", { positionSeconds: 1 }),
+    await sendUpload(viewer, "playback.play", { videoId, positionSeconds: 1 }),
   ).toMatchObject({ payload: { code: "FORBIDDEN" } });
   expect(
-    await sendUpload(host, "playback.seek", { positionSeconds: 61 }),
+    await sendUpload(host, "playback.seek", { videoId, positionSeconds: 61 }),
   ).toMatchObject({ payload: { code: "INVALID_INPUT" } });
   expect(
-    await sendUpload(host, "playback.end", { positionSeconds: 60 }),
+    await sendUpload(host, "playback.end", { videoId, positionSeconds: 60 }),
   ).toMatchObject({ type: "error" });
   expect(
-    await sendUpload(host, "playback.pause", { positionSeconds: 11 }),
+    await sendUpload(host, "playback.pause", { videoId, positionSeconds: 11 }),
   ).toMatchObject({ type: "playback.updated", payload: { status: "PAUSED" } });
   expect(
-    await sendUpload(host, "playback.seek", { positionSeconds: 21 }),
+    await sendUpload(host, "playback.seek", { videoId, positionSeconds: 21 }),
   ).toMatchObject({ payload: { status: "PAUSED", positionSeconds: 21 } });
   viewer.socket.send(
     JSON.stringify({
       type: "playback.position",
-      payload: { positionSeconds: 12, status: "BUFFERING" },
+      payload: { videoId, positionSeconds: 12, status: "BUFFERING" },
     }),
   );
   await expect
@@ -1042,10 +1071,13 @@ test("host publishes monotonic video once and sweeps late writes after discard",
   });
   await env.MEDIA.put(key, "late media");
   expect(await (await env.MEDIA.get(key))?.text()).toBe("late media");
-  await evictDurableObject(stub);
+  await evictDurableObject(stub, { webSockets: "hibernate" });
   await stub.setTime(NOW + 601000);
   await runDurableObjectAlarm(stub);
   expect(await env.MEDIA.get(key)).toBeNull();
+  expect(await sendUpload(host, "upload.start", start)).toMatchObject({
+    type: "error",
+  });
 });
 
 async function startSharedPlayback() {
@@ -1100,14 +1132,14 @@ async function startSharedPlayback() {
 test.each([false, true])(
   "departure rollback preserves reports and succession respects eviction=%s",
   async (evict) => {
-    const { admission, host, viewerAdmission, viewer } =
+    const { admission, host, viewerAdmission, viewer, videoId } =
       await startSharedPlayback();
     const stub = env.ROOMS.getByName(admission.roomId);
     try {
       host.socket.send(
         JSON.stringify({
           type: "playback.position",
-          payload: { status: "PLAYING", positionSeconds: 7 },
+          payload: { videoId, status: "PLAYING", positionSeconds: 7 },
         }),
       );
       await expect
@@ -1116,7 +1148,7 @@ test.each([false, true])(
       viewer.socket.send(
         JSON.stringify({
           type: "playback.position",
-          payload: { status: "BUFFERING", positionSeconds: 12 },
+          payload: { videoId, status: "BUFFERING", positionSeconds: 12 },
         }),
       );
       await expect
@@ -1215,7 +1247,7 @@ test("successor can retain or discard interrupted media but cannot resume", asyn
   viewer.socket.send(
     JSON.stringify({
       type: "playback.position",
-      payload: { positionSeconds: 14, status: "PAUSED" },
+      payload: { videoId, positionSeconds: 14, status: "PAUSED" },
     }),
   );
   await expect
@@ -1291,15 +1323,15 @@ test("completion is trusted, irreversible and idempotent for a short video", asy
     1,
   );
   expect(
-    await sendUpload(host, "playback.end", { positionSeconds: 1 }),
+    await sendUpload(host, "playback.end", { videoId, positionSeconds: 1 }),
   ).toMatchObject({ type: "error" });
   expect(
-    await sendUpload(host, "playback.end", { positionSeconds: 2 }),
+    await sendUpload(host, "playback.end", { videoId, positionSeconds: 2 }),
   ).toMatchObject({ type: "playback.updated", payload: { status: "ENDED" } });
   const replay = await connect(await identity("Replay", admission.roomId));
   expect(replay.snapshot.playback.status).toBe("ENDED");
   expect(
-    await sendUpload(host, "playback.play", { positionSeconds: 0 }),
+    await sendUpload(host, "playback.play", { videoId, positionSeconds: 0 }),
   ).toMatchObject({ payload: { status: "PLAYING" } });
   await expect
     .poll(() => replay.frames.at(-1))
@@ -1335,7 +1367,7 @@ test("failed room commands keep their request ID and explain which operation fai
     for (const [type, payload, message] of [
       [
         "playback.play",
-        { positionSeconds: 1 },
+        { videoId: crypto.randomUUID(), positionSeconds: 1 },
         "The room could not update playback.",
       ],
       ["room.leave", {}, "The room could not confirm your departure."],
@@ -1352,4 +1384,156 @@ test("failed room commands keep their request ID and explain which operation fai
     end.mockRestore();
     host.socket.close();
   }
+});
+
+test("retired prefixes recover independently and stale commands cannot control replacement playback", async () => {
+  const { host, viewer, admission, videoId, manifest, key } =
+    await startSharedPlayback();
+  const stub = env.ROOMS.getByName(admission.roomId);
+  const segment = (id: string) =>
+    exports.default.fetch(
+      origin + mediaPath(admission.roomId, id, "seg_000.m4s"),
+      {
+        headers: { Authorization: "Bearer " + admission.token },
+        redirect: "manual",
+      },
+    );
+  async function publishNext() {
+    const started = await sendUpload(host, "upload.start", uploadStart());
+    if (started?.type !== "upload.started")
+      throw new Error("Missing replacement");
+    const id = started.payload.video.id;
+    expect(
+      await sendUpload(host, "upload.authorize", { ...manifest, videoId: id }),
+    ).toMatchObject({ type: "upload.authorized" });
+    const newKey = key.replace(videoId, id);
+    await env.MEDIA.put(newKey, "replacement");
+    expect(
+      await sendUpload(host, "upload.progress", {
+        videoId: id,
+        uploadedSegments: 1,
+        availableDurationSeconds: 60,
+        interrupted: false,
+      }),
+    ).toMatchObject({ payload: { playback: { status: "PLAYING" } } });
+    return { id, key: newKey };
+  }
+  try {
+    expect((await segment(videoId)).status).toBe(307);
+    expect(await sendUpload(host, "upload.discard", { videoId })).toMatchObject(
+      { type: "upload.discard.accepted", payload: { videoId } },
+    );
+    expect((await segment(videoId)).status).toBe(403);
+    await stub.denyCleanup();
+    await runDurableObjectAlarm(stub);
+    expect(await env.MEDIA.head(key)).toBeTruthy();
+    await evictDurableObject(stub, { webSockets: "hibernate" });
+    await stub.setTime(NOW + 10000);
+    const second = await publishNext();
+    expect(
+      await sendUpload(host, "upload.discard", { videoId: second.id }),
+    ).toMatchObject({ type: "upload.discard.accepted" });
+    await runDurableObjectAlarm(stub);
+    expect(await env.MEDIA.head(key)).toBeNull();
+    expect(await env.MEDIA.head(second.key)).toBeNull();
+    await env.MEDIA.put(key, "late write");
+    await env.MEDIA.put(second.key, "another late write");
+    await stub.setTime(NOW + 20000);
+    const third = await publishNext();
+    expect((await segment(third.id)).status).toBe(307);
+    expect((await segment(videoId)).status).toBe(403);
+    expect(
+      await sendUpload(host, "playback.pause", { videoId, positionSeconds: 1 }),
+    ).toMatchObject({ type: "error" });
+    expect(await sendUpload(host, "upload.discard", { videoId })).toMatchObject(
+      { type: "error" },
+    );
+    expect(
+      await sendUpload(host, "upload.progress", {
+        videoId,
+        uploadedSegments: 2,
+        availableDurationSeconds: 72,
+        interrupted: false,
+      }),
+    ).toMatchObject({ type: "error" });
+    await evictDurableObject(stub, { webSockets: "hibernate" });
+    await stub.setTime(NOW + 601000);
+    await runDurableObjectAlarm(stub);
+    expect(await env.MEDIA.head(key)).toBeNull();
+    expect(await env.MEDIA.head(second.key)).toBeTruthy();
+    const late = await connect(await identity("Late", admission.roomId));
+    expect(late.snapshot).toMatchObject({
+      video: { id: third.id },
+      playback: { status: "PLAYING" },
+      participantPlaybacks: [],
+    });
+    late.socket.close();
+    expect(
+      await sendUpload(host, "playback.pause", {
+        videoId: third.id,
+        positionSeconds: 2,
+      }),
+    ).toMatchObject({ type: "playback.updated" });
+    expect(
+      viewer.frames.filter((f) => f.type === "video.discarded"),
+    ).toHaveLength(2);
+    await stub.setTime(NOW + 611000);
+    await runDurableObjectAlarm(stub);
+    expect(await env.MEDIA.head(second.key)).toBeNull();
+    expect(await env.MEDIA.head(third.key)).toBeTruthy();
+    expect(
+      await runInDurableObject(stub, (_r, c) =>
+        c.storage.sql.exec("SELECT video_id FROM uploads").one(),
+      ),
+    ).toEqual({ video_id: third.id });
+  } finally {
+    host.socket.close();
+    viewer.socket.close();
+  }
+});
+
+test("terminal room purge waits for a replacement grant after the retired video's sweep", async () => {
+  const { host, viewer, admission, videoId, manifest, key } =
+    await startSharedPlayback();
+  const stub = env.ROOMS.getByName(admission.roomId);
+  expect(await sendUpload(host, "upload.discard", { videoId })).toMatchObject({
+    type: "upload.discard.accepted",
+  });
+  await stub.setTime(NOW + 10000);
+  const started = await sendUpload(host, "upload.start", uploadStart());
+  if (started?.type !== "upload.started")
+    throw new Error("Missing replacement");
+  const next = started.payload.video.id;
+  expect(
+    await sendUpload(host, "upload.authorize", { ...manifest, videoId: next }),
+  ).toMatchObject({ type: "upload.authorized" });
+  expect(await sendUpload(host, "room.terminate", {})).toMatchObject({
+    type: "room.terminated",
+  });
+  await runDurableObjectAlarm(stub);
+  const replacementKey = key.replace(videoId, next);
+  await env.MEDIA.put(key, "late old");
+  await env.MEDIA.put(replacementKey, "late active");
+  await evictDurableObject(stub);
+  await stub.setTime(NOW + 601000);
+  await runDurableObjectAlarm(stub);
+  expect(await env.MEDIA.head(key)).toBeNull();
+  expect(await env.MEDIA.head(replacementKey)).toBeTruthy();
+  expect(
+    await runInDurableObject(stub, (_room, c) =>
+      c.storage.sql.exec("SELECT status FROM rooms").one(),
+    ),
+  ).toEqual({ status: "TERMINATING" });
+  await stub.setTime(NOW + 611000);
+  await runDurableObjectAlarm(stub);
+  expect(await env.MEDIA.head(replacementKey)).toBeNull();
+  expect(
+    await runInDurableObject(stub, (_room, c) =>
+      c.storage.sql
+        .exec("SELECT name FROM sqlite_schema WHERE type='table'")
+        .toArray(),
+    ),
+  ).toEqual([]);
+  host.socket.close();
+  viewer.socket.close();
 });

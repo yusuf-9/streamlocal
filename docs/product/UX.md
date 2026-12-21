@@ -28,7 +28,7 @@ Desktop: top bar across the room; main video area on the left; participant list 
 1. Empty player offers drag-and-drop and file picker to the host.
 2. Keep the picker visible and disabled during FFmpeg download, initialization and metadata inspection. Show status beneath it and allow retry after inspection failures.
 3. Display file metadata and track selection controls even when only one track exists. Select one video, one audio if present (cannot intentionally omit audio), and optionally one embedded subtitle. Files without audio are accepted; files without video are rejected.
-4. The host can remove the local file or confirm with Start upload. Offer Cancel processing while preparing the file and Discard upload once transfer starts. Both require confirmation.
+4. The host can remove the local file or confirm with Start upload. Offer Cancel processing while preparing the file and Discard upload once transfer starts. Both require confirmation. Once the room commits the discard, show the picker to the host and the waiting state to viewers. Cleanup runs in the background. If the request fails, keep recovery controls available.
 5. Show preparation and upload progress separately from playable duration. The uploader sees acknowledged bytes and estimated transfer speed and time remaining when available. Show everyone when playback will start.
 6. Playback starts automatically when sufficient media is available, subject to browser autoplay restrictions.
 

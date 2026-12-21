@@ -1478,11 +1478,6 @@ html [data-sonner-toaster][data-sonner-theme] {
   padding: 16px;
   border-radius: 10px;
 }
-.upload-removal {
-  display: grid;
-  gap: 10px;
-  line-height: 1.5;
-}
 @container (max-width: 580px) {
   .upload-strip .upload-details dl {
     grid-template-columns: repeat(2, minmax(0, 1fr));

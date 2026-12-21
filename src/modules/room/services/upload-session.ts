@@ -140,7 +140,7 @@ export class UploadSession {
       this.videoId &&
       (current.upload?.participantId !== current.selfParticipantId ||
         current.video?.id !== this.videoId ||
-        ["DISCARDING", "COMPLETED"].includes(current.upload.status))
+        current.upload.status === "COMPLETED")
     )
       return;
 

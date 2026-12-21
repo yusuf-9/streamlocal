@@ -48,7 +48,9 @@ Unique (participant_id, client_message_id) for idempotency. Index chronological 
 | videos column              | Type    | Constraint                                        |
 | -------------------------- | ------- | ------------------------------------------------- |
 | id                         | TEXT    | PK                                                |
-| room_id                    | TEXT    | Unique FK rooms.id                                |
+| room_id                    | TEXT    | FK rooms.id                                       |
+| status                     | TEXT    | ACTIVE or DISCARDING                              |
+| discarded_at               | INTEGER | Nullable retirement time                          |
 | filename                   | TEXT    |                                                   |
 | file_size_bytes            | INTEGER |                                                   |
 | duration_seconds           | REAL    |                                                   |
@@ -62,7 +64,7 @@ Unique (participant_id, client_message_id) for idempotency. Index chronological 
 | available_duration_seconds | REAL    | Default 0                                         |
 | created_at                 | INTEGER |                                                   |
 
-At most one video per room. Metadata immutable after upload initiation except availability and available duration. Derive playlist URLs from IDs. Never persist presigned URLs. Upload lifecycle separate. Delete incomplete video record after discard cleanup.
+A partial unique index on room_id for ACTIVE videos allows at most one active video. Each discarded video remains until its own deletion succeeds. Source metadata is immutable. Derive playlist URLs from IDs. Never persist presigned URLs. Upload lifecycle separate. Delete incomplete video record after discard cleanup.
 
 ## Uploads (90)
 
@@ -80,18 +82,19 @@ At most one video per room. Metadata immutable after upload initiation except av
 | start_id          | TEXT    | Nullable for existing rows                                |
 | sweep_at          | INTEGER | Nullable durable R2 cleanup deadline                      |
 
-Exactly one upload per video. Ownership immutable. Persist aggregate segment counters and the idempotency ID for upload start. Individual object statuses remain in client memory. Progress is uploaded_segments / total_segments × 100, indeterminate until total known. Generate presigned URLs on demand. Trust authorized completion per decision 115. The sweep deadline survives eviction and covers outstanding upload grants. Delete upload and video together after successful discard cleanup.
+Exactly one upload per video. Retain retired start IDs in retired_upload_starts until the room is purged so replaying an old request after cleanup cannot create a new video. Ownership immutable. Persist aggregate segment counters and the idempotency ID for upload start. Individual object statuses remain in client memory. Progress is uploaded_segments / total_segments × 100, indeterminate until total known. Generate presigned URLs on demand. Trust authorized completion per decision 115. The sweep deadline survives eviction and covers outstanding upload grants. Delete upload and video together after successful discard cleanup.
 
 ## Room playback (91)
 
 | room_playback column | Type    | Constraint                   |
 | -------------------- | ------- | ---------------------------- |
 | room_id              | TEXT    | PK, FK rooms.id              |
+| video_id             | TEXT    | Nullable FK videos.id        |
 | status               | TEXT    | IDLE, PLAYING, PAUSED, ENDED |
 | position_seconds     | REAL    | Default 0                    |
 | updated_at           | INTEGER |                              |
 
-Initialize one record on room creation. Persist host commands, host reassignment and periodic host position updates. PLAYING position is stored position plus elapsed seconds, capped at available duration. Individual playback positions and buffering states are transient. Discard resets to IDLE and zero. No event history.
+Initialize one record on room creation. Persist host commands, host reassignment and periodic host position updates. PLAYING position is stored position plus elapsed seconds, capped at available duration. Individual playback positions and buffering states are transient. Discard clears video_id, resets to IDLE and zero, and clears participant reports. No event history.
 
 ## Voice sessions (92)
 
@@ -131,13 +134,14 @@ One progressively updated playlist finalized on completion. Captions optional. I
 | cleanup_tasks column | Type    | Constraint             |
 | -------------------- | ------- | ---------------------- |
 | id                   | TEXT    | PK                     |
+| video_id             | TEXT    | Nullable FK videos.id  |
 | resource_type        | TEXT    | R2_PREFIX, SFU_SESSION |
 | resource_identifier  | TEXT    |                        |
 | attempt_count        | INTEGER | Default 0              |
 | next_retry_at        | INTEGER |                        |
 | created_at           | INTEGER |                        |
 
-Persist tasks before external deletion. Delete successful tasks immediately; reschedule failures with exponential backoff. Process through Durable Object Alarms. Delete remaining SQLite data only after external cleanup succeeds on termination. No permanent cleanup history. SFU tasks can run while the room remains active and share the room alarm with membership deadlines.
+Persist tasks before external deletion. Link each discard task to its video and exact prefix. Room and voice tasks have no video ID. Retain the task through the delayed sweep and retry failures with exponential backoff. After the final pass succeeds, delete the task and matching retired upload and video atomically. Process through Durable Object Alarms. Delete remaining SQLite data only after external cleanup succeeds on termination. No permanent cleanup history. SFU tasks can run while the room remains active and share the room alarm with membership deadlines.
 
 ## Consistency and transactions (95)
 

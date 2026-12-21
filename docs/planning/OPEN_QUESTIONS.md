@@ -126,3 +126,5 @@ Final M0 local gates passed on 2026-12-14. `npm run typecheck`, `npm run lint`, 
 ## OQ-19 — Client error reporting in v1 — 2026-12-20
 
 Resolved by owner approval on 2026-12-20. Use separate Cloudflare D1 databases with 30-day retention. Include original JSON fields subject to the credential and content exclusions in [ADR 0003](../adr/0003-client-error-reporting.md).
+
+- **OQ-02, production inspection on 2026-12-21.** The bucket lifecycle list showed only the multipart abort rule. Completed objects under `rooms/` have no expiry fallback for PUTs that finish after the final sweep. The proposed two-day expiry would also remove existing objects older than two days in that prefix.

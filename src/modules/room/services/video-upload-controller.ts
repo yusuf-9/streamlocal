@@ -109,6 +109,7 @@ export class VideoUploadController {
   private job: VideoUploadJob | null = null;
   private source: InspectedSource | null = null;
   private inspection = 0;
+  private activeVideoId?: string;
   private retryFile: File | null = null;
   private disposed = false;
   private view: VideoUploadView = { ...INITIAL_VIEW };
@@ -121,7 +122,16 @@ export class VideoUploadController {
    */
   update(context: { snapshot: RoomSnapshot | null; connected: boolean }): void {
     if (this.disposed) return;
-    if (!this.isHost(context.snapshot) || this.isEnded(context.snapshot)) {
+    const videoId = context.snapshot?.video?.id;
+    const replaced =
+      this.activeVideoId !== undefined && this.activeVideoId !== videoId;
+    this.activeVideoId = videoId;
+    if (
+      replaced ||
+      (!videoId && this.view.cancelling) ||
+      !this.isHost(context.snapshot) ||
+      this.isEnded(context.snapshot)
+    ) {
       this.releaseWorkflow();
       this.resetView();
       return;
@@ -318,7 +328,12 @@ export class VideoUploadController {
         payload: { videoId: video.id },
       });
       const [reply, error] = result;
-      if (this.disposed || reply) return;
+      if (
+        this.disposed ||
+        reply ||
+        this.options.snapshot()?.video?.id !== video.id
+      )
+        return;
       if (error) {
         console.warn("Video discard failed.", error);
         this.patchView({
@@ -337,7 +352,7 @@ export class VideoUploadController {
       if (error instanceof Error)
         console.warn("Video discard failed.", error.name || "Error");
       else console.error("Video discard failed with an unexpected value.");
-      if (!this.disposed)
+      if (!this.disposed && this.options.snapshot()?.video?.id === video.id)
         this.patchView({
           message: withReference(
             "Discard not confirmed. Try again.",
@@ -371,7 +386,7 @@ export class VideoUploadController {
 
   private isEnded(snapshot: RoomSnapshot | null): boolean {
     const status = snapshot?.upload?.status;
-    return status === "COMPLETED" || status === "DISCARDING";
+    return status === "COMPLETED";
   }
 
   private isCurrentInspection(

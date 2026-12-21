@@ -16,7 +16,7 @@ Use HLS.js exclusively; native HLS fallback is excluded. Attach the participant 
 
 ## 137 — Presigned URLs
 
-Deployment defaults: R2_UPLOAD_URL_TTL_SECONDS=300; R2_MEDIA_URL_TTL_SECONDS=90. Scope URLs to a specific object and HTTP operation (PUT or GET respectively). Cap validity at room expiration. Renew upload URLs through authenticated WebSocket requests; issue retrieval URLs on demand. Reject new URLs during discard or termination. Account for outstanding signed PUTs and in-flight writes with immediate deletion, a delayed sweep and the bucket lifecycle rule described in VIDEO and OQ-02. Do not persist or log signed URLs. Existing signed URLs cannot be individually revoked.
+Deployment defaults: R2_UPLOAD_URL_TTL_SECONDS=300; R2_MEDIA_URL_TTL_SECONDS=90. Scope URLs to a specific object and HTTP operation (PUT or GET respectively). Cap validity at room expiration. Renew upload URLs through authenticated WebSocket requests; issue retrieval URLs on demand. Reject new URLs for discarded video IDs and for all videos in a terminating room. An active replacement has its own prefix and grants. Account for outstanding signed PUTs and in-flight writes with immediate deletion, a delayed sweep and the bucket lifecycle rule described in VIDEO and OQ-02. Do not persist or log signed URLs. Existing signed URLs cannot be individually revoked.
 
 ## 138 — Authorization
 

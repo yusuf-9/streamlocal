@@ -44,17 +44,16 @@ export default function UploadProgress({
   );
   const { message, stats, ratio, retry, starting, cancelling } = session.view;
   const complete = upload.status === "COMPLETED";
-  const removing = upload.status === "DISCARDING";
   const preparing = !upload.totalSegments && !complete;
   const interrupted = upload.status === "INTERRUPTED" || retry;
-  const canStop = host && !complete && !removing;
+  const canStop = host && !complete;
   const action = preparing ? "cancelProcessing" : "discard";
   const threshold = settings.initialBufferSeconds;
   const target = Math.min(threshold, video.durationSeconds);
   const ready = Math.min(target, video.availableDurationSeconds);
   const failed = retry || (cancelling && !!message);
   const paused = interrupted && (!starting || retry || !connected);
-  const moving = connected && !paused && !removing && !cancelling;
+  const moving = connected && !paused && !cancelling;
   const progress = preparing
     ? host
       ? ratio
@@ -70,7 +69,7 @@ export default function UploadProgress({
   const showDetails = !compact || expanded;
   function status() {
     if (complete) return "Uploaded";
-    if (removing || cancelling)
+    if (cancelling)
       return failed
         ? "Removal interrupted"
         : preparing
@@ -117,28 +116,6 @@ export default function UploadProgress({
       )}
     </div>
   );
-  if (removing)
-    return (
-      <div className="upload-removal" role="status">
-        <div className="upload-phase">
-          <LoaderCircle
-            className="media-spinner"
-            size={18}
-            aria-hidden="true"
-          />
-          <span>{status()}</span>
-        </div>
-        {!preparing && (
-          <p>
-            The upload has stopped. Cleanup can take several minutes while
-            upload links expire.{" "}
-            {host
-              ? "You can choose another video here when cleanup finishes."
-              : "The host can choose another video once cleanup finishes."}
-          </p>
-        )}
-      </div>
-    );
   return (
     <div className={compact ? "upload-strip" : "upload-work"}>
       {!compact && (

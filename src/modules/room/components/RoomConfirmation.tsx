@@ -33,7 +33,7 @@ const prompts = {
   discard: {
     title: "Discard this upload?",
     description:
-      "This stops playback for everyone. It may take several minutes before you can upload another video.",
+      "This stops playback for everyone. You can choose another video immediately.",
     cancel: "Keep video",
     accept: "Confirm discard",
   },

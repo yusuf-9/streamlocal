@@ -425,7 +425,7 @@ export class RoomRepository {
     const row = this.storage.sql
       .exec(
         `SELECT v.has_subtitles AS hasSubtitles, v.availability, u.uploaded_segments AS uploadedSegments, u.status
-      FROM videos v JOIN uploads u ON u.video_id = v.id WHERE v.room_id = ? AND v.id = ?`,
+      FROM videos v JOIN uploads u ON u.video_id = v.id WHERE v.room_id = ? AND v.id = ? AND v.status='ACTIVE'`,
         roomId,
         videoId,
       )

@@ -48,6 +48,7 @@ export class Playback {
     const { positionSeconds } = command.payload;
     if (
       !state ||
+      state.video.id !== command.payload.videoId ||
       state.playback.status === "IDLE" ||
       positionSeconds > state.video.availableDurationSeconds
     )
@@ -83,19 +84,27 @@ export class Playback {
   report(
     room: Room,
     participantId: string,
-    payload: Pick<ParticipantPlayback, "status" | "positionSeconds">,
+    payload: Pick<ParticipantPlayback, "status" | "positionSeconds"> & {
+      videoId: string;
+    },
     now: number,
   ) {
     const state = this.upload.snapshot();
     if (
       !state ||
       state.playback.status === "IDLE" ||
+      state.video.id !== payload.videoId ||
       payload.status === "IDLE" ||
       payload.positionSeconds > state.video.availableDurationSeconds ||
       (payload.status === "ENDED" && state.upload.status !== "COMPLETED")
     )
       return null;
-    const report = { ...payload, participantId, timestamp: now };
+    const report = {
+      status: payload.status,
+      positionSeconds: payload.positionSeconds,
+      participantId,
+      timestamp: now,
+    };
     if (
       participantId === room.hostParticipantId &&
       state.playback.status === "PLAYING"
@@ -107,7 +116,7 @@ export class Playback {
       });
     }
     this.positions.set(participantId, report);
-    return report;
+    return { ...report, videoId: payload.videoId };
   }
 
   /**
