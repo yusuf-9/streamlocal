@@ -32,3 +32,4 @@ terraform.rc
 credentials.tfrc.json
 .env.terraform
 .env.terraform.local
+.env.terraform.tmp-*/

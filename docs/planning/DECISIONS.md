@@ -133,3 +133,7 @@ Each discarded video keeps its own upload and cleanup deadline. Its former uploa
 The owner approved [ADR 0008](../adr/0008-terraform-provisioning.md) for OQ-20. This amends decisions 149–151 to permit Terraform provisioning alongside manual setup. Wrangler deployments remain manual. GitHub Actions remains out of scope.
 
 Owner amendment to OQ-20 on 2026-12-21. Reuse the Cloudflare user token for Terraform state instead of creating a separate bucket-scoped token. Derive R2 credentials in memory. This grants the backend the same account-wide R2 permissions as the provider.
+
+## Production Realtime provisioning — 2026-12-21
+
+The owner requested replacing the production SFU application and TURN key under ADR 0008. Terraform manages both resources. After a successful apply the helper synchronizes their four credentials into the private production environment file. Worker deployment remains manual. Development resources remain separate.

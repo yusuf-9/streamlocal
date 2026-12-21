@@ -97,7 +97,7 @@ npm run format:check
 
 ## Self-hosting
 
-Streamlocal deploys as a single Worker with Cloudflare-managed services. For production storage and Turnstile provisioning, see the [Terraform setup](infrastructure/README.md) before creating resources manually. Keep local and production credentials and resources separate.
+Streamlocal deploys as a single Worker with Cloudflare-managed services. For production storage, Turnstile and Realtime provisioning, see the [Terraform setup](infrastructure/README.md) before creating resources manually. Keep local and production credentials and resources separate.
 
 ### 1. Configure the Worker
 
@@ -106,7 +106,7 @@ Choose the application hostname and set the Worker name in `wrangler.jsonc` unde
 ### 2. Provision the Cloudflare resources
 
 1. **Turnstile:** create a widget for the public hostname. Put the public `TURNSTILE_SITE_KEY` in `env.production.vars.APP_SETTINGS` and store the paired `TURNSTILE_SECRET_KEY` privately.
-2. **Realtime:** create a Realtime SFU application and a TURN key. Save `REALTIME_SFU_APP_ID`, `REALTIME_SFU_APP_SECRET`, `REALTIME_TURN_KEY_ID` and `REALTIME_TURN_KEY_SECRET` as Worker secrets.
+2. **Realtime:** the Terraform helper writes the four production voice values to `.env.production`. For manual setup, create a Realtime SFU application and a TURN key. Save `REALTIME_SFU_APP_ID`, `REALTIME_SFU_APP_SECRET`, `REALTIME_TURN_KEY_ID` and `REALTIME_TURN_KEY_SECRET` as Worker secrets.
 3. **R2 media:** create a private bucket and set its name on the `MEDIA` binding in `env.production.r2_buckets`. Create S3 credentials scoped to object read/write in that bucket, and save `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`. Leave public access disabled.
 4. **R2 CORS:** allow the exact deployed origin (including scheme and any nonstandard port), methods `GET` and `PUT`, and the headers below. The browser PUT is unconditional, so do not add `If-Match` or `If-None-Match`.
 

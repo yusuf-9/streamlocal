@@ -490,3 +490,7 @@ M3.8, M4 playback and M6.4 retain their status under [ADR 0007](../adr/0007-inde
 Manual acceptance steps for a host and viewer on the same local build are to start playback from a partial upload, confirm discard, check that both players reset, and upload a replacement. Check that playback continues after the former video's sweep. These two-person steps remain unverified manually. See OQ-02 for the production storage limitation.
 
 Focused checks ran serially with one worker. Vitest passed 245 room, contract and Worker unit tests and 50 lifecycle, persistence and runtime integration tests. The latter exercised schema 7 migration with active and discarded uploads, unique active ownership, staggered sweeps, late writes, stale commands, media access and room termination. The focused Chromium discard test passed. Typecheck and lint passed.
+
+### Production Realtime provisioning — 2026-12-21
+
+On Debian Linux with Terraform 1.15.8 and Cloudflare provider 5.30.0, verified that the production app and key matched the local IDs before replacement. The replacement SFU session and short-lived TURN credential requests each returned HTTP 201. Wrangler updated four production Worker secrets. Both development IDs remained unchanged. A subsequent targeted plan reported no voice changes. This checks provider authentication only. Live two-browser audio acceptance remains separate.

@@ -40,3 +40,15 @@ run "reject_wildcard" {
   }
   expect_failures = [var.hostname]
 }
+
+run "production_voice" {
+  command = plan
+  variables {
+    account_id = "00000000000000000000000000000000"
+    hostname   = "streamlocal.example.com"
+  }
+  assert {
+    condition     = cloudflare_calls_sfu_app.voice.name == "streamlocal-prod" && cloudflare_calls_turn_app.voice.name == "streamlocal-prod"
+    error_message = "Voice resources must be dedicated to production."
+  }
+}
