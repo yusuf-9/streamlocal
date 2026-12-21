@@ -4,6 +4,8 @@ Streamlocal is an open-source watch party for local video. Create a temporary ro
 
 [Get started](#getting-started) · [Capabilities](#capabilities) · [Architecture](#architecture) · [Terraform](#automated-infrastructure) · [Self-hosting](#self-hosting)
 
+![Streamlocal watch party with two participants paused at the same timestamp, voice connected and chat open](docs/images/product-demo.png)
+
 ## Capabilities
 
 - **Shared playback:** the host plays, pauses and seeks for the whole room. Everyone can also control their own playback and sync back to the host when needed.
