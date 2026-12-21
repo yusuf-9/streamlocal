@@ -33,7 +33,11 @@ const assetBindings = () => ({
 const admission = () =>
   new Request(origin + CREATE_AND_JOIN_PATH, {
     method: "POST",
-    body: JSON.stringify({ displayName: "Creator", turnstileToken: "fixture" }),
+    body: JSON.stringify({
+      name: "Movie night",
+      displayName: "Creator",
+      turnstileToken: "fixture",
+    }),
   });
 
 test("production public pages, room shell and legacy rejection require no credentials", async () => {

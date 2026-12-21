@@ -32,7 +32,7 @@ Validate incoming HTTP and WS messages using Zod. Render user content as plain t
 
 ## 141 — Resource protection and admission amendment
 
-Require server-side Turnstile verification for both creator and ordinary joiner, once per admission. Replace standalone creation with `POST /api/rooms/create-and-join`, accepting displayName and turnstileToken, returning room metadata, participant identity and JWT. Internally create room and admit creator as initial host before returning success; keep operations logically separate. `POST /api/rooms/:roomId/join` remains for other participants. Room expiry begins at creation. This supersedes decisions 96–97 and conflicting earlier first-join semantics.
+Require server-side Turnstile verification for both creator and ordinary joiner, once per admission. Replace standalone creation with `POST /api/rooms/create-and-join`, accepting name, displayName and turnstileToken, returning room metadata, participant identity and JWT. Internally create room and admit creator as initial host before returning success; keep operations logically separate. `POST /api/rooms/:roomId/join` remains for other participants. Room expiry begins at creation. This supersedes decisions 96–97 and conflicting earlier first-join semantics.
 
 Default source file limit 2 GB, configurable; configurable participant capacity; room lifetime 24 hours; one active upload per room. Scope signed uploads to approved keys and enforce upload size constraints where supported. Reject oversized WS and chat messages. No application rate limiting, IP bans, reputation, automated moderation or global concurrent room limit. Client-reported source size is not a guarantee of aggregate uploaded size; enforcement capabilities need implementation verification.
 

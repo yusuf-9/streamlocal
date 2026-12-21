@@ -1,6 +1,8 @@
 import { failureMessages, type FetchAdapter } from "@/common/services/fetch";
 import type { RoomIdentity } from "@/common/services/identity";
 import {
+  createRequestSchema,
+  invitationSchema,
   admissionRequestSchema,
   FAILURE_MESSAGES,
   admissionResponseSchema,
@@ -13,6 +15,7 @@ import {
 } from "@/shared/contracts/http";
 import {
   CREATE_AND_JOIN_PATH,
+  invitationPath,
   joinPath,
   membershipPath,
 } from "@/shared/contracts/paths";
@@ -28,6 +31,13 @@ export class RoomsApi {
     private readonly http: FetchAdapter,
     private readonly identity: RoomIdentity,
   ) {}
+
+  /**
+   * Loads the public title for a validated invitation link.
+   */
+  invitation(roomId: string, signal: AbortSignal) {
+    return this.http.json(invitationPath(roomId), invitationSchema, { signal });
+  }
 
   create(
     input: unknown,
@@ -70,7 +80,9 @@ export class RoomsApi {
     signal?: AbortSignal,
     roomId?: string,
   ): Promise<Result<AdmissionResponse, ErrorCode>> {
-    const parsed = admissionRequestSchema.safeParse(input);
+    const parsed = (
+      roomId ? admissionRequestSchema : createRequestSchema
+    ).safeParse(input);
     if (!parsed.success) return [null, "INVALID_INPUT"];
     const result = await this.http.json(path, admissionResponseSchema, {
       body: parsed.data,

@@ -11,6 +11,7 @@ Each room owns an isolated Durable Object SQLite database. Use plural table name
 | rooms column        | Type    | Constraint                  |
 | ------------------- | ------- | --------------------------- |
 | id                  | TEXT    | PK                          |
+| name                | TEXT    | Required room title         |
 | status              | TEXT    | ACTIVE, TERMINATING         |
 | created_at          | INTEGER |                             |
 | expires_at          | INTEGER |                             |

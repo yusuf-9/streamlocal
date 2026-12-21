@@ -48,6 +48,7 @@ interface AdmissionPorts {
 
 interface AdmitInput {
   roomId?: string;
+  name?: string;
   displayName: unknown;
   siteKey: string;
   container: HTMLElement;
@@ -132,7 +133,10 @@ export class AdmissionService {
       const signal = AbortSignal.any([controller.signal, deadline]);
       const result =
         input.roomId === undefined
-          ? await this.ports.roomsApi.create(payload, signal)
+          ? await this.ports.roomsApi.create(
+              { ...payload, name: input.name },
+              signal,
+            )
           : await this.ports.roomsApi.join(input.roomId, payload, signal);
       if (controller.signal.aborted) return { kind: "cancelled" };
       if (deadline.aborted)

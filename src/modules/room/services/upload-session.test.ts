@@ -31,6 +31,7 @@ const settings: PublicSettings = {
 const snapshot: RoomSnapshot = {
   room: {
     id: roomId,
+    name: "Movie night",
     status: "ACTIVE",
     createdAt: 0,
     expiresAt: 90_000,

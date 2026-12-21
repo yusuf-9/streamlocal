@@ -21,8 +21,9 @@ export default function Privacy() {
         People in the same room can see your display name, whether you are
         connected, your microphone state, whether you are speaking, your
         playback position, the shared video and subtitles, and the room chat.
-        Anyone with the invitation link can ask to join while the room is open
-        and has space. Share the link only with people you trust.
+        Anyone with the invitation link can see the room name and ask to join
+        while the room is open and has space. Share the link only with people
+        you trust.
       </p>
       <p>
         Leaving does not delete messages you already sent. Your name stays on

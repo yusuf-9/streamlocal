@@ -4,7 +4,7 @@ import {
   AdmissionService,
   reportAdmissionFailure,
 } from "@/common/services/admission";
-import { displayNameSchema } from "@/shared/contracts/domain";
+import { roomNameSchema, displayNameSchema } from "@/shared/contracts/domain";
 import {
   CHALLENGE_MESSAGES,
   type AdmissionResponse,
@@ -58,9 +58,13 @@ export function useAdmission(options: Options): {
     event.preventDefault();
     if (pending) return;
     setReference(undefined);
-    const name = displayNameSchema.safeParse(
-      new FormData(event.currentTarget).get("displayName"),
-    );
+    const fields = new FormData(event.currentTarget);
+    const roomName = roomNameSchema.safeParse(fields.get("name"));
+    if (!options.roomId && !roomName.success) {
+      setError("Enter a room name with 1 to 80 characters.");
+      return;
+    }
+    const name = displayNameSchema.safeParse(fields.get("displayName"));
     if (!name.success) {
       setError("Enter a display name with 1 to 30 characters.");
       return;
@@ -84,6 +88,7 @@ export function useAdmission(options: Options): {
     try {
       const result = await admission.admit({
         roomId: options.roomId,
+        name: roomName.data,
         displayName: name.data,
         siteKey: options.siteKey,
         container: challenge.current,

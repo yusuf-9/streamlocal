@@ -71,6 +71,8 @@ export function attachVideo(
   const engine = new RecordingPlayer({
     loader: WorkerMediaLoader,
     startPosition: 0,
+    // Let HLS.js fetch further ahead when the published timeline allows it.
+    maxBufferLength: 60,
     lowLatencyMode: false,
     liveSyncDurationCount: 3,
     liveMaxLatencyDurationCount: Infinity,

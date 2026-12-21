@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import {
+  LoaderCircle,
   Captions,
   Maximize,
   Minimize,
@@ -231,9 +232,18 @@ export default function VideoPlayer({
           </div>
         ) : blocked || buffering ? (
           <p className="video-feedback" role="status">
-            {blocked
-              ? "Autoplay was blocked. Press Play to continue."
-              : "Waiting for video data…"}
+            {blocked ? (
+              "Autoplay was blocked. Press Play to continue."
+            ) : (
+              <>
+                <LoaderCircle
+                  className="media-spinner"
+                  size={36}
+                  aria-hidden="true"
+                />
+                <span className="sr-only">Buffering</span>
+              </>
+            )}
           </p>
         ) : null}
         {subtitleError && !error && (

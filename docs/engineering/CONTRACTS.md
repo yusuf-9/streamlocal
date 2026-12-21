@@ -8,7 +8,8 @@ Same-origin, unversioned API. JSON except upgrades and redirects.
 
 | Method | Route                                              | Contract                                                                         |
 | ------ | -------------------------------------------------- | -------------------------------------------------------------------------------- |
-| POST   | /api/rooms/create-and-join                         | `{displayName, turnstileToken}` returns 201 with the admission response          |
+| POST   | /api/rooms/create-and-join                         | `{name, displayName, turnstileToken}` returns 201 with the admission response    |
+| GET    | /api/rooms/:roomId/invitation                      | Returns only {name} for active rooms, otherwise 404. No caching.                 |
 | POST   | /api/rooms/:roomId/join                            | `{displayName, turnstileToken}` returns 201 with the admission response          |
 | GET    | /api/rooms/:roomId/membership                      | Bearer-authenticated read-only `{roomId, participantId}` membership revalidation |
 | GET    | /api/rooms/:roomId/ws                              | Authenticated WebSocket upgrade                                                  |

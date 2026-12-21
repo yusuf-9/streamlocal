@@ -33,6 +33,8 @@ async function admit(
   name: string,
   action: "Create room" | "Join room",
 ): Promise<void> {
+  if (action === "Create room")
+    await page.getByLabel("Room name").fill("Movie night");
   await page.getByRole("textbox", { name: "Display name" }).fill(name);
   await page.getByRole("button", { name: action }).click();
 }
@@ -220,7 +222,7 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
     });
     await fresh.goto(invitation);
     await expect(
-      fresh.getByRole("heading", { name: "Join a watch room" }),
+      fresh.getByRole("heading", { name: "Movie night" }),
     ).toBeVisible();
     const hostSession = await host.evaluate(() =>
       Object.fromEntries(
@@ -261,7 +263,7 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
     }, hostSession);
     await host.goto(invitation);
     await expect(
-      host.getByRole("heading", { name: "Join a watch room" }),
+      host.getByRole("heading", { name: "Movie night" }),
     ).toBeVisible();
     await expect(host.getByRole("status")).toHaveText(
       "Your previous room session could not be restored. Join again to continue.",
@@ -284,7 +286,7 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
     try {
       await anotherTab.goto(invitation);
       await expect(
-        anotherTab.getByRole("heading", { name: "Join a watch room" }),
+        anotherTab.getByRole("heading", { name: "Movie night" }),
       ).toBeVisible();
       expect(await anotherTab.evaluate(() => sessionStorage.length)).toBe(0);
     } finally {

@@ -53,8 +53,8 @@ export default function Landing({ siteKey }: { siteKey: string | null }) {
         <section aria-labelledby="create-room-heading">
           <h2 id="create-room-heading">Host a watch party</h2>
           <p>
-            Choose a display name, open a private room, then pick a video from
-            your device.
+            Name your room, enter your display name, then pick a video from your
+            device.
           </p>
           <AdmissionForm
             siteKey={siteKey}

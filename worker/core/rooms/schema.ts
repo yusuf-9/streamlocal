@@ -145,6 +145,12 @@ UNIQUE (participant_id,publisher_session_id)
       "CREATE INDEX voice_receivers ON voice_media_sessions(publisher_session_id)",
     ],
   },
+  {
+    version: 7,
+    statements: [
+      "ALTER TABLE rooms ADD COLUMN name TEXT NOT NULL DEFAULT 'Watch room'",
+    ],
+  },
 ] as const;
 
 export const currentRoomSchemaVersion =

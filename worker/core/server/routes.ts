@@ -1,5 +1,6 @@
 import {
   CREATE_AND_JOIN_PATH,
+  INVITATION_PATH_PATTERN,
   JOIN_PATH_PATTERN,
   MEDIA_PATH_PATTERN,
   MEMBERSHIP_PATH_PATTERN,
@@ -9,6 +10,7 @@ import {
 import { CLIENT_ERRORS_PATH } from "../../../src/shared/contracts/client-errors";
 export type ApiRoute =
   | { kind: "clientError" }
+  | { kind: "invitation"; roomId: string }
   | { kind: "socket"; roomId: string }
   | { kind: "membership"; roomId: string }
   | { kind: "media"; roomId: string; videoId: string; name: string }
@@ -21,6 +23,8 @@ export type ApiRoute =
 export function apiRoute(path: string): ApiRoute | null {
   if (path === CLIENT_ERRORS_PATH) return { kind: "clientError" };
   if (path === CREATE_AND_JOIN_PATH) return { kind: "admission" };
+  const invitation = INVITATION_PATH_PATTERN.exec(path);
+  if (invitation) return { kind: "invitation", roomId: invitation[1] };
   const join = JOIN_PATH_PATTERN.exec(path);
   if (join) return { kind: "admission", roomId: join[1] };
   const socket = SOCKET_PATH_PATTERN.exec(path);

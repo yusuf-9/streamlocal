@@ -8,10 +8,12 @@ import type { SessionService } from "../auth";
 import type { Principal } from "../rooms/authorization";
 import type { MediaGrant } from "../rooms/media-authorization";
 export interface RoomTransport {
+  invitation(roomId: string): Promise<{ name: string } | null>;
   create(
     roomId: string,
     participantId: string,
     displayName: string,
+    name: string,
   ): Promise<Result<AdmissionMetadata, ErrorCode>>;
   join(
     roomId: string,

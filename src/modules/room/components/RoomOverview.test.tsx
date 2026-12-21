@@ -14,6 +14,7 @@ const roomId = "9d6f7281-8ad3-4ecd-a2b5-8a01a73eab41";
 const baseSnapshot: RoomSnapshot = {
   room: {
     id: roomId,
+    name: "Movie night",
     status: "ACTIVE",
     createdAt: 0,
     expiresAt: 86_400_000,

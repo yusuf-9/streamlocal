@@ -8,6 +8,7 @@ const participantId = "183cac1d-78fe-4d42-9871-0ddb2332812c";
 const snapshot = {
   room: {
     id: roomId,
+    name: "Movie night",
     status: "ACTIVE" as const,
     createdAt: 0,
     expiresAt: 1,

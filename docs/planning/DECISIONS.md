@@ -115,3 +115,9 @@ The owner approved distinct publishing and subscribing exchanges, including a se
 ## Mobile playback during microphone capture — 2026-12-20
 
 The owner reported that disabling echo cancellation restored video audio quality on mobile during voice chat and approved this change for release. This amends the 2026-12-19 microphone decision for PRD §7 and VOICE §131. Request `echoCancellation: false` on all devices. Keep noise suppression and automatic gain control enabled where supported.
+
+## Named invitations and room feedback — 2026-12-21
+
+The owner requires a room name at creation. This amends the earlier create-and-join contract. Trim the name and accept 1–80 UTF-16 code units. Existing rooms receive “Watch room”. Anyone with an active invitation may read the name before admission. All other room data remains behind admission.
+
+Show the name in the room header. Remove the extra status row above the player. Announce arrivals and departures with sound and transient information toasts, including in fullscreen. Show upload preparation phases and the configured playback threshold to explain when viewing can begin.

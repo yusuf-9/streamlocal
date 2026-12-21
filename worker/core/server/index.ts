@@ -1,4 +1,5 @@
 import {
+  invitationSchema,
   EXPIRED_CHALLENGE_MESSAGE,
   type MembershipResponse,
 } from "../../../src/shared/contracts/http";
@@ -69,6 +70,16 @@ export class Server {
     )
       return errorResponse("INVALID_INPUT");
     switch (route.kind) {
+      case "invitation": {
+        const invitation = await this.dependencies.rooms.invitation(
+          route.roomId.toLowerCase(),
+        );
+        return invitation
+          ? Response.json(invitationSchema.parse(invitation), {
+              headers: { "Cache-Control": "no-store" },
+            })
+          : errorResponse("ROOM_UNAVAILABLE");
+      }
       case "admission":
         return this.admit(request, route.roomId?.toLowerCase());
       case "socket":
@@ -87,7 +98,7 @@ export class Server {
    * committed admissions are signed and returned with a non-cacheable response.
    */
   private async admit(request: Request, roomId?: string): Promise<Response> {
-    const [input, status] = await readAdmission(request);
+    const [input, status] = await readAdmission(request, roomId === undefined);
     if (!input) return errorResponse("INVALID_INPUT", status);
     const [response, error] = await admitParticipant(
       this.dependencies,

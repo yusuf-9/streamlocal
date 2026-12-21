@@ -10,10 +10,13 @@ export function roomTransport(
   namespace: Pick<WorkerBindings["ROOMS"], "getByName">,
 ): RoomTransport {
   return {
-    async create(roomId, participantId, displayName) {
+    invitation(roomId) {
+      return namespace.getByName(roomId).invitation(roomId);
+    },
+    async create(roomId, participantId, displayName, name) {
       const result = await namespace
         .getByName(roomId)
-        .create(roomId, participantId, displayName);
+        .create(roomId, participantId, displayName, name);
       return "error" in result
         ? [null, result.error]
         : [result.admission, null];

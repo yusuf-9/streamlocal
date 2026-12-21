@@ -27,6 +27,8 @@ export const ROOM_SHELL_ASSET = "/room-shell";
 export const CREATE_AND_JOIN_PATH = "/api/rooms/create-and-join";
 export const roomPath = (roomId: string): string =>
   `/room/${encodeURIComponent(roomId)}`;
+export const invitationPath = (roomId: string) =>
+  `/api/rooms/${encodeURIComponent(roomId)}/invitation`;
 export const joinPath = (roomId: string): string =>
   `/api/rooms/${encodeURIComponent(roomId)}/join`;
 export const socketPath = (roomId: string): string =>
@@ -42,6 +44,7 @@ export const mediaPath = (
 
 export const SOCKET_PATH_PATTERN = /^\/api\/rooms\/([^/]+)\/ws$/;
 export const MEMBERSHIP_PATH_PATTERN = /^\/api\/rooms\/([^/]+)\/membership$/;
+export const INVITATION_PATH_PATTERN = /^\/api\/rooms\/([^/]+)\/invitation$/;
 export const JOIN_PATH_PATTERN = /^\/api\/rooms\/([^/]+)\/join$/;
 export const MEDIA_PATH_PATTERN =
   /^\/api\/rooms\/([^/]+)\/videos\/([^/]+)\/media\/([^/]+)$/;

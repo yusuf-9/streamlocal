@@ -30,6 +30,7 @@ const snapshot: ServerMessage = {
   payload: {
     room: {
       id: roomId,
+      name: "Movie night",
       status: "ACTIVE",
       createdAt: 0,
       expiresAt: 90_000,

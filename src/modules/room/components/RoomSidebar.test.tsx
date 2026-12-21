@@ -13,6 +13,7 @@ import RoomSidebar from "./RoomSidebar";
 const snapshot: RoomSnapshot = {
   room: {
     id: "9d6f7281-8ad3-4ecd-a2b5-8a01a73eab41",
+    name: "Movie night",
     status: "ACTIVE",
     createdAt: 0,
     expiresAt: 86_400_000,

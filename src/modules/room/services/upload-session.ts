@@ -188,13 +188,15 @@ export class UploadSession {
     videoId: string,
   ): Promise<void> {
     const { file, start, settings, send, status } = this.options;
-    status("Preparing video…");
+    status("Loading FFmpeg…");
     const processor = (this.processor = new FfmpegProcessor());
     try {
       await mediaStep(
         () => processor.load(),
         "The video processor could not start. Try again.",
       );
+      if (this.closed) return;
+      status("Segmenting video…");
       const output = await mediaStep(
         () =>
           processor.segment(
@@ -204,7 +206,12 @@ export class UploadSession {
               audio: start.audioTrack,
               subtitle: start.subtitleTrack,
             },
-            (p) => status("Preparing video " + Math.floor(p * 100) + "%"),
+            (p) =>
+              status(
+                "Segmenting video · " +
+                  Math.floor(Math.min(1, Math.max(0, p)) * 100) +
+                  "%",
+              ),
             settings.segmentDurationSeconds,
           ),
         "The processor could not split the video into segments.",

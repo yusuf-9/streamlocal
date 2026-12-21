@@ -78,6 +78,7 @@ test("creates a room after a successful challenge", async () => {
 
   expect(
     await service.admit({
+      name: "Movie night",
       displayName: "Ada",
       siteKey: "site-key",
       container: widget,
@@ -89,7 +90,11 @@ test("creates a room after a successful challenge", async () => {
     expect.any(AbortSignal),
   );
   expect(roomsApi.create).toHaveBeenCalledWith(
-    { displayName: "Ada", turnstileToken: "challenge-token" },
+    {
+      name: "Movie night",
+      displayName: "Ada",
+      turnstileToken: "challenge-token",
+    },
     expect.any(AbortSignal),
   );
 });

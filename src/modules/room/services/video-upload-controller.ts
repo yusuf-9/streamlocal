@@ -62,6 +62,7 @@ export interface VideoUploadView {
     streams: ClassifiedStream[];
     selection: TrackSelection;
   } | null;
+  inspectionStage?: "Downloading FFmpeg" | "Reading video metadata";
   message: string;
   retry: boolean;
   starting: boolean;
@@ -141,7 +142,7 @@ export class VideoUploadController {
     this.processor?.terminate();
     this.processor = null;
     this.source = null;
-    this.patchView({ source: null });
+    this.patchView({ source: null, inspectionStage: undefined });
 
     const accepted = acceptFileSize(
       file.size,
@@ -153,12 +154,14 @@ export class VideoUploadController {
     }
 
     const worker = (this.processor = this.createProcessor());
-    this.patchView({ message: "Checking tracks…" });
+    this.patchView({ inspectionStage: "Downloading FFmpeg", message: "" });
     try {
       await mediaStep(
         () => worker.load(),
         "The video processor could not start. Try again.",
       );
+      if (!this.isCurrentInspection(generation, worker)) return;
+      this.patchView({ inspectionStage: "Reading video metadata" });
       const lines = await worker.probe(file);
       if (!this.isCurrentInspection(generation, worker)) return;
       const streams = classifyStreams(parseProbeLog(lines));
@@ -194,6 +197,8 @@ export class VideoUploadController {
           ),
         });
     } finally {
+      if (this.isCurrentInspection(generation, worker))
+        this.patchView({ inspectionStage: undefined });
       worker.terminate();
       if (this.processor === worker) this.processor = null;
     }

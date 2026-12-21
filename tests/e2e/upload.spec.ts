@@ -40,6 +40,8 @@ async function admit(
   name: string,
   action: "Create room" | "Join room",
 ): Promise<void> {
+  if (action === "Create room")
+    await page.getByLabel("Room name").fill("Movie night");
   await page.getByRole("textbox", { name: "Display name" }).fill(name);
   await page.getByRole("button", { name: action }).click();
 }

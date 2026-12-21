@@ -33,6 +33,18 @@ export class Room extends DurableObject<WorkerBindings> {
   }
 
   /**
+   * Exposes only the active room title to invitation holders.
+   */
+  async invitation(roomId: string) {
+    const room = this.services.repository.findRoom();
+    return room?.id === roomId &&
+      room.status === "ACTIVE" &&
+      room.expiresAt > this.services.clock()
+      ? { name: room.name }
+      : null;
+  }
+
+  /**
    * Creates a room only through the internal admission RPC addressed by a
    * newly generated UUID. The first reservation and playback commit together.
    */
@@ -40,6 +52,7 @@ export class Room extends DurableObject<WorkerBindings> {
     roomId: string,
     participantId: string,
     displayName: string,
+    name: string,
   ): Promise<AdmissionOutcome> {
     const createdAt = this.services.clock();
     const expiresAt = createdAt + this.services.lifetimeMs;
@@ -48,6 +61,7 @@ export class Room extends DurableObject<WorkerBindings> {
         roomId,
         participantId,
         displayName,
+        name,
         createdAt,
         expiresAt,
       })

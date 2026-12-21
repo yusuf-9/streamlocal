@@ -54,15 +54,6 @@ export default function RoomOverview({
   return (
     <div className="room-main">
       <div className="room-stage">
-        <div className="room-stage-heading">
-          <h2>Now watching</h2>
-          <span
-            className={connected ? "room-connected" : undefined}
-            role="status"
-          >
-            {connected ? "Room connected" : "Room reconnecting"}
-          </span>
-        </div>
         <div
           className={
             active ? "room-media-stack" : "room-media-stack room-media-waiting"

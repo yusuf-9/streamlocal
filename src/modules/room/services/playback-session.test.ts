@@ -45,6 +45,7 @@ function snapshot(
   return {
     room: {
       id: "room",
+      name: "Movie night",
       status: "ACTIVE",
       createdAt: 0,
       expiresAt: 90_000,
@@ -193,6 +194,7 @@ test("succession leaves independent playback alone until manual sync uses the su
     snapshot: snapshot({
       room: {
         id: "room",
+        name: "Movie night",
         status: "ACTIVE",
         createdAt: 0,
         expiresAt: 90_000,

@@ -18,7 +18,7 @@ export default function RoomEntry({
   roomId: string;
   settings: PublicSettings;
 }) {
-  const { entry, admit, showUnavailable, handleUnavailable } =
+  const { roomName, entry, admit, showUnavailable, handleUnavailable } =
     useRoomEntry(roomId);
 
   if (entry.kind === "checking")
@@ -53,7 +53,7 @@ export default function RoomEntry({
         ) : (
           <>
             <p className="eyebrow">Room invitation</p>
-            <h1>Join a watch room</h1>
+            <h1 dir="auto">{roomName ?? "Join a watch room"}</h1>
             <p>
               Choose the display name others will see in this room. You’ll watch
               the host’s local video together, with no quality loss.

@@ -11,6 +11,7 @@ const otherId = "2c309fe6-1d2a-4f0d-8a8a-8d8f6a5b4c3d";
 const snapshot = {
   room: {
     id: roomId,
+    name: "Movie night",
     status: "ACTIVE" as const,
     createdAt: 0,
     expiresAt: 90_000,

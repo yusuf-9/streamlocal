@@ -67,7 +67,7 @@ export default function ConnectedRoom({
       <header className="room-header">
         <Brand homeLink={false} />
         <div className="room-heading">
-          <h1>Watch room</h1>
+          <h1 dir="auto">{snapshot?.room.name ?? "Watch room"}</h1>
           {snapshot && <small>{connectedCount} connected</small>}
         </div>
         <ThemeButton />

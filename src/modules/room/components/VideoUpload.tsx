@@ -1,4 +1,4 @@
-import { Film, Upload } from "lucide-react";
+import { Film, LoaderCircle, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 import RoomConfirmation from "./RoomConfirmation";
 import Button from "@/common/components/Button";
@@ -23,11 +23,21 @@ interface Props {
 export default function VideoUpload({ connected, settings, send }: Props) {
   const snapshot = useRoomStore((s) => s.snapshot);
   const uploadSession = useVideoUpload(connected, settings, send);
-  const { source, message, retry, starting } = uploadSession.view;
+  const { source, inspectionStage, message, retry, starting } =
+    uploadSession.view;
   const [confirm, setConfirm] = useState(false);
   const host = snapshot?.selfParticipantId === snapshot?.room.hostParticipantId;
   const video = snapshot?.video;
   const upload = snapshot?.upload;
+  const threshold = settings.initialBufferSeconds;
+  const startHint =
+    video && video.durationSeconds <= threshold
+      ? "Playback starts for everyone when this short video finishes uploading."
+      : threshold === 60
+        ? "Playback starts for everyone once the first minute is uploaded."
+        : "Playback starts for everyone after " +
+          threshold +
+          " seconds of video have uploaded.";
   const ended =
     upload?.status === "COMPLETED" || upload?.status === "DISCARDING";
   const canChooseFile = host && connected && !video && !starting;
@@ -59,34 +69,75 @@ export default function VideoUpload({ connected, settings, send }: Props) {
               </span>
               <div>
                 <strong>{video.filename}</strong>
-                <p>{upload.status[0] + upload.status.slice(1).toLowerCase()}</p>
-                {snapshot?.playback.status === "IDLE" && !host && (
-                  <p>
-                    Playback starts as soon as enough video is available. The
-                    host’s file is stream-copied without re-encoding, so you see
-                    it without any quality loss.
-                  </p>
-                )}
+                <p>
+                  {video.width} × {video.height} · {video.frameRate} fps ·{" "}
+                  {(video.fileSizeBytes / 1048576).toFixed(1)} MiB
+                </p>
+                <p className="upload-phase" role="status">
+                  {upload.status === "PROCESSING" && !retry && (
+                    <LoaderCircle
+                      aria-hidden="true"
+                      size={16}
+                      className="media-spinner"
+                    />
+                  )}
+                  {upload.status === "PROCESSING"
+                    ? retry
+                      ? "Processing paused"
+                      : host && message
+                        ? message
+                        : "Segmenting video…"
+                    : upload.status[0] + upload.status.slice(1).toLowerCase()}
+                </p>
               </div>
             </div>
             <progress
               aria-label="Video upload"
-              value={upload.totalSegments ? upload.uploadedSegments : undefined}
-              max={upload.totalSegments ?? 1}
+              value={upload.uploadedSegments}
+              max={upload.totalSegments || 1}
             />
             <p className="upload-progress-label">
               {videoTime(video.availableDurationSeconds)} of{" "}
               {videoTime(video.durationSeconds)} available
             </p>
+            {snapshot.playback.status === "IDLE" && !ended && (
+              <p className="upload-note">{startHint}</p>
+            )}
             <details className="upload-details">
               <summary>Technical details</summary>
               <p>
-                {video.width} × {video.height} · {video.videoCodec} ·{" "}
-                {video.audioCodec ?? "Silent"} ·{" "}
-                {video.fileSizeBytes.toLocaleString()} bytes
+                HLS · fragmented MP4 · stream copy ·{" "}
+                {settings.segmentDurationSeconds}s target segments
+              </p>
+              <p>
+                Video codec · {video.videoCodec} · Audio codec ·{" "}
+                {video.audioCodec ?? "None"} · Subtitles ·{" "}
+                {video.hasSubtitles ? "WebVTT" : "None"}
+              </p>
+              <p>
+                Average source bitrate ·{" "}
+                {(
+                  (video.fileSizeBytes * 8) /
+                  video.durationSeconds /
+                  1e6
+                ).toFixed(2)}{" "}
+                Mbps
+              </p>
+              <p>
+                Published segments · {upload.uploadedSegments}{" "}
+                {upload.totalSegments ? "of " + upload.totalSegments : ""}
               </p>
             </details>
           </>
+        ) : inspectionStage ? (
+          <div role="status" className="upload-phase">
+            <LoaderCircle
+              size={20}
+              className="media-spinner"
+              aria-hidden="true"
+            />
+            {inspectionStage}…
+          </div>
         ) : !source && !starting ? (
           <div
             className={`upload-intro ${
@@ -124,7 +175,7 @@ export default function VideoUpload({ connected, settings, send }: Props) {
               {starting ? <Film size={20} /> : <Upload size={20} />}
             </span>
             <div>
-              <h3>{starting ? "Preparing video" : "Add a video"}</h3>
+              <h3>{starting ? "Starting upload…" : "Choose tracks"}</h3>
             </div>
           </div>
         )}
@@ -200,6 +251,9 @@ export default function VideoUpload({ connected, settings, send }: Props) {
                       Confirm your tracks before starting; a completed video
                       cannot be replaced.
                     </p>
+                    <p>
+                      {startHint} Shorter videos start when the upload finishes.
+                    </p>
                     <Button
                       className="button-primary"
                       disabled={!connected}
@@ -248,7 +302,7 @@ export default function VideoUpload({ connected, settings, send }: Props) {
               )}
             </div>
 
-            {message && (
+            {message && (upload?.status !== "PROCESSING" || retry) && (
               <p className="upload-note" role="status">
                 {message}
               </p>

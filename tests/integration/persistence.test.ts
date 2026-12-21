@@ -7,6 +7,7 @@ import { RoomRepository } from "../../worker/core/rooms/repository";
 const fixture = () => ({
   roomId: crypto.randomUUID(),
   participantId: crypto.randomUUID(),
+  name: "Movie night",
   displayName: "Ada",
   createdAt: 1_000,
   expiresAt: 9_000,
@@ -47,6 +48,7 @@ test("creation commits current migrations, room, initial host and playback atomi
       id: input.roomId,
       createdAt: input.createdAt,
       expiresAt: input.expiresAt,
+      name: "Movie night",
       status: "ACTIVE",
       hostParticipantId: input.participantId,
     });
@@ -59,6 +61,7 @@ test("creation commits current migrations, room, initial host and playback atomi
         { version: 4 },
         { version: 5 },
         { version: 6 },
+        { version: 7 },
       ],
     );
     expect(sql.exec("SELECT status FROM participants").one().status).toBe(
@@ -107,6 +110,7 @@ test("migrates a previously initialized room without losing admission or playbac
     expect(repo.initialize(input)).toBe(true);
     context.storage.transactionSync(() => {
       const { sql } = context.storage;
+      sql.exec("ALTER TABLE rooms DROP COLUMN name");
       sql.exec("DROP TABLE voice_media_sessions");
       sql.exec("ALTER TABLE uploads DROP COLUMN start_id");
       sql.exec("ALTER TABLE uploads DROP COLUMN sweep_at");
@@ -130,6 +134,7 @@ test("migrates a previously initialized room without losing admission or playbac
       { version: 4 },
       { version: 5 },
       { version: 6 },
+      { version: 7 },
     ]);
     expect(
       context.storage.sql.exec("SELECT * FROM voice_media_sessions").toArray(),
@@ -146,6 +151,7 @@ test("retires a version 2 voice summary without deleting its participant", async
     expect(repo.initialize(input)).toBe(true);
     context.storage.transactionSync(() => {
       const { sql } = context.storage;
+      sql.exec("ALTER TABLE rooms DROP COLUMN name");
       sql.exec("DROP TABLE voice_media_sessions");
       for (const statement of roomMigrations[1].statements) sql.exec(statement);
       sql.exec("ALTER TABLE uploads DROP COLUMN start_id");
@@ -182,6 +188,7 @@ test("version 5 journals old shared mids before retiring the shared session", as
       expect(repo.initialize(input)).toBe(true);
       const sql = context.storage.sql;
       sql.exec("DELETE FROM schema_migrations WHERE version>=5");
+      sql.exec("ALTER TABLE rooms DROP COLUMN name");
       sql.exec("DROP TABLE voice_media_sessions");
       for (const migration of [roomMigrations[1], roomMigrations[2]])
         for (const statement of migration.statements) sql.exec(statement);
@@ -218,7 +225,8 @@ test("version 6 journals dedicated publishers and uncertain receiver allocations
       const repo = new RoomRepository(context.storage);
       expect(repo.initialize(input)).toBe(true);
       const { sql } = context.storage;
-      sql.exec("DELETE FROM schema_migrations WHERE version=6");
+      sql.exec("DELETE FROM schema_migrations WHERE version>=6");
+      sql.exec("ALTER TABLE rooms DROP COLUMN name");
       sql.exec("DROP TABLE voice_media_sessions");
       for (const migration of [
         roomMigrations[1],

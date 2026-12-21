@@ -16,6 +16,7 @@ import { currentRoomSchemaVersion, roomMigrations } from "./schema";
 
 export interface InitialRoom {
   readonly roomId: string;
+  readonly name: string;
   readonly participantId: string;
   readonly displayName: string;
   readonly createdAt: number;
@@ -190,7 +191,7 @@ export class RoomRepository {
     if (!this.prepareExistingRoom()) return null;
     const row = this.storage.sql
       .exec(
-        `SELECT id, status, created_at AS createdAt, expires_at AS expiresAt,
+        `SELECT id, name, status, created_at AS createdAt, expires_at AS expiresAt,
         host_participant_id AS hostParticipantId FROM rooms LIMIT 1`,
       )
       .toArray()[0];
@@ -211,8 +212,9 @@ export class RoomRepository {
       );
       this.applyMigrationsAfter(version);
       sql.exec(
-        "INSERT INTO rooms (id, status, created_at, expires_at) VALUES (?, 'ACTIVE', ?, ?)",
+        "INSERT INTO rooms (id, name, status, created_at, expires_at) VALUES (?, ?, 'ACTIVE', ?, ?)",
         input.roomId,
+        input.name,
         input.createdAt,
         input.expiresAt,
       );

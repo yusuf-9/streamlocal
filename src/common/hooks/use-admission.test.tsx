@@ -80,6 +80,10 @@ function renderForm(
       />
     </DependencyContext.Provider>,
   );
+  if (!options.roomId)
+    fireEvent.change(screen.getByPlaceholderText("Room name"), {
+      target: { value: "Movie night" },
+    });
   fireEvent.change(screen.getByPlaceholderText("Your name"), {
     target: { value: options.displayName ?? "Ada" },
   });

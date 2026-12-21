@@ -1,5 +1,6 @@
 import {
   ADMISSION_MAX_BYTES,
+  createRequestSchema,
   admissionRequestSchema,
   type AdmissionRequest,
   type AdmissionResponse,
@@ -24,11 +25,12 @@ type BodyStatus = 400 | 413;
  */
 export async function readAdmission(
   request: Request,
+  creating = false,
 ): Promise<Result<AdmissionRequest, BodyStatus>> {
   return readBoundedJson(
     request,
     ADMISSION_MAX_BYTES,
-    admissionRequestSchema,
+    creating ? createRequestSchema : admissionRequestSchema,
     "Admission",
   );
 }
@@ -113,11 +115,13 @@ export async function admitParticipant(
       cause,
     );
   }
+  const name = "name" in input ? input.name : undefined;
+  if (roomId === undefined && !name) return [null, "INVALID_INPUT"];
   const participantId = randomId();
   const [admission, error] =
     roomId === undefined
       ? await attempt("create", () =>
-          rooms.create(randomId(), participantId, input.displayName),
+          rooms.create(randomId(), participantId, input.displayName, name!),
         )
       : await attempt("admission", () =>
           rooms.join(roomId, participantId, input.displayName),

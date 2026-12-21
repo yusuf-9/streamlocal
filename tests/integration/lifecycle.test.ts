@@ -36,7 +36,11 @@ function admit(
     : "/api/rooms/create-and-join";
   return exports.default.fetch(origin + path, {
     method: "POST",
-    body: JSON.stringify({ displayName, turnstileToken }),
+    body: JSON.stringify({
+      ...(roomId ? {} : { name: "Movie night" }),
+      displayName,
+      turnstileToken,
+    }),
   });
 }
 

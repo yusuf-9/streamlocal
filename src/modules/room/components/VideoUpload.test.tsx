@@ -93,6 +93,7 @@ function snapshot(
   return {
     room: {
       id: "9d6f7281-8ad3-4ecd-a2b5-8a01a73eab41",
+      name: "Movie night",
       status: "ACTIVE",
       createdAt: 0,
       expiresAt: 86_400_000,
@@ -206,7 +207,9 @@ test("starts an upload and offers retry after interruption", async () => {
 
   expect(jobs).toHaveLength(1);
   expect(jobs[0].resume).toHaveBeenCalledOnce();
-  expect(screen.getByRole("heading", { name: "Preparing video" })).toBeTruthy();
+  expect(
+    screen.getByRole("heading", { name: "Starting upload…" }),
+  ).toBeTruthy();
 
   jobs[0].failed("Upload interrupted. Retry or discard this video.");
   expect(

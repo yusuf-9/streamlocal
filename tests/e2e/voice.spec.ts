@@ -287,6 +287,7 @@ test("a listener enables the microphone later and keeps mute after voice replace
 
     await host.goto("/");
     await host.getByRole("textbox", { name: "Display name" }).fill("Host");
+    await host.getByLabel("Room name").fill("Movie night");
     await host.getByRole("button", { name: "Create room" }).click();
     await expect(
       host
@@ -489,6 +490,7 @@ test("voice assignments recover a lost acknowledgement and socket without replac
     });
     await host.goto("/");
     await host.getByRole("textbox", { name: "Display name" }).fill("Host");
+    await host.getByLabel("Room name").fill("Movie night");
     await host.getByRole("button", { name: "Create room" }).click();
     await expect.poll(() => acknowledged).toEqual(["UNMUTED"]);
     dropMuteAck = true;
@@ -544,6 +546,7 @@ test("a denied-microphone listener subscribes when another participant publishes
     );
     await host.goto("/");
     await host.getByRole("textbox", { name: "Display name" }).fill("Host");
+    await host.getByLabel("Room name").fill("Movie night");
     await host.getByRole("button", { name: "Create room" }).click();
     await expect(host.getByText(/Microphone access was denied/)).toBeVisible();
     const response = await microphoneReport;
@@ -654,6 +657,7 @@ test("a new speaker connects while the microphone peer is still gathering", asyn
       window.dispatchEvent(new Event("fixture-hold-next-offer"));
     });
     await host.getByRole("textbox", { name: "Display name" }).fill("Host");
+    await host.getByLabel("Room name").fill("Movie night");
     await host.getByRole("button", { name: "Create room" }).click();
     await expect(host.locator("body")).toHaveAttribute(
       "data-gathering",
@@ -750,6 +754,7 @@ test("three speakers have one sender and two receivers each and replace only the
         await listener.evaluate(() =>
           window.dispatchEvent(new Event("fixture-hold-subscriber")),
         );
+      if (index === 0) await page.getByLabel("Room name").fill("Movie night");
       await page
         .getByRole("textbox", { name: "Display name" })
         .fill("Speaker " + index);

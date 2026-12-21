@@ -26,7 +26,11 @@ function admit(displayName: string, roomId?: string) {
       (roomId ? `/api/rooms/${roomId}/join` : "/api/rooms/create-and-join"),
     {
       method: "POST",
-      body: JSON.stringify({ displayName, turnstileToken: "fixture" }),
+      body: JSON.stringify({
+        ...(roomId ? {} : { name: "Movie night" }),
+        displayName,
+        turnstileToken: "fixture",
+      }),
     },
   );
 }

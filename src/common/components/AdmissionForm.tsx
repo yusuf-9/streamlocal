@@ -22,6 +22,22 @@ export default function AdmissionForm(props: Props) {
   const { challenge, pending, error, reference, submit } = useAdmission(props);
   return (
     <form className="admission-form" onSubmit={submit}>
+      {!props.roomId && (
+        <>
+          <input
+            name="name"
+            aria-label="Room name"
+            placeholder="Room name"
+            required
+            maxLength={80}
+            readOnly={pending}
+            autoComplete="off"
+          />
+          <p className="form-hint">
+            Anyone with the invitation link can see the room name.
+          </p>
+        </>
+      )}
       <label className="sr-only" htmlFor={labelId}>
         Display name
       </label>

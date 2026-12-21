@@ -113,6 +113,7 @@ function setup({
     AppDependencies["roomsApi"]["verifyMembership"]
   >(() => membership);
   const roomsApi = {
+    invitation: async () => [null, "UNAVAILABLE"],
     verifyMembership,
   } as unknown as AppDependencies["roomsApi"];
   const dependencies: AppDependencies = {

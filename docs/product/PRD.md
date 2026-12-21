@@ -10,7 +10,7 @@ Status: consolidated draft for owner review. Later confirmed decisions supersede
 
 ## 2. Creation, admission and identity
 
-- Create room with display name and Turnstile. Room is created immediately after successful verification and capacity checks. No room name, description or settings. Video is optional; invite, chat and voice work before upload.
+- Create room with a required room name, display name and Turnstile. Room is created immediately after successful verification and capacity checks. Anyone with the invitation link can see the room name before joining. Video is optional; invite, chat and voice work before upload.
 - Cryptographically random non-guessable room ID. Stable invitation URL contains only room ID, never JWT. All participants may copy/share it. No password, invitation regeneration/revocation, public directory, waiting queue or admission approval.
 - Join with display name and Turnstile, subject to room existence, expiry and capacity. Link alone does not authorize access to stored content. Show appropriate unavailable/full errors.
 - Display name: 1–30 characters after trimming, nonblank, Unicode, case-insensitive uniqueness among active/reserved participants, immutable during session; no profanity filter or custom avatars. Historical chat retains sender name.

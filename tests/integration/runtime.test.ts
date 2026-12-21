@@ -21,6 +21,7 @@ async function fixture() {
       participantId,
       createdAt: NOW - 1000,
       expiresAt: NOW + 50_900,
+      name: "Movie night",
       displayName: "Ada",
     });
     const sql = context.storage.sql;
@@ -170,6 +171,7 @@ test("admission bounds malformed and streamed input without reaching providers",
       body,
     });
   const valid = JSON.stringify({
+    name: "Movie night",
     displayName: "Ada",
     turnstileToken: "fixture",
   });
@@ -221,6 +223,7 @@ test.each(["revocation", "expiry", "signed lifetime"])(
       assets: { fetch: vi.fn() },
       sessions: tokens,
       rooms: {
+        invitation: vi.fn(),
         create: vi.fn(),
         join: vi.fn(),
         checkMembership: vi.fn(),

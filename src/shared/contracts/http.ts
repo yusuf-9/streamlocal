@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { displayNameSchema, timestampSchema, uuidSchema } from "./domain";
+import {
+  roomNameSchema,
+  displayNameSchema,
+  timestampSchema,
+  uuidSchema,
+} from "./domain";
 
 export const ERROR_MESSAGES = {
   INVALID_INPUT: "Check the request and try again.",
@@ -40,6 +45,7 @@ export const FAILURE_MESSAGES = {
   create: "The server could not create the room. Try again.",
   session: "The room reserved your place but could not issue your session.",
   opening: "The browser could not finish opening the room.",
+  invitation: "The server could not load the room name.",
   membership: "The server could not check your room membership.",
   socket: "The server could not open the room connection.",
   media: "The server could not check access to this media.",
@@ -100,6 +106,10 @@ export const admissionRequestSchema = z.strictObject({
   displayName: displayNameSchema,
   turnstileToken: z.string().min(1).max(2048),
 });
+export const invitationSchema = z.strictObject({ name: roomNameSchema });
+export const createRequestSchema = admissionRequestSchema.extend(
+  invitationSchema.shape,
+);
 export const jwtSchema = z.string().regex(/^[\w-]+\.[\w-]+\.[\w-]+$/);
 export const admissionResponseSchema = z.strictObject({
   roomId: uuidSchema,
@@ -119,4 +129,5 @@ export const admissionMetadataSchema = admissionResponseSchema.omit({
 export type MembershipResponse = z.infer<typeof membershipResponseSchema>;
 export type AdmissionMetadata = z.infer<typeof admissionMetadataSchema>;
 export type AdmissionResponse = z.infer<typeof admissionResponseSchema>;
-export type AdmissionRequest = z.infer<typeof admissionRequestSchema>;
+export type AdmissionRequest =
+  z.infer<typeof createRequestSchema> | z.infer<typeof admissionRequestSchema>;

@@ -53,6 +53,7 @@ function snapshot(
   return {
     room: {
       id: roomId,
+      name: "Movie night",
       status: "ACTIVE",
       createdAt: 0,
       expiresAt: 86_400_000,

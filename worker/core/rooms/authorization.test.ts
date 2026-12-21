@@ -5,6 +5,7 @@ const principal = { roomId: "room", participantId: "participant" };
 const view = {
   room: {
     id: "room",
+    name: "Movie night",
     status: "ACTIVE",
     hostParticipantId: "participant",
     createdAt: 100,

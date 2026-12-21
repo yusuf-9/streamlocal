@@ -54,11 +54,14 @@ test("public pages are prerendered and hydrate, and the room shell renders clien
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
+  await page.route("**/api/rooms/*/invitation", (route) =>
+    route.fulfill({ json: { name: "Movie night" } }),
+  );
   await page.getByLabel("Room invitation").fill(room);
   await page.getByRole("button", { name: "Open invitation" }).click();
   await expect(page).toHaveURL(room);
   await expect(
-    page.getByRole("heading", { name: "Join a watch room" }),
+    page.getByRole("heading", { name: "Movie night" }),
   ).toBeVisible();
   await expect(
     page.getByText(
@@ -72,7 +75,7 @@ test("public pages are prerendered and hydrate, and the room shell renders clien
   );
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Join a watch room" }),
+    page.getByRole("heading", { name: "Movie night" }),
   ).toBeVisible();
   expect(errors).toEqual([]);
   for (const path of [

@@ -152,6 +152,7 @@ summary {
 }
 
 html [data-sonner-toaster][data-sonner-theme] {
+  z-index: 50;
   --error-bg: var(--toast-error-bg);
   --error-border: var(--toast-error-border);
   --error-text: var(--toast-error-text);
@@ -472,6 +473,7 @@ html [data-sonner-toaster][data-sonner-theme] {
 }
 
 .join-card h1 {
+  overflow-wrap: anywhere;
   font-size: 38px;
   margin-block: 12px;
 }
@@ -519,12 +521,16 @@ html [data-sonner-toaster][data-sonner-theme] {
 }
 
 .room-heading {
+  min-width: 0;
   border-inline-start: 1px solid var(--border);
   padding-inline-start: 18px;
   line-height: 1.5;
 }
 
 .room-heading h1 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 16px;
   line-height: inherit;
   letter-spacing: 0;
@@ -586,41 +592,9 @@ html [data-sonner-toaster][data-sonner-theme] {
 }
 
 .room-stage {
-  --video-stage-height: calc(var(--room-workspace-height) - 40px);
+  --video-stage-height: var(--room-workspace-height);
 
   container-type: inline-size;
-}
-
-.room-stage-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 13px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.room-stage-heading h2 {
-  color: var(--foreground);
-  font-size: 21px;
-  letter-spacing: -0.4px;
-  line-height: normal;
-}
-
-.room-connected {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--accent);
-}
-
-.room-connected::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
 }
 
 .room-media-stack {
@@ -1232,6 +1206,26 @@ html [data-sonner-toaster][data-sonner-theme] {
   color: var(--accent);
 }
 
+.upload-phase {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.media-spinner {
+  animation: media-spin 0.9s linear infinite;
+}
+@keyframes media-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.video-feedback:has(.media-spinner) {
+  background: transparent;
+  color: white;
+  border: 0;
+  filter: drop-shadow(0 1px 3px #000);
+}
 .upload-panel progress {
   appearance: none;
   width: 100%;
@@ -1630,10 +1624,6 @@ html [data-sonner-toaster][data-sonner-theme] {
 
   .room-main {
     padding: 12px;
-  }
-
-  .room-stage-heading h2 {
-    font-size: 17px;
   }
 }
 

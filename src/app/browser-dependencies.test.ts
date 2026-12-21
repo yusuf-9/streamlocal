@@ -23,7 +23,11 @@ async function createRoom() {
   vi.stubGlobal("fetch", async () => Response.json(admission, { status: 201 }));
   const { roomsApi, identity } = createBrowserDependencies(window);
   expect(
-    await roomsApi.create({ displayName: "Sam", turnstileToken: "ok" }),
+    await roomsApi.create({
+      name: "Movie night",
+      displayName: "Sam",
+      turnstileToken: "ok",
+    }),
   ).toEqual([admission, null]);
   expect(identity.read(admission.roomId)).toEqual(admission);
 }

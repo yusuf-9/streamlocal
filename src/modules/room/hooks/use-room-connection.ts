@@ -222,6 +222,21 @@ function presentChatNotice(notice: ChatServiceNotice): void {
 }
 
 /**
+ * Leave the visible notification in place if autoplay is restricted.
+ */
+function playAlert(sound: "positive" | "negative") {
+  const audio = new Audio("/" + sound + "-alert.mp3");
+  void audio.play().catch((error: unknown) => {
+    if (
+      error instanceof DOMException &&
+      (error.name === "NotAllowedError" || error.name === "AbortError")
+    )
+      return;
+    console.warn("Room notification audio unavailable.");
+  });
+}
+
+/**
  * Maps session notices onto the existing room toast copy. Membership names
  * come from the session so this hook does not read the store for announcements.
  */
@@ -234,9 +249,11 @@ function presentRoomNotice(notice: RoomSessionNotice): void {
       toast.error("The room sent an invalid message. Reconnecting…");
       return;
     case "participant.joined":
+      playAlert("positive");
       toast.info(`${notice.displayName} joined the room`);
       return;
     case "participant.left":
+      playAlert("negative");
       toast.info(`${notice.displayName} left the room`);
       return;
     case "host.changed":

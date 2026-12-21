@@ -32,7 +32,11 @@ async function admit(
     : "/api/rooms/create-and-join";
   const response = await exports.default.fetch(origin + path, {
     method: "POST",
-    body: JSON.stringify({ displayName: name, turnstileToken: "fixture" }),
+    body: JSON.stringify({
+      ...(roomId ? {} : { name: "Movie night" }),
+      displayName: name,
+      turnstileToken: "fixture",
+    }),
   });
   return admissionResponseSchema.parse(await response.json());
 }

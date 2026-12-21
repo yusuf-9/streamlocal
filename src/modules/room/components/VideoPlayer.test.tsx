@@ -42,6 +42,7 @@ function setup() {
   const snapshot: RoomSnapshot = {
     room: {
       id: "room",
+      name: "Movie night",
       status: "ACTIVE",
       createdAt: 0,
       expiresAt: 90000,
@@ -79,9 +80,7 @@ test("samples every five seconds and reports waiting without sending a host comm
   fireEvent.loadedMetadata(media);
   expect(media.currentTime).toBe(4);
   fireEvent.waiting(media);
-  expect(screen.getByRole("status").textContent).toBe(
-    "Waiting for video data…",
-  );
+  expect(screen.getByRole("status").textContent).toBe("Buffering");
   expect(send).toHaveBeenCalledWith({
     type: "playback.position",
     payload: { positionSeconds: 4, status: "BUFFERING" },

@@ -12,6 +12,12 @@ export const displayNameSchema = z
     const length = Array.from(value).length;
     return length >= 1 && length <= 30;
   });
+export const roomNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .refine(isWellFormedText);
 export const roomStatusSchema = z.enum(["ACTIVE", "TERMINATING"]);
 export const participantStatusSchema = z.enum([
   "CONNECTED",
@@ -28,6 +34,7 @@ const seconds = z.number().nonnegative();
 
 export const roomSchema = z.strictObject({
   id: uuidSchema,
+  name: roomNameSchema,
   status: roomStatusSchema,
   createdAt: timestampSchema,
   expiresAt: timestampSchema,

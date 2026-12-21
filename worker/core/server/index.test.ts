@@ -24,6 +24,7 @@ test.each(["error", "primitive"])(
         randomId: () => crypto.randomUUID(),
         turnstile: { verify: vi.fn() },
         rooms: {
+          invitation: vi.fn(),
           create: vi.fn(),
           join: vi.fn(),
           checkMembership: vi.fn(),
@@ -124,6 +125,7 @@ test("admission expiring during token issuance never returns credentials or retr
     randomId: () => crypto.randomUUID(),
     turnstile: { verify },
     rooms: {
+      invitation: vi.fn(),
       create,
       join: vi.fn(),
       upgrade: vi.fn(),
@@ -136,7 +138,11 @@ test("admission expiring during token issuance never returns credentials or retr
   const pending = server.fetch(
     new Request("https://test.invalid/api/rooms/create-and-join", {
       method: "POST",
-      body: JSON.stringify({ displayName: "Host", turnstileToken: "fixture" }),
+      body: JSON.stringify({
+        name: "Movie night",
+        displayName: "Host",
+        turnstileToken: "fixture",
+      }),
     }),
   );
   try {
