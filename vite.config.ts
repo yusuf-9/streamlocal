@@ -51,15 +51,23 @@ export default defineConfig(({ command, isPreview, mode }) => {
       },
       tailwindcss(),
       {
-        name: "public-client-metadata",
+        name: "public-client-assets",
         apply: "build",
         generateBundle() {
           if (this.environment.name !== "client") return;
-          this.emitFile({
-            type: "asset",
-            fileName: "_headers",
-            source: readFileSync(new URL("./public/_headers", import.meta.url)),
-          });
+          for (const fileName of [
+            "_headers",
+            "positive-alert.mp3",
+            "negative-alert.mp3",
+          ]) {
+            this.emitFile({
+              type: "asset",
+              fileName,
+              source: readFileSync(
+                new URL("./public/" + fileName, import.meta.url),
+              ),
+            });
+          }
           for (const font of ["bricolage-grotesque", "dm-sans"]) {
             const license = font + ".OFL.txt";
             this.emitFile({
