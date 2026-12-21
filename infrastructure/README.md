@@ -16,14 +16,27 @@ Use the helper for both environments. The unqualified `node infrastructure/terra
 3. Copy the two example files here without the `.example` suffix if missing. Set the same account ID in both and use the production Worker hostname for `hostname`. Development uses localhost automatically. Use a separate checkout for another account.
 4. Review existing resources before applying. Keep credentials, state and plans private. State includes secrets, and named or JSON outputs can reveal them. Run one provisioning operation at a time.
 
+## Credential options
+
+For an existing account, leave both options off to keep externally issued media credentials and the existing development voice pair. Production voice is always managed. For a fresh account, the following optional settings in `infrastructure/terraform.tfvars` let Terraform provision both pairs.
+
+```hcl
+manage_development_realtime      = true
+managed_media_token_environments = ["development", "production"]
+```
+
+- **Voice.** Enable development voice management only for a new pair. Provider 5.30.0 cannot import an existing SFU app. Keep the option enabled after creation.
+- **Media.** Only include environments where you want to create new tokens. This requires Account API Tokens Write permission. Each token gets [R2 object read/write access](https://developers.cloudflare.com/r2/api/tokens/) to one media bucket. The helper synchronizes the S3 key pair from state. Existing tokens are not revoked. Keep managed environments in the list after creation.
+- **External media keys.** Without managed tokens, supply `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` for `streamlocal-test` in `.dev.vars` and for `streamlocal-prod` in `.env.production`. External development voice credentials also belong in `.dev.vars`. If synchronization stops because a value is missing, fill it in and rerun the matching sync command.
+- **JWT.** Keep an existing signing key when moving to a new checkout. A missing or blank value generates a new key locally. Deploying that key invalidates existing sessions.
+
+The [sync reference](../README.md#what-gets-synchronized) covers all nine Worker settings. Both environment files are written with mode 600. Run `npm run infra:sync:dev` or `npm run infra:sync:prod` to repeat synchronization from state without provisioning or deploying.
+
 ## Local development
 
-On this account, keep the existing development SFU and TURN credentials in `.dev.vars`. They remain outside Terraform. For a fresh account with no pair, set `manage_development_realtime = true` in `infrastructure/terraform.tfvars` before the first development apply. Leave it enabled for subsequent runs. The pinned provider cannot import an SFU app. Never enable this option just to adopt an existing pair.
+Run `npm run infra:apply:dev`. With external voice and media credentials, a fresh stack creates D1, Turnstile, private R2, CORS and lifecycle rules. Expect no production changes. Keep media private. Signed browser requests use the real development bucket even with local Worker bindings.
 
-1. Run `npm run infra:apply:dev`. With external voice resources, the first plan should create five resources. Expect D1, Turnstile, private R2, CORS and lifecycle rules. No production resources should change.
-2. The helper writes the development Turnstile secret and any managed development voice credentials to `.dev.vars`. It updates the default and development D1 IDs and the development Turnstile site key in `wrangler.jsonc`. To repeat the sync without applying, run `node infrastructure/terraform.mjs development sync`.
-3. Keep your existing development JWT secret and account ID. For a new setup, fill in the remaining fields from `.dev.vars.example`. Give the development application Object Read & Write credentials scoped to `streamlocal-test` using `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`. Keep media private. Signed media requests use the real bucket, even with local Worker bindings.
-4. Initialize the local database for Vite and the separate remote development database. Authenticate Wrangler before the remote command.
+Initialize the local database for Vite and the separate remote development database. Authenticate Wrangler before the remote command.
 
 ```bash
 npx wrangler d1 migrations apply CLIENT_ERRORS --env development --local
@@ -37,6 +50,6 @@ Use `http://localhost:5173` or `http://127.0.0.1:5173`. The development command 
 
 The production state key is unchanged. Terraform moves the existing SFU and TURN addresses to indexed instances when introducing optional development voice provisioning. Review the first production plan for moves without replacements.
 
-A successful production apply updates only the four voice values in `.env.production`. Repeat this step with `node infrastructure/terraform.mjs sync-realtime`. Update the production D1 ID and Turnstile site key from the public outputs and follow the [deployment instructions](../README.md) for secrets, migrations and manual deployment. A local sync does not update a live Worker.
+Run `npm run infra:apply:prod` and review the changes to `wrangler.jsonc`. The helper synchronizes `.env.production` locally. Follow the [deployment instructions](../README.md#3-deploy) to upload changed secrets and deploy the Worker.
 
 Cloudflare provider 5.30.0 returns an SFU `uid` without the `app_id` it requires for refresh. After creation the helper checks the output ID and fills the missing state field using a locked state push. If interrupted, retry synchronization for the same environment before planning again.

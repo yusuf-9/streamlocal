@@ -1,2 +1,5 @@
 account_id = "00000000000000000000000000000000"
 hostname   = "streamlocal.example.com"
+
+# Opt in only when creating new bucket-scoped credentials with token management permissions.
+# managed_media_token_environments = ["development", "production"]

@@ -21,18 +21,18 @@ function databaseId(config) {
 
 /**
  * Wrangler's default and named development bindings share one database.
- * Patch only those string literals and the public site key, preserving JSONC
- * comments, production settings and trailing commas.
+ * Patch only selected IDs and the public site key, preserving JSONC comments,
+ * the other environment and trailing commas.
  */
-export function developmentBindings(source, id, siteKey) {
+export function updateBindings(source, environment, id, siteKey) {
   const file = ts.parseJsonText("wrangler.jsonc", source);
   if (file.parseDiagnostics.length) throw new Error("Invalid wrangler.jsonc.");
   const root = file.statements[0].expression;
-  const development = property(property(root, "env"), "development");
-  const settings = property(property(development, "vars"), "APP_SETTINGS");
+  const selected = property(property(root, "env"), environment);
+  const settings = property(property(selected, "vars"), "APP_SETTINGS");
   const edits = [
-    [databaseId(root), id],
-    [databaseId(development), id],
+    ...(environment === "development" ? [[databaseId(root), id]] : []),
+    [databaseId(selected), id],
     [property(settings, "TURNSTILE_SITE_KEY"), siteKey],
   ];
   let result = source;

@@ -37,7 +37,7 @@ resource "cloudflare_calls_turn_app" "voice" {
 
 output "realtime_credentials" {
   sensitive = true
-  value     = local.manage_voice ? {
+  value = local.manage_voice ? {
     REALTIME_SFU_APP_ID      = cloudflare_calls_sfu_app.voice[0].uid
     REALTIME_SFU_APP_SECRET  = cloudflare_calls_sfu_app.voice[0].secret
     REALTIME_TURN_KEY_ID     = cloudflare_calls_turn_app.voice[0].uid

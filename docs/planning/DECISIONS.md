@@ -141,3 +141,7 @@ The owner requested replacing the production SFU application and TURN key under 
 ## Development infrastructure — 2026-12-21
 
 The owner requested separate Terraform runs for local development and production under ADR 0008. Each uses a separate remote state key and local backend cache. Development provisioning synchronizes development D1 and Turnstile settings and preserves the existing external voice pair by default. Fresh accounts may opt into Terraform-managed development voice. Production deployments and database migrations remain manual.
+
+## Environment synchronization — 2026-12-22
+
+The owner requested synchronization of all existing Worker settings for both environments. This expands the production voice-only sync in ADR 0008's implementation. Preserve existing JWT secrets and external credentials. Terraform can optionally provision a bucket-scoped media token per environment. Keep the Terraform backend token separate from application credentials. Both environments synchronize public D1 and Turnstile bindings. Migrations and deployment remain manual.

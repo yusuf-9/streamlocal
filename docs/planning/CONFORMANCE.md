@@ -494,3 +494,7 @@ Focused checks ran serially with one worker. Vitest passed 245 room, contract an
 ### Production Realtime provisioning — 2026-12-21
 
 On Debian Linux with Terraform 1.15.8 and Cloudflare provider 5.30.0, verified that the production app and key matched the local IDs before replacement. The replacement SFU session and short-lived TURN credential requests each returned HTTP 201. Wrangler updated four production Worker secrets. Both development IDs remained unchanged. A subsequent targeted plan reported no voice changes. This checks provider authentication only. Live two-browser audio acceptance remains separate.
+
+### Environment sync — 2026-12-22
+
+On Debian Linux, compared both Cloudflare state snapshots in memory with the local application configuration. The helper produced no value changes for either environment, and the public Wrangler bindings matched. Both plans showed no resource additions or deletions. The 12 Node helper checks and six mocked Terraform plans passed. The optional creation of a new bucket-scoped account token was tested only with the mock provider. No live token was created or rotated.

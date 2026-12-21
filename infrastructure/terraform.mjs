@@ -1,8 +1,8 @@
 import process from "node:process";
 import { join } from "node:path";
-import { developmentBindings } from "./development-bindings.mjs";
+import { updateBindings } from "./wrangler-bindings.mjs";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   readFileSync,
   existsSync,
@@ -79,17 +79,92 @@ export function updateRealtime(source, values) {
   return updateSecrets(source, values, voiceKeys);
 }
 
+const mediaKeys = ["R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"];
+
 /**
- * An externally managed development voice pair has no Terraform output.
- * Preserve it while rotating the development widget secret.
+ * A new environment gets a private signing key once. Leave existing signing
+ * keys and externally managed credential pairs untouched across repeated runs.
  */
-export function updateDevelopment(source, outputs) {
-  const voice = outputs.realtime_credentials?.value;
-  return updateSecrets(
-    voice ? updateRealtime(source, voice) : source,
-    { TURNSTILE_SECRET_KEY: outputs.turnstile_secret?.value },
-    ["TURNSTILE_SECRET_KEY"],
+export function updateApplicationEnv(
+  source,
+  { accountId, turnstileSecret, voice, media },
+) {
+  const existing = parseEnv(source);
+  if (!/^[a-f0-9]{32}$/i.test(accountId))
+    throw new Error("Invalid R2 account ID.");
+  if (existing.R2_ACCOUNT_ID && existing.R2_ACCOUNT_ID !== accountId && !media)
+    throw new Error("Cannot reuse media credentials across accounts.");
+  const keys = ["R2_ACCOUNT_ID", "TURNSTILE_SECRET_KEY"];
+  const values = {
+    R2_ACCOUNT_ID: accountId,
+    TURNSTILE_SECRET_KEY: turnstileSecret,
+  };
+  if (!existing.JWT_SECRET?.trim()) {
+    keys.push("JWT_SECRET");
+    values.JWT_SECRET = randomBytes(32).toString("hex");
+  }
+  for (const key of ["JWT_SECRET", ...mediaKeys, ...voiceKeys]) {
+    const matches = source.match(
+      new RegExp("^[ \t]*(?:export[ \t]+)?" + key + "[ \t]*=", "gm"),
+    );
+    if (matches?.length > 1) throw new Error("Duplicate " + key);
+  }
+  let next = updateSecrets(source, values, keys);
+  if (voice) next = updateRealtime(next, voice);
+  if (media) next = updateSecrets(next, media, mediaKeys);
+  const parsed = parseEnv(next);
+  const missing = [...mediaKeys, ...voiceKeys].filter(
+    (k) => !parsed[k]?.trim(),
   );
+  if (missing.length)
+    throw new Error("Missing external credentials: " + missing.join(", "));
+  return next;
+}
+
+/**
+ * Match the account and environment before accepting secrets. Read the
+ * widget directly from state so production needs no extra secret output.
+ */
+export function applicationSettings(state, environment) {
+  const development = environment === "development";
+  const attributes = (type, name) =>
+    state.resources.find(
+      (r) =>
+        !r.module && r.mode === "managed" && r.type === type && r.name === name,
+    )?.instances[0]?.attributes;
+  const database = attributes("cloudflare_d1_database", "errors");
+  const bucket = attributes("cloudflare_r2_bucket", "media");
+  const widget = attributes("cloudflare_turnstile_widget", "app");
+  const outputs = state.outputs;
+  const voice = outputs.realtime_credentials?.value;
+  const media = outputs.media_credentials?.value;
+  if (
+    database?.name !== "streamlocal-errors-" + environment ||
+    bucket?.name !== (development ? "streamlocal-test" : "streamlocal-prod") ||
+    widget?.name !== (development ? "streamlocal-dev" : "streamlocal-prod") ||
+    bucket.account_id !== database.account_id ||
+    widget.account_id !== database.account_id ||
+    widget.sitekey !== outputs.turnstile_site_key?.value ||
+    database.uuid !== outputs.client_errors_database_id?.value
+  )
+    throw new Error("Wrong or incomplete Terraform state for " + environment);
+  if (
+    !voice &&
+    (!development ||
+      attributes("cloudflare_calls_sfu_app", "voice") ||
+      attributes("cloudflare_calls_turn_app", "voice"))
+  )
+    throw new Error("Missing managed Realtime credentials.");
+  if (!media && attributes("cloudflare_account_token", "media"))
+    throw new Error("Missing managed media credentials.");
+  return {
+    accountId: database.account_id,
+    turnstileSecret: widget.secret,
+    voice,
+    media,
+    siteKey: widget.sitekey,
+    databaseId: database.uuid,
+  };
 }
 
 /**
@@ -128,7 +203,7 @@ export function normalizeSfuId(state, environment = "production") {
  * Keep state in memory and let Terraform enforce backend locking and lineage
  * checks. Never force a write if the remote state changes during the repair.
  */
-function readOutputs(env, environment) {
+function readSettings(env, environment) {
   const options = {
     cwd: import.meta.dirname,
     env,
@@ -138,16 +213,8 @@ function readOutputs(env, environment) {
   const pull = spawnSync("terraform", ["state", "pull"], options);
   if (pull.status !== 0) throw new Error("Failed to read Terraform state.");
   const state = JSON.parse(pull.stdout);
-  const database = state.resources.find(
-    (r) =>
-      r.type === "cloudflare_d1_database" && r.name === "errors" && !r.module,
-  );
-  if (
-    database?.instances[0]?.attributes?.name !==
-    "streamlocal-errors-" + environment
-  )
-    throw new Error("Wrong or incomplete Terraform state for " + environment);
-  if (!normalizeSfuId(state, environment)) return state.outputs;
+  const settings = applicationSettings(state, environment);
+  if (!normalizeSfuId(state, environment)) return settings;
   state.serial += 1;
   const write = spawnSync("terraform", ["state", "push", "-"], {
     ...options,
@@ -157,7 +224,7 @@ function readOutputs(env, environment) {
     throw new Error(
       "Failed to save SFU lookup ID. Inspect remote state before retrying.",
     );
-  return state.outputs;
+  return settings;
 }
 
 /**
@@ -165,29 +232,31 @@ function readOutputs(env, environment) {
  * Only public values are ever passed to the Wrangler configuration editor.
  */
 function syncEnvironment(env, environment) {
-  const outputs = readOutputs(env, environment);
+  const settings = readSettings(env, environment);
   const development = environment === "development";
   const name = development ? ".dev.vars" : ".env.production";
   const file = new URL("../" + name, import.meta.url);
   const source = existsSync(file) ? readFileSync(file, "utf8") : "";
-  const next = development
-    ? updateDevelopment(source, outputs)
-    : updateRealtime(source, outputs.realtime_credentials?.value);
+  const next = updateApplicationEnv(source, settings);
+  if (parseEnv(next).R2_ACCESS_KEY_ID === env.AWS_ACCESS_KEY_ID)
+    throw new Error(
+      "The Terraform token cannot be used for application media.",
+    );
   const config = new URL("../wrangler.jsonc", import.meta.url);
-  const bindings = development
-    ? developmentBindings(
-        readFileSync(config, "utf8"),
-        outputs.client_errors_database_id?.value,
-        outputs.turnstile_site_key?.value,
-      )
-    : null;
+  const original = readFileSync(config, "utf8");
+  const bindings = updateBindings(
+    original,
+    environment,
+    settings.databaseId,
+    settings.siteKey,
+  );
   const directory = mkdtempSync(
     new URL("../.env.terraform.tmp-", import.meta.url),
   );
   try {
     const temporary = join(directory, "credentials");
     writeFileSync(temporary, next, { mode: 0o600, flag: "wx" });
-    if (bindings) {
+    if (bindings !== original) {
       const publicFile = join(directory, "wrangler.jsonc");
       writeFileSync(publicFile, bindings);
       renameSync(publicFile, config);
@@ -197,10 +266,7 @@ function syncEnvironment(env, environment) {
     rmSync(directory, { recursive: true, force: true });
   }
   process.stdout.write(
-    "Synchronized " +
-      name +
-      (development ? " and development Wrangler bindings" : "") +
-      ".\n",
+    `Synchronized ${name} and ${environment} Wrangler bindings.\n`,
   );
 }
 

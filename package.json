@@ -4,6 +4,8 @@
   "version": "0.1.24",
   "type": "module",
   "scripts": {
+    "infra:sync:dev": "node infrastructure/terraform.mjs development sync",
+    "infra:sync:prod": "node infrastructure/terraform.mjs production sync",
     "infra:plan:dev": "node infrastructure/terraform.mjs development plan",
     "infra:apply:dev": "node infrastructure/terraform.mjs development apply",
     "infra:plan:prod": "node infrastructure/terraform.mjs production plan",

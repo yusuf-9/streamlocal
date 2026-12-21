@@ -2,7 +2,7 @@
 
 Streamlocal is an open-source watch party for local video. Create a temporary room, share the invite link, and watch together in sync with voice and text chat. Only the host needs the video file. Their browser prepares it for streaming without re-encoding, so everyone sees the original picture and sound quality. No accounts or installs are required.
 
-[Get started](#getting-started) · [Capabilities](#capabilities) · [Architecture](#architecture) · [Self-hosting](#self-hosting)
+[Get started](#getting-started) · [Capabilities](#capabilities) · [Architecture](#architecture) · [Terraform](#automated-infrastructure) · [Self-hosting](#self-hosting)
 
 ## Capabilities
 
@@ -38,6 +38,7 @@ Streamlocal runs entirely on Cloudflare. A stateless Worker handles entry points
 | Storage              | Private Cloudflare R2 for media, D1 for sanitized client error reports |
 | Security             | Cloudflare Turnstile, per-room admission JWTs, Zod boundary validation |
 | Testing              | Vitest (unit and local Workerd integration), Playwright (Chromium E2E) |
+| Infrastructure       | Terraform, Cloudflare provider, private R2 state                       |
 | Build and deployment | Vite prerendering, Wrangler, Cloudflare Workers                        |
 
 ### How a room works
@@ -94,6 +95,45 @@ npm run format:check
 
 `npm test` runs the unit, local Workerd integration and Playwright browser suites. Integration tests use real local Workers, Durable Objects, SQLite and R2; browser tests create isolated contexts per participant.
 
+## Automated infrastructure
+
+Run these commands from the repository root. Terraform provisions Cloudflare resources. The [Node.js helper](infrastructure/terraform.mjs) selects the environment, initializes remote state and synchronizes local configuration. Wrangler handles D1 migrations, Worker secrets and deployments separately.
+
+| Environment | Preview                   | Provision and sync         | Sync existing state only  |
+| ----------- | ------------------------- | -------------------------- | ------------------------- |
+| Development | `npm run infra:plan:dev`  | `npm run infra:apply:dev`  | `npm run infra:sync:dev`  |
+| Production  | `npm run infra:plan:prod` | `npm run infra:apply:prod` | `npm run infra:sync:prod` |
+
+### First setup on a Cloudflare account
+
+1. Install Terraform 1.10 or later in the 1.x series and run `npm ci`. Create a private R2 bucket named `streamlocal-terraform-state` outside the Terraform stack. Keep this bucket when rebuilding the application.
+2. Put a Cloudflare user API token in the ignored `.env.terraform` file as `CLOUDFLARE_API_TOKEN`. Grant edit access for R2, D1, Turnstile and Realtime. Restrict the file to your user with `chmod 600 .env.terraform`. Wrangler authenticates separately with `npx wrangler login`.
+3. Copy [backend.hcl.example](infrastructure/backend.hcl.example) and [terraform.tfvars.example](infrastructure/terraform.tfvars.example) into the same directory without the `.example` suffix. Use the same account ID in both files. Set `hostname` to the production hostname without a scheme or path. This configures Turnstile and R2 CORS. It does not attach a custom domain.
+4. Choose whether to reuse credentials or [provision new media and voice credentials](infrastructure/README.md#credential-options). Review existing resources before the first apply. Terraform cannot automatically adopt every resource already in the account.
+
+Development and production use separate locked state files in the same bucket. The helper derives backend credentials in memory. Keep state, plans and secrets private. Review each plan for unexpected replacements or deletions. Recreating a database or bucket does not restore its contents.
+
+### What gets synchronized
+
+The helper writes development credentials to `.dev.vars` and production credentials to `.env.production`. The [environment template](.dev.vars.example) lists the nine Worker settings.
+
+| Settings                                                                                             | Behavior after apply or sync                                                                                                                                                        |
+| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `JWT_SECRET`                                                                                         | Generate a random 256-bit secret if missing or blank. Preserve an existing value. Restore the original from secure storage on a new checkout to avoid invalidating active sessions. |
+| `TURNSTILE_SECRET_KEY`, `R2_ACCOUNT_ID`                                                              | Read from the selected Terraform state.                                                                                                                                             |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`                                                           | Preserve existing bucket-scoped credentials by default. Sync new keys when Terraform manages the media token.                                                                       |
+| `REALTIME_SFU_APP_ID`, `REALTIME_SFU_APP_SECRET`, `REALTIME_TURN_KEY_ID`, `REALTIME_TURN_KEY_SECRET` | Sync managed credentials. Development reuses its existing pair by default.                                                                                                          |
+| Public Wrangler bindings                                                                             | Update the selected D1 database ID and Turnstile site key in `wrangler.jsonc`. Development also updates the default D1 ID.                                                          |
+
+If external keys are missing, add them to the selected environment file and rerun its sync command. Review and commit public binding changes. Never commit the secret files. Sync reads saved state and does not deploy the Worker.
+
+### Shipping a feature that needs infrastructure
+
+1. Define the resource in `infrastructure/`. Add Wrangler bindings and extend the helper only when the feature needs new configuration or credentials.
+2. Run `npm run infra:plan:dev`, review the plan and run `npm run infra:apply:dev`. Apply any [development migrations](infrastructure/README.md#local-development) to the local and remote development databases. Run `npm run dev` and verify the feature before merging.
+3. From the reviewed release, run `npm run infra:plan:prod` and `npm run infra:apply:prod`. Review the production bindings. If the D1 schema changed, run `npx wrangler d1 migrations apply CLIENT_ERRORS --env production --remote` before deploying code that requires it.
+4. Choose the [deployment command](#3-deploy) for a first release, secret update or code-only change. For code-only releases, skip Terraform. Production deployment remains manual.
+
 ## Self-hosting
 
 Streamlocal deploys as a single Worker with Cloudflare-managed services. For production storage, Turnstile and Realtime provisioning, see the [Terraform setup](infrastructure/README.md) before creating resources manually. Keep local and production credentials and resources separate.
@@ -104,8 +144,10 @@ Choose the application hostname and set the Worker name in `wrangler.jsonc` unde
 
 ### 2. Provision the Cloudflare resources
 
+Use [automated infrastructure](#automated-infrastructure) or follow the manual steps below. If you used Terraform, skip resource creation, confirm the matching media bucket, supply any external credentials and apply the D1 migrations in step 7.
+
 1. **Turnstile:** create a widget for the public hostname. Put the public `TURNSTILE_SITE_KEY` in `env.production.vars.APP_SETTINGS` and store the paired `TURNSTILE_SECRET_KEY` privately.
-2. **Realtime:** the Terraform helper writes the four production voice values to `.env.production`. For manual setup, create a Realtime SFU application and a TURN key. Save `REALTIME_SFU_APP_ID`, `REALTIME_SFU_APP_SECRET`, `REALTIME_TURN_KEY_ID` and `REALTIME_TURN_KEY_SECRET` as Worker secrets.
+2. **Realtime:** create a Realtime SFU application and a TURN key. Save `REALTIME_SFU_APP_ID`, `REALTIME_SFU_APP_SECRET`, `REALTIME_TURN_KEY_ID` and `REALTIME_TURN_KEY_SECRET` as Worker secrets.
 3. **R2 media:** create a private bucket and set its name on the `MEDIA` binding in `env.production.r2_buckets`. Create S3 credentials scoped to object read/write in that bucket, and save `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`. Leave public access disabled.
 4. **R2 CORS:** allow the exact deployed origin (including scheme and any nonstandard port), methods `GET` and `PUT`, and the headers below. The browser PUT is unconditional, so do not add `If-Match` or `If-None-Match`.
 
@@ -127,8 +169,8 @@ Choose the application hostname and set the Worker name in `wrangler.jsonc` unde
    List `Authorization` explicitly. Without it, R2 can reject Safari's preflight for the redirected `playlist.m3u8` request with HTTP 403 (reported by HLS.js as `manifestLoadError` with code `0`).
 
 5. **R2 lifecycle rule:** expire the `rooms/` prefix after **longer than the maximum room lifetime** (for example two days for the one-day default). A signed PUT can recreate an object after immediate deletion and the delayed sweep; the lifecycle rule covers late writes. Verify the deployed rule.
-6. **JWT secret:** generate a separate random `JWT_SECRET` with at least 256 bits of entropy for each environment. Changing it invalidates active credentials. Keep secrets out of logs, source control and client configuration.
-7. **Client error database (optional):** create one D1 database per environment with `npx wrangler d1 create <name>` and set the `CLIENT_ERRORS` bindings in `wrangler.jsonc`, including the default development binding. Apply migrations before starting or deploying:
+6. **JWT secret:** for manual setup, generate a separate random `JWT_SECRET` with at least 256 bits of entropy for each environment. Changing it invalidates active credentials. Keep secrets out of logs, source control and client configuration.
+7. **Client error database:** create one D1 database per environment with `npx wrangler d1 create <name>` and set the `CLIENT_ERRORS` bindings in `wrangler.jsonc`, including the default development binding. Apply migrations before starting or deploying:
 
    ```bash
    npx wrangler d1 migrations apply CLIENT_ERRORS --env development --local
@@ -138,7 +180,7 @@ Choose the application hostname and set the Worker name in `wrangler.jsonc` unde
 
 ### 3. Deploy
 
-Sign in with `npx wrangler login` and confirm the account with `npx wrangler whoami`. Put every production value from `.dev.vars.example` in your ignored `.env.production`, then run one of:
+Sign in with `npx wrangler login` and confirm the account with `npx wrangler whoami`. For first deployments and secret updates, confirm that your ignored `.env.production` contains every value listed in `.dev.vars.example`. Choose one command.
 
 - `npm run deploy:load-envs -- --first-deploy` — validate the environment file, build for production and upload code and secrets together.
 - `npm run deploy:load-envs` — upload every listed secret before deploying the build. Each secret upload deploys a new Worker version immediately.
@@ -204,21 +246,25 @@ After deploying, verify direct public navigation and room admission on HTTPS. Te
 
 ## Commands
 
-| Command                     | Description                                            |
-| --------------------------- | ------------------------------------------------------ |
-| `npm run dev`               | Start local development                                |
-| `npm run build`             | Build the client, Worker and prerendered pages         |
-| `npm run preview`           | Preview the built public pages and room shell          |
-| `npm run typecheck`         | TypeScript validation                                  |
-| `npm run lint`              | ESLint validation                                      |
-| `npm run format`            | Apply Prettier formatting                              |
-| `npm run format:check`      | Check formatting                                       |
-| `npm test`                  | Run unit, integration and end-to-end tests             |
-| `npm run test:unit`         | Run Vitest unit tests                                  |
-| `npm run test:integration`  | Run local Workerd integration tests                    |
-| `npm run test:e2e`          | Run Playwright browser tests                           |
-| `npm run deploy`            | Build and deploy to the development environment        |
-| `npm run deploy:production` | Build and deploy to production using installed secrets |
+See [automated infrastructure](#automated-infrastructure) for the environment-specific plan, apply and sync commands.
+
+| Command                                      | Description                                            |
+| -------------------------------------------- | ------------------------------------------------------ |
+| `npm run dev`                                | Start local development                                |
+| `npm run build`                              | Build the client, Worker and prerendered pages         |
+| `npm run preview`                            | Preview the built public pages and room shell          |
+| `npm run typecheck`                          | TypeScript validation                                  |
+| `npm run lint`                               | ESLint validation                                      |
+| `npm run format`                             | Apply Prettier formatting                              |
+| `npm run format:check`                       | Check formatting                                       |
+| `npm test`                                   | Run unit, integration and end-to-end tests             |
+| `npm run test:unit`                          | Run Vitest unit tests                                  |
+| `npm run test:integration`                   | Run local Workerd integration tests                    |
+| `npm run test:e2e`                           | Run Playwright browser tests                           |
+| `npm run deploy`                             | Build and deploy to the development environment        |
+| `npm run deploy:load-envs -- --first-deploy` | Deploy code and secrets to a new production Worker     |
+| `npm run deploy:load-envs`                   | Update production secrets and deploy code              |
+| `npm run deploy:production`                  | Build and deploy to production using installed secrets |
 
 ## Documentation
 

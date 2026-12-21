@@ -89,3 +89,19 @@ run "fresh_development_voice" {
     error_message = "New development accounts can opt into a dedicated voice pair."
   }
 }
+
+run "development_media_credentials" {
+  command = plan
+  variables {
+    account_id                       = "00000000000000000000000000000000"
+    hostname                         = "streamlocal.example.com"
+    environment                      = "development"
+    managed_media_token_environments = ["development"]
+  }
+  assert {
+    condition = cloudflare_account_token.media[0].policies[0].resources == jsonencode({
+      "com.cloudflare.edge.r2.bucket.00000000000000000000000000000000_default_streamlocal-test" = "*"
+    })
+    error_message = "The application token must only grant access to the selected media bucket."
+  }
+}

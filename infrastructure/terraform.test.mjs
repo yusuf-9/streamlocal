@@ -1,10 +1,14 @@
-import { developmentBindings } from "./development-bindings.mjs";
+import { URL } from "node:url";
+import { parseEnv } from "node:util";
+import { readFileSync } from "node:fs";
+import { updateBindings } from "./wrangler-bindings.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
   backendCredentials,
+  updateApplicationEnv,
   selectTarget,
-  updateDevelopment,
+  applicationSettings,
   updateRealtime,
   normalizeSfuId,
 } from "./terraform.mjs";
@@ -100,13 +104,16 @@ test("repair only a missing SFU lookup ID on the production resource", () => {
 });
 
 test("development sync keeps existing voice credentials and unrelated secrets", () => {
-  const source =
-    "JWT_SECRET=keep\nREALTIME_SFU_APP_ID=existing\nTURNSTILE_SECRET_KEY=old\n";
-  const next = updateDevelopment(source, {
-    turnstile_secret: { value: "new" },
-  });
-  assert.equal(next, source.replace("=old", "=new"));
-  assert.throws(() => updateDevelopment(source, {}), /Invalid TURNSTILE/);
+  const source = updateApplicationEnv("", current);
+  const external = { ...current, voice: undefined, turnstileSecret: "new" };
+  assert.equal(
+    updateApplicationEnv(source, external),
+    source.replace("=widget", "=new"),
+  );
+  assert.throws(
+    () => updateApplicationEnv(source, { ...external, turnstileSecret: null }),
+    /Invalid TURNSTILE/,
+  );
 });
 
 test("development updates only public development bindings, preserving comments", () => {
@@ -119,12 +126,12 @@ test("development updates only public development bindings, preserving comments"
     ',"vars":{"APP_SETTINGS":{"TURNSTILE_SITE_KEY":"old"}}},"production":{' +
     d1 +
     "}}}";
-  const next = developmentBindings(source, "new-id", "new-key");
+  const next = updateBindings(source, "development", "new-id", "new-key");
   assert.equal(next.match(/new-id/g).length, 2);
   assert.ok(next.includes("// keep"));
   assert.ok(next.includes('"production":{' + d1 + "}"));
   assert.ok(next.includes('"TURNSTILE_SITE_KEY":"new-key"'));
-  assert.throws(() => developmentBindings(source, "", "new-key"));
+  assert.throws(() => updateBindings(source, "development", "", "new-key"));
 });
 
 test("backend keys and variable selections stay paired", () => {
@@ -143,5 +150,120 @@ test("backend keys and variable selections stay paired", () => {
   assert.deepEqual(
     selectTarget(["plan"]),
     selectTarget(["production", "plan"]),
+  );
+});
+
+const account = "1".repeat(32);
+const media = {
+  R2_ACCESS_KEY_ID: "2".repeat(32),
+  R2_SECRET_ACCESS_KEY: "3".repeat(64),
+};
+const current = {
+  accountId: account,
+  turnstileSecret: "widget",
+  voice: values,
+  media,
+};
+
+test("first sync writes the complete Worker template and does not rotate JWT on repeat", () => {
+  const next = updateApplicationEnv("# keep\r\nJWT_SECRET=\r\n", current);
+  const result = parseEnv(next);
+  assert.deepEqual(
+    Object.keys(result).sort(),
+    Object.keys(
+      parseEnv(
+        readFileSync(new URL("../.dev.vars.example", import.meta.url), "utf8"),
+      ),
+    ).sort(),
+  );
+  assert.match(result.JWT_SECRET, /^[a-f0-9]{64}$/);
+  assert.equal(result.R2_ACCOUNT_ID, account);
+  assert.equal(result.REALTIME_SFU_APP_SECRET, values.REALTIME_SFU_APP_SECRET);
+  assert.equal(result.TURNSTILE_SECRET_KEY, "widget");
+  assert.equal(result.R2_SECRET_ACCESS_KEY, media.R2_SECRET_ACCESS_KEY);
+  assert.ok(next.startsWith("# keep\r\n"));
+  assert.equal(updateApplicationEnv(next, current), next);
+});
+
+test("preserves external media keys and rejects partial credentials or a different account", () => {
+  const source = updateApplicationEnv("", current);
+  const external = { ...current, media: undefined };
+  assert.equal(updateApplicationEnv(source, external), source);
+  assert.throws(() => updateApplicationEnv("", external), /R2_ACCESS_KEY_ID/);
+  assert.throws(
+    () => updateApplicationEnv(source, { ...current, media: {} }),
+    /R2_ACCESS_KEY_ID/,
+  );
+  assert.throws(
+    () =>
+      updateApplicationEnv(source, { ...external, accountId: "4".repeat(32) }),
+    /account/i,
+  );
+  assert.throws(
+    () => updateApplicationEnv(source + "JWT_SECRET=duplicate\n", current),
+    /Duplicate JWT_SECRET/,
+  );
+});
+
+test("a production sync keeps both local bindings and checks the state identity", () => {
+  const config = readFileSync(
+    new URL("../wrangler.jsonc", import.meta.url),
+    "utf8",
+  );
+  const next = updateBindings(config, "production", "prod-id", "prod-site");
+  assert.equal(
+    next.split('"production": {')[0],
+    config.split('"production": {')[0],
+  );
+  assert.ok(next.includes('"prod-id"') && next.includes('"prod-site"'));
+  const resource = (type, name, fields) => ({
+    mode: "managed",
+    type,
+    name,
+    instances: [{ attributes: { account_id: account, ...fields } }],
+  });
+  const state = {
+    resources: [
+      resource("cloudflare_d1_database", "errors", {
+        name: "streamlocal-errors-production",
+        uuid: "prod-id",
+      }),
+      resource("cloudflare_r2_bucket", "media", { name: "streamlocal-prod" }),
+      resource("cloudflare_turnstile_widget", "app", {
+        name: "streamlocal-prod",
+        secret: "widget",
+        sitekey: "prod-site",
+      }),
+    ],
+    outputs: {
+      client_errors_database_id: { value: "prod-id" },
+      turnstile_site_key: { value: "prod-site" },
+      realtime_credentials: { value: values },
+    },
+  };
+  assert.equal(
+    applicationSettings(state, "production").turnstileSecret,
+    "widget",
+  );
+  assert.throws(() => applicationSettings(state, "development"), /Wrong/);
+  delete state.outputs.realtime_credentials;
+  assert.throws(() => applicationSettings(state, "production"), /Realtime/);
+});
+
+test("blank template values get filled and invalid managed secrets are rejected without exposing them", () => {
+  const source = readFileSync(
+    new URL("../.dev.vars.example", import.meta.url),
+    "utf8",
+  );
+  const updated = updateApplicationEnv(source, current);
+  assert.equal(parseEnv(updated).TURNSTILE_SECRET_KEY, "widget");
+  assert.match(parseEnv(updated).JWT_SECRET, /^[a-f0-9]{64}$/);
+  assert.throws(
+    () =>
+      updateApplicationEnv(updated, {
+        ...current,
+        media: { ...media, R2_SECRET_ACCESS_KEY: "malformed\nvalue" },
+      }),
+    { message: "Invalid R2_SECRET_ACCESS_KEY" },
   );
 });
