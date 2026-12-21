@@ -111,7 +111,14 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
     await expect(
       host.locator(".room-header").getByText("Room information"),
     ).toHaveCount(0);
-    await expect(host.getByText("Expires", { exact: true })).toBeVisible();
+    const headerDates = host.locator(".room-heading .room-dates");
+    await expect(
+      headerDates.getByText("Created", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      headerDates.getByText("Expires", { exact: true }),
+    ).toBeVisible();
+    await expect(headerDates.locator("time")).toHaveCount(2);
     const theme = host.getByRole("button", { name: /^Theme:/ });
     await expect(theme).toHaveAccessibleName(/Theme: System/);
     await theme.press("Space");
@@ -320,10 +327,13 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
       );
     }
     await host.goto(invitation);
-    await admit(host, "After", "Join room");
+
     await expect(
       host.getByRole("heading", { name: "Room unavailable" }),
     ).toBeVisible();
+    await expect(host.getByRole("button", { name: "Join room" })).toHaveCount(
+      0,
+    );
   } finally {
     await Promise.all(
       [hostContext, viewerContext, freshContext].map((context) =>
@@ -341,6 +351,9 @@ test("shows the verified join failure and keeps unknown response text private", 
   const timeout =
     "The security check timed out during verification. Try again.";
   let message = timeout;
+  await page.route("**/api/rooms/*/invitation", (route) =>
+    route.fulfill({ json: { name: "Movie night" } }),
+  );
   await page.route("**/api/rooms/*/join", (route) =>
     route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message } }),
   );

@@ -289,7 +289,7 @@ test("starts an upload job from the accepted selection", async () => {
   expect(createdJobs).toHaveLength(1);
   expect(job.resume).toHaveBeenCalledOnce();
   expect(latest().starting).toBe(true);
-  expect(latest().source).toBeNull();
+  expect(latest().source?.fileName).toBe("movie.mp4");
 });
 
 test("surfaces interruption and resumes the same job", async () => {

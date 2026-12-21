@@ -17,7 +17,8 @@ const INITIAL_VIEW: VideoUploadView = {
 
 interface VideoUploadBinding {
   view: VideoUploadView;
-  inspect: (file: File) => void;
+  inspect: (file?: File) => void;
+  clearSelection: () => void;
   selectTrack: (kind: keyof TrackSelection, index: number | null) => void;
   start: () => void;
   retry: () => void;
@@ -68,8 +69,13 @@ export function useVideoUpload(
 
   return {
     view,
+    clearSelection: () => controllerRef.current?.clearSelection(),
     inspect: (file) => {
-      void controllerRef.current?.inspect(file).catch((error: unknown) => {
+      const controller = controllerRef.current;
+      if (!controller) return;
+      void (
+        file ? controller.inspect(file) : controller.retryInspection()
+      ).catch((error: unknown) => {
         if (error instanceof Error)
           console.warn("Video inspection failed.", error.name || "Error");
         else console.error("Video inspection failed with an unexpected value.");

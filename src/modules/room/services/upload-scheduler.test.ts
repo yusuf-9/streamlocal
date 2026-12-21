@@ -66,6 +66,8 @@ it("bounds retries, renews grants and retries lost progress without another succ
     .fn()
     .mockRejectedValueOnce("ack lost")
     .mockResolvedValue(undefined);
+  const transferStats = vi.fn();
+  let now = 0;
   let calls = 0;
   const puts: string[] = [];
   const job = new UploadScheduler(
@@ -73,6 +75,8 @@ it("bounds retries, renews grants and retries lost progress without another succ
     {
       concurrency: 4,
       retries: 3,
+      transferStats,
+      now: () => now,
       roomId: "room",
       videoId: crypto.randomUUID(),
       origin: "https://example.test",
@@ -86,12 +90,19 @@ it("bounds retries, renews grants and retries lost progress without another succ
         expiresAt: ++calls === 1 ? 0 : Date.now() + 300000,
       }),
       put: async (url) => {
+        now += 2000;
         puts.push(url);
         if (url === names[1] && puts.length <= 5) throw "offline";
       },
     },
   );
   await expect(job.run(new AbortController().signal)).rejects.toBe("offline");
+  const total = files[0].body.size + files[1].body.size;
+  expect(transferStats).toHaveBeenLastCalledWith({
+    sent: files[0].body.size,
+    total,
+    bytesPerSecond: files[0].body.size / 2,
+  });
   expect(waits).toEqual([1000, 2000, 4000]);
   expect(calls).toBe(5);
   expect(progress).not.toHaveBeenCalled();
@@ -100,6 +111,12 @@ it("bounds retries, renews grants and retries lost progress without another succ
   expect(puts.filter((p) => p === names[0])).toHaveLength(1);
   expect(puts.filter((p) => p === names[2])).toHaveLength(1);
   expect(progress).toHaveBeenCalledTimes(2);
+  expect(transferStats).toHaveBeenCalledWith({
+    sent: total,
+    total,
+    bytesPerSecond: files[1].body.size / 2,
+  });
+  expect(transferStats).toHaveBeenLastCalledWith({ sent: total, total });
 });
 
 it("stops at a lost connection before starting the next transfer", async () => {

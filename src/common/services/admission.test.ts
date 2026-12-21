@@ -326,6 +326,7 @@ test.each(["active", "cancelled"])(
     });
 
     const attempt = service.admit({
+      name: "Movie night",
       displayName: "Ada",
       siteKey: "site-key",
       container: container(),

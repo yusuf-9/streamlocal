@@ -16,6 +16,7 @@ import {
   type TrackSelection,
 } from "./media-selection";
 import { UploadSession } from "./upload-session";
+import type { TransferStats } from "./upload-scheduler";
 
 const INSPECT_FAILURE =
   "Could not inspect this file. Select it again to retry or choose another file.";
@@ -25,7 +26,7 @@ const INSPECT_FAILURE =
  * repeat so replacement, failure and disposal can all release the worker.
  */
 export interface VideoInspectionProcessor {
-  load(): Promise<void>;
+  load(initializing?: () => void): Promise<void>;
   probe(file: File): Promise<string[]>;
   terminate(): void;
 }
@@ -46,7 +47,8 @@ interface UploadJobOptions {
   settings: PublicSettings;
   snapshot: () => RoomSnapshot | null;
   send: RoomConnection["sendUpload"];
-  status: (message: string) => void;
+  status: (message: string, ratio?: number) => void;
+  transferStats: (stats: TransferStats) => void;
   failed: (message: string) => void;
 }
 
@@ -62,7 +64,12 @@ export interface VideoUploadView {
     streams: ClassifiedStream[];
     selection: TrackSelection;
   } | null;
-  inspectionStage?: "Downloading FFmpeg" | "Reading video metadata";
+  inspectionStage?:
+    "Downloading FFmpeg" | "Initializing FFmpeg" | "Reading video metadata";
+  canRetryInspection?: boolean;
+  ratio?: number;
+  stats?: TransferStats;
+  cancelling?: boolean;
   message: string;
   retry: boolean;
   starting: boolean;
@@ -102,6 +109,7 @@ export class VideoUploadController {
   private job: VideoUploadJob | null = null;
   private source: InspectedSource | null = null;
   private inspection = 0;
+  private retryFile: File | null = null;
   private disposed = false;
   private view: VideoUploadView = { ...INITIAL_VIEW };
 
@@ -115,12 +123,7 @@ export class VideoUploadController {
     if (this.disposed) return;
     if (!this.isHost(context.snapshot) || this.isEnded(context.snapshot)) {
       this.releaseWorkflow();
-      this.patchView({
-        source: null,
-        message: "",
-        retry: false,
-        starting: false,
-      });
+      this.resetView();
       return;
     }
     this.job?.connection(context.connected);
@@ -139,17 +142,22 @@ export class VideoUploadController {
       return;
 
     const generation = ++this.inspection;
+    this.retryFile = null;
+    this.resetView();
     this.processor?.terminate();
     this.processor = null;
     this.source = null;
-    this.patchView({ source: null, inspectionStage: undefined });
 
     const accepted = acceptFileSize(
       file.size,
       this.options.settings().maxUploadBytes,
     );
     if (!accepted.ok) {
-      this.patchView({ message: accepted.message });
+      this.patchView({
+        source: null,
+        inspectionStage: undefined,
+        message: accepted.message,
+      });
       return;
     }
 
@@ -157,7 +165,11 @@ export class VideoUploadController {
     this.patchView({ inspectionStage: "Downloading FFmpeg", message: "" });
     try {
       await mediaStep(
-        () => worker.load(),
+        () =>
+          worker.load(() => {
+            if (this.isCurrentInspection(generation, worker))
+              this.patchView({ inspectionStage: "Initializing FFmpeg" });
+          }),
         "The video processor could not start. Try again.",
       );
       if (!this.isCurrentInspection(generation, worker)) return;
@@ -189,19 +201,43 @@ export class VideoUploadController {
       });
     } catch (error: unknown) {
       this.logInspectionFailure(error);
-      if (this.isCurrentInspection(generation, worker))
+      if (this.isCurrentInspection(generation, worker)) {
+        this.retryFile = file;
         this.patchView({
+          canRetryInspection: true,
+          source: null,
           message: withReference(
             mediaFailure(error, INSPECT_FAILURE),
             reportError("inspection", error),
           ),
         });
+      }
     } finally {
       if (this.isCurrentInspection(generation, worker))
         this.patchView({ inspectionStage: undefined });
       worker.terminate();
       if (this.processor === worker) this.processor = null;
     }
+  }
+
+  /**
+   * Clears the local selection before an upload has been reserved.
+   */
+  clearSelection(): void {
+    if (
+      this.disposed ||
+      (this.job && (!this.view.retry || this.options.snapshot()?.video))
+    )
+      return;
+    this.releaseWorkflow();
+    this.resetView();
+  }
+
+  /**
+   * Reuses the file after a failed processor load or metadata probe.
+   */
+  async retryInspection(): Promise<void> {
+    if (this.retryFile) await this.inspect(this.retryFile);
   }
 
   /**
@@ -215,7 +251,7 @@ export class VideoUploadController {
       ...this.source,
       selection: { ...this.source.selection, [kind]: index },
     };
-    this.patchView({ source: this.sourceView() });
+    this.patchView({ source: this.sourceView(), message: "" });
   }
 
   /**
@@ -237,11 +273,15 @@ export class VideoUploadController {
         settings: this.options.settings(),
         send: (request) => this.options.send(request),
         snapshot: () => this.options.snapshot(),
-        status: (message) => this.patchView({ message }),
+        status: (message, ratio) => {
+          if (!this.view.cancelling) this.patchView({ message, ratio });
+        },
+        transferStats: (stats) => this.patchView({ stats }),
         failed: (message) => this.patchView({ message, retry: true }),
       });
       this.source = null;
-      this.patchView({ starting: true, source: null });
+      // Keep the read-only track summary visible while the job owns the file.
+      this.patchView({ starting: true, message: "" });
       this.job.resume();
     } catch (error: unknown) {
       this.logStartFailure(error);
@@ -259,7 +299,7 @@ export class VideoUploadController {
    */
   retry(): void {
     if (this.disposed || !this.job) return;
-    this.patchView({ retry: false });
+    this.patchView({ retry: false, message: "", ratio: undefined });
     this.job.resume();
   }
 
@@ -271,7 +311,7 @@ export class VideoUploadController {
     const video = this.options.snapshot()?.video;
     if (this.disposed || !video) return;
     this.job?.dispose();
-    this.patchView({ retry: false });
+    this.patchView({ retry: false, cancelling: true, message: "" });
     try {
       const result = await this.options.send({
         type: "upload.discard",
@@ -351,6 +391,7 @@ export class VideoUploadController {
     this.processor?.terminate();
     this.processor = null;
     this.source = null;
+    this.retryFile = null;
     this.inspection += 1;
   }
 
@@ -363,6 +404,11 @@ export class VideoUploadController {
       streams: this.source.streams,
       selection: this.source.selection,
     };
+  }
+
+  private resetView() {
+    this.view = { ...INITIAL_VIEW };
+    this.options.onView(this.view);
   }
 
   private patchView(patch: Partial<VideoUploadView>): void {

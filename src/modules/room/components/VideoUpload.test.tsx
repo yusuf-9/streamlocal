@@ -207,9 +207,7 @@ test("starts an upload and offers retry after interruption", async () => {
 
   expect(jobs).toHaveLength(1);
   expect(jobs[0].resume).toHaveBeenCalledOnce();
-  expect(
-    screen.getByRole("heading", { name: "Starting upload…" }),
-  ).toBeTruthy();
+  expect(screen.getByText("Starting upload…")).toBeTruthy();
 
   jobs[0].failed("Upload interrupted. Retry or discard this video.");
   expect(
@@ -217,6 +215,60 @@ test("starts an upload and offers retry after interruption", async () => {
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Retry upload" }));
   expect(jobs[0].resume).toHaveBeenCalledTimes(2);
+});
+
+function uploadSnapshot(processing: boolean) {
+  return snapshot(hostId, {
+    video: {
+      id: videoId,
+      filename: "movie.mp4",
+      fileSizeBytes: 100,
+      durationSeconds: 10,
+      width: 160,
+      height: 90,
+      frameRate: 25,
+      videoCodec: "h264",
+      audioCodec: "aac",
+      hasSubtitles: false,
+      availability: processing ? "UNAVAILABLE" : "PARTIALLY_AVAILABLE",
+      availableDurationSeconds: processing ? 0 : 4,
+      createdAt: 0,
+    },
+    upload: {
+      id: "4f5a6b7c-8d9e-4f0a-b1c2-d3e4f5a6b7c8",
+      videoId,
+      participantId: hostId,
+      status: processing ? "PROCESSING" : "UPLOADING",
+      uploadedSegments: processing ? 0 : 1,
+      totalSegments: processing ? null : 2,
+      createdAt: 0,
+      updatedAt: 0,
+      completedAt: null,
+    },
+  });
+}
+
+test("offers cancellation instead of discard while FFmpeg prepares the video", async () => {
+  const { store } = renderUpload(hostId, { snapshot: uploadSnapshot(true) });
+  expect(
+    screen.getByRole("button", { name: "Cancel processing" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Discard upload" })).toBeNull();
+  expect(
+    screen
+      .getByRole("progressbar", { name: "Video processing" })
+      .hasAttribute("value"),
+  ).toBe(false);
+  store.getState().applySnapshot(uploadSnapshot(false));
+  expect(
+    await screen.findByRole("button", { name: "Discard upload" }),
+  ).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: "Cancel processing" }),
+  ).toBeNull();
+  expect(
+    screen.getByRole("progressbar", { name: "Video upload" }),
+  ).toHaveProperty("value", 0.5);
 });
 
 test("confirms discard before stopping the active job", async () => {
@@ -234,36 +286,7 @@ test("confirms discard before stopping the active job", async () => {
   const { store } = renderUpload(hostId, { send });
   await chooseFile(new File(["x"], "movie.mp4"));
   fireEvent.click(await screen.findByRole("button", { name: "Start upload" }));
-  store.getState().applySnapshot(
-    snapshot(hostId, {
-      video: {
-        id: videoId,
-        filename: "movie.mp4",
-        fileSizeBytes: 100,
-        durationSeconds: 10,
-        width: 160,
-        height: 90,
-        frameRate: 25,
-        videoCodec: "h264",
-        audioCodec: "aac",
-        hasSubtitles: false,
-        availability: "PARTIALLY_AVAILABLE",
-        availableDurationSeconds: 4,
-        createdAt: 0,
-      },
-      upload: {
-        id: "4f5a6b7c-8d9e-4f0a-b1c2-d3e4f5a6b7c8",
-        videoId,
-        participantId: hostId,
-        status: "UPLOADING",
-        uploadedSegments: 1,
-        totalSegments: 2,
-        createdAt: 0,
-        updatedAt: 0,
-        completedAt: null,
-      },
-    }),
-  );
+  store.getState().applySnapshot(uploadSnapshot(false));
 
   fireEvent.click(
     await screen.findByRole("button", { name: "Discard upload" }),

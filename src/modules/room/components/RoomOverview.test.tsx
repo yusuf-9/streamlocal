@@ -90,11 +90,10 @@ function setup(snapshot: RoomSnapshot, view: VoiceView | null = voiceView()) {
 
 afterEach(cleanup);
 
-test("explains temporary room lifecycle without repeating the empty-player prompt", () => {
+test("keeps room metadata and duplicate prompts out of the player area", () => {
   setup({ ...baseSnapshot, selfParticipantId: hostId });
-  expect(
-    screen.getByText(/The room closes automatically at the time shown/),
-  ).toBeTruthy();
+  expect(screen.queryByText("Created")).toBeNull();
+  expect(screen.queryByText("Expires")).toBeNull();
   expect(screen.queryByText(/You are hosting this room/)).toBeNull();
 });
 

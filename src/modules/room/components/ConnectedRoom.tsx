@@ -14,6 +14,22 @@ import RoomConfirmation from "./RoomConfirmation";
 import RoomOverview from "./RoomOverview";
 import RoomTerminal from "./RoomTerminal";
 
+const roomDate = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+function timestamp(value: number) {
+  const date = new Date(value);
+  return (
+    <time dateTime={date.toISOString()} title={date.toLocaleString()}>
+      {roomDate.format(date)}
+    </time>
+  );
+}
+
 /**
  * Renders the admitted room. Connection, chat and playback commands stay on
  * the room session. Voice starts after the first snapshot and ends with this
@@ -57,10 +73,7 @@ export default function ConnectedRoom({
     );
   }
 
-  const connectedCount = snapshot
-    ? snapshot.participants.filter(({ status }) => status === "CONNECTED")
-        .length
-    : 0;
+  const room = snapshot?.room ?? admission;
 
   return (
     <main className="room-shell active-room">
@@ -68,7 +81,16 @@ export default function ConnectedRoom({
         <Brand homeLink={false} />
         <div className="room-heading">
           <h1 dir="auto">{snapshot?.room.name ?? "Watch room"}</h1>
-          {snapshot && <small>{connectedCount} connected</small>}
+          <dl className="room-dates">
+            <div>
+              <dt>Created</dt>
+              <dd>{timestamp(room.createdAt)}</dd>
+            </div>
+            <div>
+              <dt>Expires</dt>
+              <dd>{timestamp(room.expiresAt)}</dd>
+            </div>
+          </dl>
         </div>
         <ThemeButton />
         <div className="room-actions">

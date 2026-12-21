@@ -7,7 +7,7 @@ import type { ErrorCode } from "@/shared/contracts/http";
 import type { UploadStart } from "@/shared/contracts/upload";
 import type { RoomConnection } from "./room-connection";
 import FfmpegProcessor from "./ffmpeg-processor";
-import { UploadScheduler } from "./upload-scheduler";
+import { UploadScheduler, type TransferStats } from "./upload-scheduler";
 
 class UploadRequestError extends Error {
   constructor(
@@ -24,7 +24,8 @@ interface Options {
   settings: PublicSettings;
   snapshot: () => RoomSnapshot | null;
   send: RoomConnection["sendUpload"];
-  status: (message: string) => void;
+  status: (message: string, ratio?: number) => void;
+  transferStats?: (stats: TransferStats) => void;
   failed: (message: string) => void;
 }
 
@@ -107,10 +108,12 @@ export class UploadSession {
         failed(
           withReference(
             error instanceof UploadRequestError
-              ? `Upload failed: ${error.message} Retry or discard this video.`
+              ? error.message
               : mediaFailure(
                   error,
-                  "Upload interrupted. Retry or discard this video.",
+                  this.scheduler
+                    ? "Upload interrupted. Retry or discard this video."
+                    : "Video preparation failed. Try again.",
                 ),
             reportError("upload", error),
           ),
@@ -188,7 +191,7 @@ export class UploadSession {
     videoId: string,
   ): Promise<void> {
     const { file, start, settings, send, status } = this.options;
-    status("Loading FFmpeg…");
+    status("Initializing FFmpeg…");
     const processor = (this.processor = new FfmpegProcessor());
     try {
       await mediaStep(
@@ -206,12 +209,7 @@ export class UploadSession {
               audio: start.audioTrack,
               subtitle: start.subtitleTrack,
             },
-            (p) =>
-              status(
-                "Segmenting video · " +
-                  Math.floor(Math.min(1, Math.max(0, p)) * 100) +
-                  "%",
-              ),
+            (p) => status("Segmenting video…", p),
             settings.segmentDurationSeconds,
           ),
         "The processor could not split the video into segments.",
@@ -219,6 +217,7 @@ export class UploadSession {
       if (this.closed) return;
 
       this.scheduler = new UploadScheduler(output, {
+        transferStats: this.options.transferStats,
         origin: location.origin,
         roomId,
         videoId,

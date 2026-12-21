@@ -2,7 +2,7 @@ import { useLayoutEffect, useId, useRef } from "react";
 import Button from "@/common/components/Button";
 
 interface Props {
-  action: "leave" | "terminate" | "discard";
+  action: "leave" | "terminate" | "discard" | "cancelProcessing";
   pending: boolean;
   cancel: () => void;
   confirm: () => void;
@@ -23,10 +23,17 @@ const prompts = {
     cancel: "Cancel",
     accept: "End room for everyone",
   },
+  cancelProcessing: {
+    title: "Cancel processing?",
+    description:
+      "This stops video preparation. You can choose another file afterwards.",
+    cancel: "Keep processing",
+    accept: "Cancel processing",
+  },
   discard: {
     title: "Discard this upload?",
     description:
-      "This will stop the video for everyone and remove uploaded media.",
+      "This stops playback for everyone. It may take several minutes before you can upload another video.",
     cancel: "Keep video",
     accept: "Confirm discard",
   },

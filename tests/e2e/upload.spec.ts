@@ -81,7 +81,7 @@ test("a silent source is stream-copied in the local WASM worker before any R2 PU
   });
   expect(puts).toEqual([]);
   await page.getByRole("button", { name: "Start upload" }).click();
-  await expect(page.getByText("Completed", { exact: true })).toBeVisible({
+  await expect(page.getByText("Uploaded", { exact: true })).toBeVisible({
     timeout: 15000,
   });
   expect(puts).toEqual(["init.mp4", "seg_000.m4s", "playlist.m3u8"]);
@@ -140,7 +140,7 @@ for (const fixture of [
         expect(objects.size).toBe(0);
         return;
       }
-      await expect(page.getByText("Completed", { exact: true })).toBeVisible({
+      await expect(page.getByText("Uploaded", { exact: true })).toBeVisible({
         timeout: 7000,
       });
       if (fixture === "tracks.mkv")
@@ -211,7 +211,9 @@ test("host may back out of discard before aborting a pending upload", async ({
     await expect(page.getByText("Uploading", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Discard upload" }).click();
     await page.getByRole("button", { name: "Confirm discard" }).click();
-    await expect(page.getByText("Discarding", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Removing video…", { exact: true }),
+    ).toBeVisible();
     await expect(page.getByLabel("Choose video")).toHaveCount(0);
   } finally {
     release();
@@ -258,7 +260,7 @@ test("reconciles a lost progress acknowledgement without sending successful obje
     .getByLabel("Choose video")
     .setInputFiles("tests/e2e/fixtures/silent.mp4");
   await page.getByRole("button", { name: "Start upload" }).click();
-  await expect(page.getByText("Completed", { exact: true })).toBeVisible({
+  await expect(page.getByText("Uploaded", { exact: true })).toBeVisible({
     timeout: 12000,
   });
   expect(disconnected).toBe(true);
@@ -587,7 +589,7 @@ test.describe("touch fullscreen", () => {
         .getByLabel("Choose video")
         .setInputFiles("tests/e2e/fixtures/idle.mp4");
       await page.getByRole("button", { name: "Start upload" }).click();
-      await expect(page.getByText("Completed", { exact: true })).toBeVisible({
+      await expect(page.getByText("Uploaded", { exact: true })).toBeVisible({
         timeout: 15000,
       });
       await expect

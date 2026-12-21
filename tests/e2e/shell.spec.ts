@@ -57,6 +57,7 @@ test("public pages are prerendered and hydrate, and the room shell renders clien
   await page.route("**/api/rooms/*/invitation", (route) =>
     route.fulfill({ json: { name: "Movie night" } }),
   );
+  await page.getByRole("button", { name: "Join room" }).click();
   await page.getByLabel("Room invitation").fill(room);
   await page.getByRole("button", { name: "Open invitation" }).click();
   await expect(page).toHaveURL(room);
@@ -215,6 +216,7 @@ test("public copy, metadata and focus follow navigation under reduced motion", a
   await expect(
     page.getByRole("link", { name: "Streamlocal", exact: true }),
   ).toHaveCSS("outline-style", "solid");
+  await page.getByRole("button", { name: "Join room" }).click();
   await expect(page.getByRole("button", { name: "Open invitation" })).toHaveCSS(
     "transition-duration",
     "0s",
@@ -249,14 +251,16 @@ test("landing adapts the reference composition across screen sizes and themes", 
     "background-color",
     "rgb(16, 23, 19)",
   );
-  await expect(page.locator(".landing-entry")).toHaveCSS(
-    "grid-template-columns",
-    "554px 554px",
+  const story = page.locator(".landing-story");
+  const entry = page.locator(".landing-entry");
+  const desktopStory = (await story.boundingBox())!;
+  expect((await entry.boundingBox())!.x).toBeGreaterThanOrEqual(
+    desktopStory.x + desktopStory.width,
   );
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator(".landing-entry")).toHaveCSS(
-    "grid-template-columns",
-    "340px",
+  const mobileStory = (await story.boundingBox())!;
+  expect((await entry.boundingBox())!.y).toBeGreaterThanOrEqual(
+    mobileStory.y + mobileStory.height,
   );
   await page
     .getByRole("button", { name: "Theme: System. Switch to light" })

@@ -18,7 +18,11 @@ import {
   membershipResponseSchema,
   type AdmissionResponse,
 } from "../../src/shared/contracts/http";
-import { membershipPath, socketPath } from "../../src/shared/contracts/paths";
+import {
+  invitationPath,
+  membershipPath,
+  socketPath,
+} from "../../src/shared/contracts/paths";
 import {
   parseServerFrame,
   type ServerMessage,
@@ -43,6 +47,22 @@ function admit(
     }),
   });
 }
+
+test("invitations expose only the active room name without caching membership data", async () => {
+  const host = admissionResponseSchema.parse(
+    await (await admit("Host")).json(),
+  );
+  const response = await exports.default.fetch(
+    origin + invitationPath(host.roomId),
+  );
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect(await response.json()).toEqual({ name: "Movie night" });
+  const missing = await exports.default.fetch(
+    origin + invitationPath(crypto.randomUUID()),
+  );
+  expect(missing.status).toBe(404);
+});
 
 test("creates a disconnected host and reserves Unicode names atomically", async () => {
   const response = await admit("  Straße  ");

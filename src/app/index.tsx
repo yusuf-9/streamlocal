@@ -26,8 +26,19 @@ function Notifications() {
     document.addEventListener("fullscreenchange", update);
     return () => document.removeEventListener("fullscreenchange", update);
   }, []);
+  const playerOffset = {
+    bottom: "calc(96px + env(safe-area-inset-bottom, 0px))",
+  };
   return target ? (
-    createPortal(<Toaster position="top-center" richColors />, target)
+    createPortal(
+      <Toaster
+        position="bottom-center"
+        offset={playerOffset}
+        mobileOffset={playerOffset}
+        richColors
+      />,
+      target,
+    )
   ) : (
     <Toaster position="bottom-center" richColors />
   );

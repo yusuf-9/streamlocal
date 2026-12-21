@@ -79,7 +79,7 @@ test("reports the server error code when upload start is rejected", async () => 
     session.resume();
     await vi.waitFor(() =>
       expect(failed).toHaveBeenCalledWith(
-        "Upload failed: You do not have permission to do this. Retry or discard this video.",
+        "You do not have permission to do this.",
       ),
     );
     expect(warn).toHaveBeenCalledWith("Video upload failed.", "FORBIDDEN");
@@ -107,7 +107,7 @@ test("reports an unexpected failure without exposing its details", async () => {
     session.resume();
     await vi.waitFor(() =>
       expect(failed).toHaveBeenCalledWith(
-        "Upload interrupted. Retry or discard this video.",
+        "Video preparation failed. Try again.",
       ),
     );
     expect(error).toHaveBeenCalledWith(

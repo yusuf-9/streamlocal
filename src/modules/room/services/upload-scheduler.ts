@@ -8,7 +8,15 @@ import {
 } from "@/shared/contracts/upload";
 import type { SegmentedOutput } from "./ffmpeg-processor";
 
+export interface TransferStats {
+  sent: number;
+  total: number;
+  bytesPerSecond?: number;
+}
+
 interface Options {
+  transferStats?: (stats: TransferStats) => void;
+  now?: () => number;
   roomId: string;
   videoId: string;
   origin: string;
@@ -50,6 +58,10 @@ export class UploadScheduler {
   private readonly files: Map<string, Blob>;
   private readonly successful = new Set<string>();
   private readonly grants = new Map<number, Promise<Grants>>();
+  private sent = 0;
+  private readonly total: number;
+  private attemptStart = 0;
+  private attemptBytes = 0;
   private published = 0;
   private reported = 0;
   private lastPlaylistAt = 0;
@@ -60,6 +72,7 @@ export class UploadScheduler {
     private readonly options: Options,
   ) {
     this.files = new Map(output.files.map((f) => [f.name, f.body]));
+    this.total = output.files.reduce((sum, file) => sum + file.body.size, 0);
     this.wait =
       options.wait ??
       ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
@@ -87,6 +100,9 @@ export class UploadScheduler {
    */
   async run(signal: AbortSignal) {
     this.grants.clear();
+    this.attemptStart = this.options.now?.() ?? performance.now();
+    this.attemptBytes = this.sent;
+    this.options.transferStats?.({ sent: this.sent, total: this.total });
     const { init, subtitle, segments } = this.manifest;
     await this.upload(init, 0, signal);
     if (subtitle) await this.upload(subtitle, 0, signal);
@@ -123,6 +139,18 @@ export class UploadScheduler {
     if (!body) throw new MediaFailure("A prepared video segment is missing.");
     await this.transfer(name, body, index, signal);
     this.successful.add(name);
+    // Count each accepted media object once. Playlist replacements and
+    // retries are network overhead, outside the prepared media total.
+    this.sent += body.size;
+    const elapsed =
+      ((this.options.now?.() ?? performance.now()) - this.attemptStart) / 1000;
+    const bytesPerSecond =
+      elapsed >= 2 ? (this.sent - this.attemptBytes) / elapsed : undefined;
+    this.options.transferStats?.({
+      sent: this.sent,
+      total: this.total,
+      bytesPerSecond,
+    });
   }
 
   private async transfer(

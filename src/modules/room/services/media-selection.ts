@@ -249,10 +249,11 @@ export function uploadMetadata(
     (selection.subtitle !== null && !track("subtitle", selection.subtitle))
   )
     throw new MediaFailure("Select supported tracks.");
-  const size = /\b([1-9]\d*)x(\d+)\b/.exec(video.info);
-  const fps = /(\d+(?:\.\d+)?) (?:fps|tbr)/.exec(video.info);
-  const duration = /Duration: (\d+):(\d+):([\d.]+)/.exec(lines.join("\n"));
-  if (!size || !fps || !duration)
+  const dimensions = trackDimensions(
+    video,
+    lines.join("\n").match(/Duration: ([\d:.]+)/)?.[1] ?? "",
+  );
+  if (!dimensions)
     throw new MediaFailure(
       "The video size, speed or duration could not be read.",
     );
@@ -285,6 +286,29 @@ export function uploadMetadata(
     startId: crypto.randomUUID(),
     filename: file.name,
     fileSizeBytes: file.size,
+    ...dimensions,
+    videoCodec,
+    audioCodec,
+    hasSubtitles: selection.subtitle !== null,
+    videoTrack: selection.video,
+    audioTrack: selection.audio,
+    subtitleTrack: selection.subtitle,
+  };
+}
+
+/**
+ * Reads the same dimensions for the track preview and the upload request.
+ * Missing metadata stays unavailable until the host selects a valid track.
+ */
+export function trackDimensions(
+  video: ProbeStream | undefined,
+  durationText: string,
+) {
+  const size = /\b([1-9]\d*)x(\d+)\b/.exec(video?.info ?? "");
+  const fps = /(\d+(?:\.\d+)?) (?:fps|tbr)/.exec(video?.info ?? "");
+  const duration = /(\d+):(\d+):([\d.]+)/.exec(durationText);
+  if (!size || !fps || !duration) return null;
+  return {
     width: Number(size[1]),
     height: Number(size[2]),
     frameRate: Number(fps[1]),
@@ -292,11 +316,5 @@ export function uploadMetadata(
       Number(duration[1]) * 3600 +
       Number(duration[2]) * 60 +
       Number(duration[3]),
-    videoCodec,
-    audioCodec,
-    hasSubtitles: selection.subtitle !== null,
-    videoTrack: selection.video,
-    audioTrack: selection.audio,
-    subtitleTrack: selection.subtitle,
   };
 }

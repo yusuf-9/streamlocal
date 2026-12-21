@@ -26,7 +26,7 @@ export default class FfmpegProcessor {
   }
   private session: FFmpegClass | null = null;
 
-  public async load(): Promise<void> {
+  public async load(initializing?: () => void): Promise<void> {
     if (this.session) return;
     if (!globalThis.WebAssembly || !globalThis.Worker) {
       throw new MediaFailure("This browser lacks WebAssembly or Web Workers.");
@@ -48,6 +48,7 @@ export default class FfmpegProcessor {
       : response.body;
     const binary = await new Response(bytes).blob();
     if (this.closed) throw new Error("Cancelled");
+    initializing?.();
     const wasmURL = URL.createObjectURL(binary);
     try {
       await ffmpeg.load({

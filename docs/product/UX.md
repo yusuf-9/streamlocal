@@ -20,19 +20,19 @@ Desktop: top bar across the room; main video area on the left; participant list 
 
 - Top bar: copy invitation, microphone toggle, leave, host-only termination control.
 - Main area: player, host upload interface, upload progress and expandable technical metadata.
-- Room information popover: creation and expiration timestamps.
+- Show creation and expiration timestamps beneath the room name in the header.
 - Mobile: player above tabs for participants and chat; support portrait and landscape. Participants is first and selected by default. Chat tab shows unread count while inactive.
 
 ## 3. Video selection and upload
 
 1. Empty player offers drag-and-drop and file picker to the host.
-2. Inspect and validate file before upload; show specific compatibility errors.
+2. Keep the picker visible and disabled during FFmpeg download, initialization and metadata inspection. Show status beneath it and allow retry after inspection failures.
 3. Display file metadata and track selection controls even when only one track exists. Select one video, one audio if present (cannot intentionally omit audio), and optionally one embedded subtitle. Files without audio are accepted; files without video are rejected.
-4. Host explicitly confirms with Start upload.
-5. Processing and uploading begin; progress and available duration are visible to everyone.
+4. The host can remove the local file or confirm with Start upload. Offer Cancel processing while preparing the file and Discard upload once transfer starts. Both require confirmation.
+5. Show preparation and upload progress separately from playable duration. The uploader sees acknowledged bytes and estimated transfer speed and time remaining when available. Show everyone when playback will start.
 6. Playback starts automatically when sufficient media is available, subject to browser autoplay restrictions.
 
-Viewers see a waiting state until playback is available. Progress remains visible below the player during playback. Only the host sees upload, retry and discard controls when applicable. Discard requires confirmation. Chat and voice remain usable throughout processing and upload. Warn host that closing, refreshing or backgrounding the page may interrupt upload.
+Viewers see a waiting state until playback is available. During playback, show progress in a compact strip with expandable technical information. On completion, show a file summary and notify the host once. Only the host sees upload, retry and discard controls when applicable. Discard requires confirmation. Chat and voice remain usable throughout processing and upload. Warn host that closing, refreshing or backgrounding the page may interrupt upload.
 
 Player controls: play/pause, seek, current position and available duration, volume/mute, fullscreen, subtitle toggle where available. Controls hide after pointer or touch idle during playback, including inline playback on touch devices, and reappear on interaction. Viewer-only Sync with host control belongs in the player. Host playback commands propagate globally; viewer commands are local. Keyboard shortcuts for playback, seek, volume, mute and fullscreen must not interfere with chat typing. No speed, quality, picture-in-picture or download controls. Show filename, duration, resolution, video/audio codecs, original size, upload status/progress and available duration; technical details may be expanded.
 

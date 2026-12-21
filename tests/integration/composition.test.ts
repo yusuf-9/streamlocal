@@ -178,11 +178,12 @@ test("missing provider credentials fail independently of admission and membershi
   expect((await check()).status).toBe(200);
 });
 
-test("the production Room prototype has only the original platform and RPC methods", () => {
+test("the production Room prototype has only the approved platform and RPC methods", () => {
   expect(Object.getOwnPropertyNames(Room.prototype).sort()).toEqual(
     [
       "constructor",
       "create",
+      "invitation",
       "join",
       "checkMembership",
       "authorizeMedia",

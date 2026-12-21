@@ -18,17 +18,8 @@ interface Props {
   sendChat: (body: string, clientMessageId?: string) => void;
 }
 
-function timestamp(value: number) {
-  return (
-    <time dateTime={new Date(value).toISOString()}>
-      {new Date(value).toLocaleString()}
-    </time>
-  );
-}
-
 /**
- * Displays the server's room dates and reserved membership. Host status is
- * derived from the authoritative pointer and ordered ahead of admission time.
+ * Arranges the player, upload panel and participant sidebar.
  */
 export default function RoomOverview({
   snapshot,
@@ -40,7 +31,6 @@ export default function RoomOverview({
   sendChat,
   voice,
 }: Props) {
-  const { room } = snapshot;
   const [now, tick] = useState(Date.now);
   const active = snapshot.playback.status !== "IDLE";
 
@@ -61,22 +51,6 @@ export default function RoomOverview({
         >
           {active ? video : null}
           {upload}
-        </div>
-        <div className="room-lifecycle">
-          <dl className="room-dates">
-            <div>
-              <dt>Created</dt>
-              <dd>{timestamp(room.createdAt)}</dd>
-            </div>
-            <div>
-              <dt>Expires</dt>
-              <dd>{timestamp(room.expiresAt)}</dd>
-            </div>
-          </dl>
-          <p>
-            The room closes automatically at the time shown above, even when it
-            is empty. The host can also end it early.
-          </p>
         </div>
       </div>
       <div>
