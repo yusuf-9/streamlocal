@@ -106,13 +106,13 @@
         {
           "binding": "CLIENT_ERRORS",
           "database_name": "streamlocal-errors-production",
-          "database_id": "b38444a8-3bc3-4259-87f8-e251bccfc1b9",
+          "database_id": "37044f2b-5acd-41fd-9ba8-626582ac2d48",
         },
       ],
       "vars": {
         "APP_SETTINGS": {
           "APP_ENV": "production",
-          "TURNSTILE_SITE_KEY": "0x4AAAAAAGwbCUMviuVDIsFF",
+          "TURNSTILE_SITE_KEY": "0x4AAAAAAG6xiepoB_FKK68s",
         },
       },
       "durable_objects": {
