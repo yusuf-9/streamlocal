@@ -97,7 +97,7 @@ npm run format:check
 
 ## Self-hosting
 
-Streamlocal deploys as a single Worker with Cloudflare-managed services. Keep local and production credentials and resources separate.
+Streamlocal deploys as a single Worker with Cloudflare-managed services. For production storage and Turnstile provisioning, see the [Terraform setup](infrastructure/README.md) before creating resources manually. Keep local and production credentials and resources separate.
 
 ### 1. Configure the Worker
 

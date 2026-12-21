@@ -4,7 +4,7 @@ Decisions 149–153. This specification supersedes earlier CI/CD requirements.
 
 ## Provisioning and environments
 
-Maintain local development and production only. Manually provision Cloudflare Realtime SFU application, TURN service, private R2 bucket and Turnstile widget. Manually configure R2 CORS to allow the intended application origins and required methods and headers. Configure Worker bindings, SQLite Durable Object migrations, static assets and non-sensitive variables in `wrangler.jsonc`. No Terraform, Pulumi, automated provisioning or setup wizard.
+Maintain local development and production only. Provision Cloudflare Realtime SFU application, TURN service, private R2 bucket and Turnstile widget. Configure R2 CORS to allow the intended application origins and required methods and headers. Configure Worker bindings, SQLite Durable Object migrations, static assets and non-sensitive variables in `wrangler.jsonc`. Manual provisioning and Terraform are supported under [ADR 0008](../adr/0008-terraform-provisioning.md). Keep Terraform state in a separate private R2 bucket and review the plan before applying. No Pulumi or setup wizard.
 
 Use separate local and production credentials. Store local secrets in gitignored `.dev.vars`; provide `.dev.vars.example` with placeholders. Configure production secrets with `wrangler secret put`. Never expose infrastructure credentials in client configuration. Deploy manually with `wrangler deploy` (or the npm deploy script). No GitHub Actions or CI/CD pipeline in V1.
 

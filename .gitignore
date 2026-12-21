@@ -11,3 +11,24 @@ playwright-report/
 test-results/
 output.mkv
 .env.production
+
+# Terraform local data, state, saved plans and crash logs
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+tfplan.*
+crash.log
+crash.*.log
+
+# Local Terraform inputs and credentials. Commit .terraform.lock.hcl.
+*.tfvars
+*.tfvars.json
+*.tfbackend
+backend.hcl
+.terraformrc
+terraform.rc
+credentials.tfrc.json
+.env.terraform
+.env.terraform.local
