@@ -2,6 +2,8 @@
 
 Streamlocal is an open-source watch party for local video. Create a temporary room, share the invite link, and watch together in sync with voice and text chat. Only the host needs the video file. Their browser prepares it for streaming without re-encoding, so everyone sees the original picture and sound quality. No accounts or installs are required.
 
+[Live demo](https://streamlocal.yusufahmed.site/)
+
 [Get started](#getting-started) · [Capabilities](#capabilities) · [Architecture](#architecture) · [Terraform](#automated-infrastructure) · [Self-hosting](#self-hosting)
 
 ![Streamlocal watch party with two participants paused at the same timestamp, voice connected and chat open](docs/images/product-demo.png)
