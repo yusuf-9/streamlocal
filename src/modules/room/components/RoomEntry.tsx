@@ -1,3 +1,4 @@
+import { LoaderCircle } from "lucide-react";
 import { Link } from "react-router";
 import AdmissionForm from "@/common/components/AdmissionForm";
 import Brand from "@/common/components/Brand";
@@ -8,8 +9,21 @@ import ConnectedRoom from "./ConnectedRoom";
 import RoomUnavailable from "./RoomUnavailable";
 
 /**
- * Presents stored-session checking, the join form, or the admitted room.
- * Admission lookup and membership revalidation stay in the entry hook.
+ * Announces a pending room-entry operation with a visible spinner.
+ */
+function LoadingStatus({ label }: { label: string }) {
+  return (
+    <p className="loading-status" role="status">
+      <LoaderCircle className="media-spinner" size={24} aria-hidden="true" />
+      <span>{label}</span>
+    </p>
+  );
+}
+
+/**
+ * Presents stored-session checking, room information loading, the join form,
+ * unavailable state or admitted room. Admission lookup, invitation loading and
+ * membership revalidation stay in the entry hook.
  */
 export default function RoomEntry({
   roomId,
@@ -25,7 +39,7 @@ export default function RoomEntry({
     return (
       <main className="room-shell">
         <ThemeButton />
-        <p role="status">Reconnecting to the room…</p>
+        <LoadingStatus label="Reconnecting to the room…" />
       </main>
     );
 
@@ -48,7 +62,9 @@ export default function RoomEntry({
         <Link to="/" className="join-back">
           ← Home
         </Link>
-        {entry.unavailable ? (
+        {entry.kind === "loading" ? (
+          <LoadingStatus label="Loading room…" />
+        ) : entry.unavailable ? (
           <RoomUnavailable text="The room could not be found or has already closed." />
         ) : (
           <>

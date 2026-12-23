@@ -94,16 +94,21 @@ function connectionState(
 type MembershipResult = Awaited<
   ReturnType<AppDependencies["roomsApi"]["verifyMembership"]>
 >;
+type InvitationResult = Awaited<
+  ReturnType<AppDependencies["roomsApi"]["invitation"]>
+>;
 const acceptedMembership: MembershipResult = [{ roomId, participantId }, null];
 
 function setup({
   stored = true,
   membership = Promise.resolve(acceptedMembership),
   connection = "connecting",
+  invitation = Promise.resolve([null, "UNAVAILABLE"]),
 }: {
   stored?: boolean;
   membership?: ReturnType<AppDependencies["roomsApi"]["verifyMembership"]>;
   connection?: ReturnType<typeof useRoomConnection>["state"];
+  invitation?: ReturnType<AppDependencies["roomsApi"]["invitation"]>;
 } = {}) {
   vi.mocked(useRoomConnection).mockReturnValue(connectionState(connection));
   const storage = fixtureStorage();
@@ -113,7 +118,9 @@ function setup({
     AppDependencies["roomsApi"]["verifyMembership"]
   >(() => membership);
   const roomsApi = {
-    invitation: async () => [null, "UNAVAILABLE"],
+    invitation: vi.fn<AppDependencies["roomsApi"]["invitation"]>(
+      () => invitation,
+    ),
     verifyMembership,
   } as unknown as AppDependencies["roomsApi"];
   const dependencies: AppDependencies = {
@@ -157,13 +164,69 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-test("shows the join form without revalidation when no admission is stored", () => {
-  const { verifyMembership } = setup({ stored: false });
+test("shows a spinner while room information is fetched before the join form", async () => {
+  let resolveInvitation: (result: InvitationResult) => void = () => {};
+  const invitation = new Promise<InvitationResult>((resolve) => {
+    resolveInvitation = resolve;
+  });
+  const { verifyMembership } = setup({ stored: false, invitation });
+
+  expect(screen.getByRole("status").textContent).toBe("Loading room…");
+  expect(document.querySelector(".media-spinner")).toBeTruthy();
+  expect(
+    screen.queryByRole("heading", { name: "Join a watch room" }),
+  ).toBeNull();
+  expect(screen.queryByRole("button", { name: "Join room" })).toBeNull();
+  expect(screen.queryByText("Room unavailable")).toBeNull();
+
+  resolveInvitation([{ name: "Movie night" }, null]);
 
   expect(
-    screen.getByRole("heading", { name: "Join a watch room" }),
+    await screen.findByRole("heading", { name: "Movie night" }),
   ).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Join room" })).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
   expect(verifyMembership).not.toHaveBeenCalled();
+});
+
+test("shows the unavailable state after loading instead of the join form", async () => {
+  let resolveInvitation: (result: InvitationResult) => void = () => {};
+  const invitation = new Promise<InvitationResult>((resolve) => {
+    resolveInvitation = resolve;
+  });
+  setup({ stored: false, invitation });
+
+  expect(screen.getByRole("status").textContent).toBe("Loading room…");
+  expect(screen.queryByRole("button", { name: "Join room" })).toBeNull();
+
+  resolveInvitation([null, "ROOM_UNAVAILABLE"]);
+
+  expect(
+    await screen.findByRole("heading", { name: "Room unavailable" }),
+  ).toBeTruthy();
+  expect(
+    screen.queryByRole("heading", { name: "Join a watch room" }),
+  ).toBeNull();
+  expect(screen.queryByRole("button", { name: "Join room" })).toBeNull();
+});
+
+test("settles to the join form when room information cannot be fetched", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    setup({
+      stored: false,
+      invitation: Promise.reject(new Error("offline")),
+    });
+
+    expect(screen.getByRole("status").textContent).toBe("Loading room…");
+    expect(
+      await screen.findByRole("heading", { name: "Join a watch room" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Join room" })).toBeTruthy();
+    expect(warn).toHaveBeenCalledWith("Room title unavailable.");
+  } finally {
+    warn.mockRestore();
+  }
 });
 
 test("revalidates a stored admission and reconnects automatically", async () => {

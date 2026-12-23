@@ -500,6 +500,19 @@ html [data-sonner-toaster][data-sonner-theme] {
   color: var(--muted);
 }
 
+.loading-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--muted);
+}
+
+.join-card .loading-status {
+  min-height: 260px;
+  margin-top: 26px;
+}
+
 .join-card .eyebrow {
   margin: 26px 0 0;
 }

@@ -6,15 +6,19 @@ import type { AdmissionResponse } from "@/shared/contracts/http";
 export const REJOIN_REJECTED_NOTICE =
   "Your previous room session could not be restored. Join again to continue.";
 
+const INVITATION_TIMEOUT_MS = 15_000;
+
 export type RoomEntryState =
   | { kind: "checking"; admission: Readonly<AdmissionResponse> }
+  | { kind: "loading"; notice: string | null }
   | { kind: "admitted"; admission: Readonly<AdmissionResponse> }
   | { kind: "join"; unavailable: boolean; notice: string | null };
 
 /**
- * Binds stored-session revalidation to room-entry presentation. Checking,
- * join and unavailable views stay in React. Unmount aborts membership
- * revalidation so a stale response cannot change the route.
+ * Binds stored-session revalidation and invitation lookup to room-entry
+ * presentation. Checking, loading, join, unavailable and admitted views stay
+ * in React. Unmount aborts pending revalidation and invitation requests so a
+ * stale response cannot change the route or leave a permanent spinner.
  */
 export function useRoomEntry(roomId: string): {
   roomName?: string;
@@ -37,12 +41,13 @@ export function useRoomEntry(roomId: string): {
     const stored = service.storedAdmission(roomId);
     return stored
       ? { kind: "checking", admission: stored }
-      : { kind: "join", unavailable: false, notice: null };
+      : { kind: "loading", notice: null };
   });
 
   useEffect(() => {
     if (entry.kind !== "checking") return;
     let active = true;
+    const admission = entry.admission;
     void service
       .revalidateStoredAdmission(roomId)
       .then((result) => {
@@ -52,24 +57,20 @@ export function useRoomEntry(roomId: string): {
           return;
         }
         if (result.kind === "rejected") {
-          setEntry({
-            kind: "join",
-            unavailable: false,
-            notice: REJOIN_REJECTED_NOTICE,
-          });
+          setEntry({ kind: "loading", notice: REJOIN_REJECTED_NOTICE });
           return;
         }
         if (result.kind === "unavailable") {
           setEntry({ kind: "join", unavailable: true, notice: null });
           return;
         }
-        setEntry({ kind: "join", unavailable: false, notice: null });
+        setEntry({ kind: "loading", notice: null });
       })
       .catch((error: unknown) => {
         if (!active) return;
         void error;
         console.warn("Room session could not be revalidated.");
-        setEntry({ kind: "admitted", admission: entry.admission });
+        setEntry({ kind: "admitted", admission });
       });
     return () => {
       active = false;
@@ -79,18 +80,28 @@ export function useRoomEntry(roomId: string): {
 
   const [roomName, setRoomName] = useState<string>();
   useEffect(() => {
-    if (entry.kind !== "join" || entry.unavailable) return;
+    if (entry.kind !== "loading") return;
+    const notice = entry.notice;
     const controller = new AbortController();
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(INVITATION_TIMEOUT_MS),
+    ]);
     void roomsApi
-      .invitation(roomId, controller.signal)
+      .invitation(roomId, signal)
       .then(([invitation, error]) => {
         if (controller.signal.aborted) return;
         if (invitation) setRoomName(invitation.name);
-        if (error === "ROOM_UNAVAILABLE")
+        if (error === "ROOM_UNAVAILABLE") {
           setEntry({ kind: "join", unavailable: true, notice: null });
+          return;
+        }
+        setEntry({ kind: "join", unavailable: false, notice });
       })
       .catch(() => {
-        if (!controller.signal.aborted) console.warn("Room title unavailable.");
+        if (controller.signal.aborted) return;
+        console.warn("Room title unavailable.");
+        setEntry({ kind: "join", unavailable: false, notice });
       });
     return () => controller.abort();
   }, [entry, roomId, roomsApi]);
@@ -105,11 +116,7 @@ export function useRoomEntry(roomId: string): {
 
   const handleUnavailable = useCallback(() => {
     service.rejectUnavailableSession(roomId);
-    setEntry({
-      kind: "join",
-      unavailable: false,
-      notice: REJOIN_REJECTED_NOTICE,
-    });
+    setEntry({ kind: "loading", notice: REJOIN_REJECTED_NOTICE });
   }, [roomId, service]);
 
   return { roomName, entry, admit, showUnavailable, handleUnavailable };
