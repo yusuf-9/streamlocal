@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Toaster } from "sonner";
-import { Link, Route, Routes } from "react-router";
+import { Route, Routes } from "react-router";
 import { ROOM_ROUTE } from "@/shared/contracts/paths";
 import type { PublicSettings } from "@/shared/config/settings";
 import AppVersion from "@/common/components/AppVersion";
@@ -58,7 +58,7 @@ export default function App({
       <Routes>
         <Route element={<PublicLayout />}>
           <Route
-            index
+            path="*"
             element={<Landing siteKey={settings.turnstileSiteKey} />}
           />
           <Route path="about" element={<About settings={settings} />} />
@@ -67,15 +67,6 @@ export default function App({
         </Route>
         <Route path={ROOM_ROUTE} element={<Room settings={settings} />} />
         <Route path="/room" element={<Room settings={settings} />} />
-        <Route
-          path="*"
-          element={
-            <main className="room-shell">
-              <h1>Page unavailable</h1>
-              <Link to="/">Back to Streamlocal</Link>
-            </main>
-          }
-        />
       </Routes>
       <AppVersion />
     </ThemeProvider>

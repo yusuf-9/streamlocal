@@ -205,16 +205,30 @@ export async function publicResponse(
     return response;
   }
   const response = await assets.fetch(request);
-  if (
-    developmentFallback &&
-    response.status === 404 &&
-    Object.hasOwn(publicPages, path.replace(/\/$/, "") || "/")
-  ) {
+  if (response.status !== 404) return response;
+  if (Object.hasOwn(publicPages, path.replace(/\/$/, "") || "/")) {
+    if (!developmentFallback) return response;
     return assets.fetch(
       new Request(new URL("/index.html", request.url), {
         method: request.method,
       }),
     );
   }
-  return response;
+  if (
+    (request.method !== "GET" && request.method !== "HEAD") ||
+    !request.headers.get("Accept")?.includes("text/html") ||
+    path.startsWith("/assets/") ||
+    /\.[^/]+$/.test(path)
+  ) {
+    return response;
+  }
+
+  // Mount the wildcard route in an empty root. Production index.html
+  // contains the prerendered homepage and would cause a hydration mismatch.
+  const entry = developmentFallback ? "/index.html" : ROOM_SHELL_ASSET;
+  const shell = await assets.fetch(
+    new Request(new URL(entry, request.url), { method: request.method }),
+  );
+  if (shell.status !== 200) return response;
+  return new Response(shell.body, { status: 404, headers: shell.headers });
 }
