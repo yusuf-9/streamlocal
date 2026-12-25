@@ -54,6 +54,6 @@ Define the application defaults under top-level `vars.APP_SETTINGS` in `wrangler
 
 Decision 147's CI workflow, PR checks and automatic production deployment are replaced by local hooks and manual deployment. No change to automated test coverage or milestone acceptance testing.
 
-## Client error storage (OQ-19)
+## Diagnostics storage (OQ-19, OQ-21)
 
-Provision separate D1 databases and apply [the migrations](../../migrations/) before deploying each environment. Bind each as `CLIENT_ERRORS`. The hourly cron removes reports at least 30 days old. See [the setup and lookup instructions](../../README.md#client-error-reports).
+Provision separate D1 databases and apply [the migrations](../../migrations/) before deploying each environment. Bind each as `CLIENT_ERRORS`. The hourly cron removes errors and bug reports at least 30 days old. Daily counters remain indefinitely. See [the setup and lookup instructions](../../README.md#client-error-reports).

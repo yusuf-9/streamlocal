@@ -73,3 +73,9 @@ Require confirmation before host leaves, host terminates room, or host discards 
 ## 8. Deferred details
 
 Final visual styling, exact responsive breakpoints, dimensions, typography, component implementation, shortcut key mappings, toast durations, input maximum height and exact error copy remain unspecified. Browser autoplay handling and media compatibility mechanisms require technical design. No additional product decisions are implied by this document.
+
+## Usage and support (OQ-21)
+
+After the landing page loads, show Rooms created, Videos played and Users joined under the hero. Show real zeroes and omit the group if totals are unavailable. The counts start at rollout and include repeat admissions, excluding reconnects.
+
+Offer Report a bug in the public footer, at room entry and in the room header. The dialog asks what went wrong and offers an optional error reference. Prefill it when opened alongside admission error feedback. Explain the context collected and warn against private details. Preserve an unsuccessful draft for retry until dismissed. Confirm storage with a selectable reference. Routine rejections, permission denials, cancellations and recovered retries receive no automatic support reference.

@@ -1,0 +1,40 @@
+import { expect, test } from "@playwright/test";
+
+test("landing totals show real zeroes and disappear on failure", async ({
+  page,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.route("**/*", (route) =>
+    route
+      .request()
+      .url()
+      .startsWith(baseURL + "/")
+      ? route.continue()
+      : route.abort(),
+  );
+  const path = "**/api/metrics";
+  await page.route(path, (route) =>
+    route.fulfill({
+      json: { roomsCreated: 0, videosPlayed: 12, usersJoined: 1234 },
+    }),
+  );
+  await page.goto("/");
+  const stats = page.getByRole("region", { name: "Streamlocal totals" });
+  await expect(stats).toBeVisible();
+  await expect(stats.locator("dt")).toHaveText([
+    "Rooms created",
+    "Videos played",
+    "Users joined",
+  ]);
+  await expect(stats.locator("dd")).toHaveText(["0", "12", "1,234"]);
+  expect(await stats.evaluate((node) => node.scrollWidth)).toBeLessThanOrEqual(
+    360,
+  );
+  await page.route(path, (route) => route.fulfill({ status: 503 }));
+  const failure = page.waitForResponse(path);
+  await page.reload();
+  expect((await failure).status()).toBe(503);
+  await expect(stats).toBeHidden();
+  await expect(page.getByRole("button", { name: "New room" })).toBeVisible();
+});

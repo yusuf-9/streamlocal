@@ -1,7 +1,9 @@
 import {
+  isActionableFailure,
   rawErrorSchema,
   type ClientError,
 } from "@/shared/contracts/client-errors";
+import { diagnosticContext } from "./diagnostics";
 import type { FetchAdapter } from "./fetch";
 
 type Operation = ClientError["operation"];
@@ -51,30 +53,20 @@ export class ErrorReportingService {
   /**
    * Project provider fields before passing the report to any transport.
    */
-  report(operation: Operation, error?: unknown, httpStatus?: number): string {
+  report(
+    operation: Operation,
+    error?: unknown,
+    httpStatus?: number,
+  ): string | undefined {
+    const rawError = snapshot(error);
+    if (!isActionableFailure(operation, rawError)) return undefined;
     const id = this.randomId();
-    const ua = this.agent;
-    const browser = /Edg/.test(ua)
-      ? "Edge"
-      : /Chrome|CriOS/.test(ua)
-        ? "Chrome"
-        : /Firefox|FxiOS/.test(ua)
-          ? "Firefox"
-          : /Safari/.test(ua)
-            ? "Safari"
-            : "other";
-    const platform = /iPhone|iPad|iPod/.test(ua)
-      ? "iOS"
-      : /Android/.test(ua)
-        ? "Android"
-        : "other";
     void this.http.sendError({
       id,
       operation,
-      browser,
-      platform,
+      ...diagnosticContext(this.agent),
       httpStatus,
-      rawError: snapshot(error),
+      rawError,
     });
     return id;
   }

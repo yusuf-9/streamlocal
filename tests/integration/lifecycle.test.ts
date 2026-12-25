@@ -11,6 +11,7 @@ import { CleanupRepository } from "../../worker/core/rooms/cleanup-repository";
 import Config from "../../worker/core/config";
 import * as r2 from "../../worker/services/r2-signer";
 import { expect, test, vi } from "vitest";
+import { applyMigrations } from "./migrations";
 import { NOW, FIXTURE_SECRET } from "./worker";
 import { SessionService } from "../../worker/core/auth";
 import {
@@ -652,6 +653,94 @@ async function prepareGrant() {
   };
   return { admission, host, viewerAdmission, viewer, stub, videoId, manifest };
 }
+
+test("metrics count a replacement once and exclude retries, failed joins and reconnects", async () => {
+  await applyMigrations();
+  const { host, viewer, viewerAdmission, manifest } = await prepareGrant();
+  viewer.socket.close();
+  await expect
+    .poll(() => host.frames.at(-1)?.type)
+    .toBe("participant.disconnected");
+  const returned = await connect(viewerAdmission);
+  try {
+    expect((await admit("Host", viewerAdmission.roomId)).status).toBe(409);
+    let videoId = manifest.videoId;
+    for (const videosPlayed of [1, 2]) {
+      if (videosPlayed === 2) {
+        await sendUpload(host, "upload.discard", { videoId });
+        const next = await sendUpload(host, "upload.start", uploadStart());
+        if (next?.type !== "upload.started") throw new Error("Missing start");
+        videoId = next.payload.video.id;
+      }
+      await sendUpload(host, "upload.authorize", { ...manifest, videoId });
+      const progress = {
+        videoId,
+        uploadedSegments: 1,
+        availableDurationSeconds: 72,
+        interrupted: false,
+      };
+      for (let attempt = 0; attempt < 2; attempt++)
+        expect(
+          await sendUpload(host, "upload.progress", progress),
+        ).toMatchObject({
+          type: "upload.progress.accepted",
+        });
+      const position = { videoId, positionSeconds: 1 };
+      expect(await sendUpload(host, "playback.pause", position)).toMatchObject({
+        type: "playback.updated",
+        payload: { status: "PAUSED" },
+      });
+      expect(await sendUpload(host, "playback.play", position)).toMatchObject({
+        type: "playback.updated",
+        payload: { status: "PLAYING" },
+      });
+      await expect
+        .poll(async () =>
+          (await exports.default.fetch(origin + "/api/metrics")).json(),
+        )
+        .toEqual({ roomsCreated: 1, videosPlayed, usersJoined: 2 });
+    }
+  } finally {
+    host.socket.close();
+    returned.socket.close();
+  }
+});
+
+test("playback still commits and replies when metrics storage is unavailable", async () => {
+  await env.CLIENT_ERRORS.exec("DROP TABLE IF EXISTS daily_metrics");
+  const { host, viewer, manifest } = await prepareGrant();
+  try {
+    await sendUpload(host, "upload.authorize", manifest);
+    const progress = {
+      videoId: manifest.videoId,
+      uploadedSegments: 1,
+      availableDurationSeconds: 72,
+      interrupted: false,
+    };
+    expect(await sendUpload(host, "upload.progress", progress)).toMatchObject({
+      type: "upload.progress.accepted",
+    });
+    await expect
+      .poll(() =>
+        viewer.frames.some((frame) => frame.type === "playback.started"),
+      )
+      .toBe(true);
+    expect(
+      await sendUpload(host, "playback.pause", {
+        videoId: manifest.videoId,
+        positionSeconds: 1,
+      }),
+    ).toMatchObject({
+      type: "playback.updated",
+      payload: { status: "PAUSED" },
+    });
+    const metrics = await exports.default.fetch(origin + "/api/metrics");
+    expect(metrics.status).toBe(503);
+  } finally {
+    host.socket.close();
+    viewer.socket.close();
+  }
+});
 
 test("a non-Error journal failure after deletion is sanitized and retried", async () => {
   const host = await identity("Host");

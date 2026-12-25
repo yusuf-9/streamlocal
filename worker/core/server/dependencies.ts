@@ -31,6 +31,7 @@ export interface RoomTransport {
 
 export interface ServerDependencies {
   clientErrors?: D1Database;
+  recordAdmission?: (created: boolean) => void;
   assets: Pick<Fetcher, "fetch">;
   sessions: SessionService;
   rooms: RoomTransport;

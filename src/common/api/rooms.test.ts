@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vitest";
-import { FetchAdapter } from "@/common/services/fetch";
+import * as reporting from "@/common/services/error-reporting";
+import { FetchAdapter, failureReferences } from "@/common/services/fetch";
 import { createRoomIdentity } from "@/common/services/identity";
 import { RoomsApi } from "./rooms";
 
@@ -114,12 +115,21 @@ test("does not record an admission for a different room", async () => {
     vi.fn<typeof fetch>(async () => Response.json(admission, { status: 201 })),
   );
 
-  expect(
-    await rooms.join(roomId, {
+  const reference = crypto.randomUUID();
+  const report = vi.spyOn(reporting, "reportError").mockReturnValue(reference);
+  try {
+    const result = await rooms.join(roomId, {
       displayName: "Lin",
       turnstileToken: "challenge",
-    }),
-  ).toEqual([null, "UNAVAILABLE"]);
+    });
+    expect(result).toEqual([null, "UNAVAILABLE"]);
+    expect(report).toHaveBeenCalledExactlyOnceWith("join", {
+      message: "The server returned a session for a different room.",
+    });
+    expect(failureReferences.get(result)).toBe(reference);
+  } finally {
+    report.mockRestore();
+  }
   expect(identity.read(roomId)).toBeNull();
   expect(identity.read(admission.roomId)).toBeNull();
 });

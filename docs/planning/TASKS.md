@@ -170,5 +170,13 @@ M3 local acceptance and the outstanding provider checks are recorded in [CONFORM
 - No application-level rate limiting, accounts, moderation, global room cap, transcoding, recording or persistent media library.
 - No new infrastructure, persistent model or major dependency without an approved ADR.
 - No CI/CD pipeline in v1; local quality gates and manual deployment only.
-- Only sanitized client error reporting under OQ-19 is approved. Never log credentials.
+- Follow the approved OQ-19 and OQ-21 diagnostic limits. Never log credentials.
 - Feature failures must remain isolated: chat, voice and video must not take each other down.
+
+## OQ-21 — Diagnostics and usage
+
+| Task  | Behaviour                                                    | Acceptance                                                                  |
+| ----- | ------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| OBS-1 | Aggregate server events in D1 and show public landing totals | Concurrent admissions, playback starts, retries, reconnects and D1 outages  |
+| OBS-2 | Filter routine errors and enrich actionable reports          | Support IDs, historical UTC conversion, privacy exclusions and expiry       |
+| OBS-3 | Accept voluntary bug reports before and after admission      | Accessible dialog, invalid input, retry, duplicate suppression and deletion |

@@ -72,3 +72,7 @@ Acceptance criteria are derived from the confirmed feature and security specific
 ## 6. Deferred implementation details
 
 Exact test cases, fixtures, test commands, mock interfaces and GitHub Actions configuration will be defined during implementation planning. Provider-specific voice contracts and the browser compatibility matrix must be verified before their final acceptance tests are established.
+
+## OQ-21 diagnostics
+
+Use local D1 migrations including a seeded pre-upgrade report. Verify UTC precision, retention boundaries, duplicate UUIDs, filtered outcomes and private input rejection. Verify aggregate counts with real local room sockets and concurrent admissions. Exercise the public totals, failure isolation and bug submission before and after joining in Chromium. Never send test reports to production.

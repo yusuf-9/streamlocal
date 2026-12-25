@@ -1,5 +1,3 @@
-import { LAST_UPDATED } from "./public-document";
-
 /**
  * Explains room visibility, provider processing, browser storage and deletion
  * in plain language that still matches the Worker, Durable Object and browser
@@ -12,9 +10,9 @@ export default function Privacy() {
       <h1>Privacy</h1>
       <p className="public-lead">
         Streamlocal is built for temporary, accountless watch parties. There is
-        no advertising, analytics or third-party tracking in the product.
+        no advertising or third-party tracking in the product.
       </p>
-      <p className="public-updated">Last updated: {LAST_UPDATED}</p>
+      <p className="public-updated">Last updated: 25 December 2026</p>
 
       <h2>Who can see a room</h2>
       <p>
@@ -41,14 +39,30 @@ export default function Privacy() {
         room database does not store IP addresses, fingerprints or passwords.
       </p>
 
-      <h2>Error reports</h2>
+      <h2>Public usage totals</h2>
       <p>
-        When something fails, including before you join, the app may send a
-        random error code, browser and platform family, the failed operation and
-        selected technical error fields to Cloudflare D1. Reports exclude room
-        identifiers, credentials, chat and media. They are stored separately
-        from rooms and scheduled for deletion after 30 days. You can share the
-        error code when asking for help.
+        The homepage shows how many rooms were created, videos started and
+        people joined. Each new admission counts, including the host. Returning
+        to the same session does not count again. We keep anonymous daily totals
+        indefinitely without identifying individual visitors.
+      </p>
+      <h2>Error and bug reports</h2>
+      <p>
+        If something unexpectedly fails, even before you join, the app may send
+        an error reference, the operation and selected technical error fields.
+        Permission denials, cancellations and routine retries are not reported.
+        When you report a bug, we receive your description and any error
+        reference you include. Please leave out passwords, access tokens,
+        authentication headers, signed links, secrets, private information and
+        personal details.
+      </p>
+      <p>
+        Both reports include browser and platform family, app version, UTC
+        receipt time and, when available, room ID and country. Cloudflare
+        estimates the country from the connection. We do not request location
+        permission or store IP addresses or precise locations in reports. We
+        store reports privately in Cloudflare D1 for 30 days, even if the room
+        closes sooner. An hourly task deletes expired reports.
       </p>
       <h2>What stays in your browser</h2>
       <p>

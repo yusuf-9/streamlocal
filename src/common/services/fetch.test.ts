@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { expect, test, vi } from "vitest";
+import * as reporting from "./error-reporting";
 import { FetchAdapter } from "./fetch";
 
 test("validates a successful response, sends credentials only on same-origin API paths and forwards cancellation", async () => {
@@ -53,5 +54,34 @@ test("normalizes malformed, network and server errors to safe codes", async () =
   expect(await client.json("/api/fixture", schema)).toEqual([
     null,
     "UNAVAILABLE",
+  ]);
+});
+
+test("metrics outages stay silent and malformed error responses remain actionable", async () => {
+  const report = vi.spyOn(reporting, "reportError");
+  const client = new FetchAdapter(
+    async () => Response.json({ code: "NAME_TAKEN" }, { status: 503 }),
+    "https://app.invalid",
+  );
+  try {
+    await client.json("/api/metrics", z.unknown());
+    expect(report).not.toHaveBeenCalled();
+    await client.json("/api/rooms/test/join", z.unknown());
+    expect(report).toHaveBeenCalledExactlyOnceWith("join", {}, 503);
+  } finally {
+    report.mockRestore();
+  }
+});
+
+test("only anonymous metrics reads honor the public response cache", async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({}));
+  const client = new FetchAdapter(fetcher, "https://app.invalid");
+  await client.json("/api/metrics", z.unknown());
+  await client.json("/api/metrics", z.unknown(), { token: "fixture" });
+  await client.json("/api/rooms/test/invitation", z.unknown());
+  expect(fetcher.mock.calls.map(([, init]) => init?.cache)).toEqual([
+    "default",
+    "no-store",
+    "no-store",
   ]);
 });

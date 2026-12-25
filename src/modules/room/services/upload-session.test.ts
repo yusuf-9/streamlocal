@@ -1,4 +1,6 @@
 import FfmpegProcessor from "./ffmpeg-processor";
+import * as reporting from "@/common/services/error-reporting";
+import { MediaFailure } from "./media-failure";
 import { expect, test, vi } from "vitest";
 import type { PublicSettings } from "@/shared/config/settings";
 import type { RoomSnapshot } from "@/shared/contracts/domain";
@@ -86,6 +88,65 @@ test("reports the server error code when upload start is rejected", async () => 
     session.dispose();
   } finally {
     warn.mockRestore();
+  }
+});
+
+test("does not auto-report an expected application media failure", async () => {
+  const report = vi.spyOn(reporting, "reportError");
+  const failed = vi.fn();
+  const video = {
+    ...start,
+    id: roomId,
+    createdAt: 0,
+    availability: "UNAVAILABLE" as const,
+    availableDurationSeconds: 0,
+  };
+  const upload = {
+    id: selfId,
+    videoId: roomId,
+    participantId: selfId,
+    status: "UPLOADING" as const,
+    uploadedSegments: 0,
+    totalSegments: 1,
+    createdAt: 0,
+    updatedAt: 0,
+    completedAt: null,
+  };
+  const load = vi
+    .spyOn(FfmpegProcessor.prototype, "load")
+    .mockRejectedValue(
+      new MediaFailure("The processor does not support this file."),
+    );
+  const session = new UploadSession({
+    file: new File(["x"], "video.mp4"),
+    start,
+    settings,
+    snapshot: () => ({ ...snapshot, video, upload }),
+    send: async (command) =>
+      command.type === "upload.start"
+        ? [
+            {
+              type: "upload.started",
+              requestId: "start",
+              payload: { video, upload, playback: snapshot.playback },
+            },
+            null,
+          ]
+        : [null, "UNAVAILABLE"],
+    status: vi.fn(),
+    failed,
+  });
+  try {
+    session.resume();
+    await vi.waitFor(() =>
+      expect(failed).toHaveBeenCalledWith(
+        "The processor does not support this file.",
+      ),
+    );
+    expect(report).not.toHaveBeenCalled();
+  } finally {
+    session.dispose();
+    load.mockRestore();
   }
 });
 

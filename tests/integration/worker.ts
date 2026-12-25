@@ -132,7 +132,11 @@ export class TestRoom extends Room {
 }
 
 export default {
-  fetch(request: Request, env: WorkerBindings): Promise<Response> {
+  fetch(
+    request: Request,
+    env: WorkerBindings,
+    context: ExecutionContext,
+  ): Promise<Response> {
     let verified = false;
     return createWorker({
       signMedia: async (key, ttl) => `https://media.invalid/${key}?ttl=${ttl}`,
@@ -145,10 +149,14 @@ export default {
           return token === "fixture";
         },
       },
-    }).fetch(request, {
-      ...env,
-      JWT_SECRET: FIXTURE_SECRET,
-      ASSETS: { fetch: async () => new Response("shell") },
-    });
+    }).fetch(
+      request,
+      {
+        ...env,
+        JWT_SECRET: FIXTURE_SECRET,
+        ASSETS: { fetch: async () => new Response("shell") },
+      },
+      context,
+    );
   },
 };

@@ -1,3 +1,5 @@
+import type { BugDraft } from "@/shared/contracts/bug-reports";
+import type { submitBugReport } from "@/common/services/bug-reports";
 import { createContext, useContext } from "react";
 import type { RoomsApi } from "@/common/api/rooms";
 import type { RoomIdentity } from "@/common/services/identity";
@@ -10,6 +12,9 @@ import type TurnstileService from "@/common/services/turnstile";
  * and are created only after admission.
  */
 export interface AppDependencies {
+  readonly submitBugReport: (
+    draft: BugDraft,
+  ) => ReturnType<typeof submitBugReport>;
   readonly roomsApi: RoomsApi;
   readonly identity: RoomIdentity;
   readonly turnstile: Pick<TurnstileService, "challenge">;

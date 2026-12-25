@@ -117,6 +117,7 @@ function setup({
     verifyMembership,
   } as unknown as AppDependencies["roomsApi"];
   const dependencies: AppDependencies = {
+    submitBugReport: async () => "saved",
     roomsApi,
     identity,
     turnstile: { challenge: vi.fn() },

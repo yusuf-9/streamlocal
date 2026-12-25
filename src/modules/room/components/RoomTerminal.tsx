@@ -1,3 +1,5 @@
+import ReportBug from "@/common/components/ReportBug";
+import { withReference } from "@/common/services/error-reporting";
 import { Link, useNavigate } from "react-router";
 import { useEffect } from "react";
 import ThemeButton from "@/modules/theme/ThemeButton";
@@ -9,10 +11,12 @@ export default function RoomTerminal({
   state,
   reason,
   host,
+  reference,
 }: {
   state: "closed" | "unavailable" | "left";
   reason: "EXPIRED" | "TERMINATED" | null;
   host: boolean;
+  reference?: string;
 }) {
   const navigate = useNavigate();
   useEffect(() => {
@@ -42,7 +46,12 @@ export default function RoomTerminal({
           )}
         </>
       ) : state === "unavailable" ? (
-        <p role="status">Returning to the join form…</p>
+        <>
+          <p role="status">
+            {withReference("Room connection could not be restored.", reference)}
+          </p>
+          {reference && <ReportBug errorId={reference} />}
+        </>
       ) : (
         <p role="status">Returning to Streamlocal…</p>
       )}

@@ -121,3 +121,9 @@ HTTP errors use INVALID_INPUT (400), UNAUTHORIZED (401), CHALLENGE_FAILED or FOR
 ## Client errors (OQ-19)
 
 `POST /api/client-errors` accepts same-origin JSON up to 4096 bytes before or after admission. The client sends no credentials. [The shared schema](../../src/shared/contracts/client-errors.ts) defines the UUID, operation, platform, browser, optional HTTP status and original allowlisted fields in `rawError`. A successful insert or duplicate returns 204. Errors use the standard HTTP envelope. A failed report never triggers another report.
+
+## Diagnostics and totals (OQ-21)
+
+- `GET /api/metrics` returns only nonnegative integer totals `roomsCreated`, `videosPlayed` and `usersJoined`. Successful responses are public for 300 seconds. No per-room or daily breakdown is exposed.
+- `POST /api/client-errors` also accepts an optional `roomId` UUID. Only actionable failures are stored. A valid filtered event returns 204.
+- `POST /api/bug-reports` accepts up to 12 KiB of same-origin credential-free JSON with a v4 UUID `id`, browser and platform families, a nonblank description up to 2,000 characters, and optional v4 UUIDs `roomId` and `errorId`. A saved report or retry returns 204. Storage failure returns 503. Both POST routes reject unexpected fields, use server release, receipt time and optional edge country, and never return stored data.

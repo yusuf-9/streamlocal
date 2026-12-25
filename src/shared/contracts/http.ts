@@ -50,6 +50,8 @@ export const FAILURE_MESSAGES = {
   socket: "The server could not open the room connection.",
   media: "The server could not check access to this media.",
   mediaSigning: "The media access link could not be created.",
+  metrics: "Usage totals are temporarily unavailable.",
+  bugReport: "The bug report could not be saved.",
   clientError: "The error report could not be saved.",
   request: "The browser could not complete the request. Try again.",
   network:

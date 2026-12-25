@@ -1,4 +1,10 @@
-import { failureMessages, type FetchAdapter } from "@/common/services/fetch";
+import { METRICS_PATH, metricsSchema } from "@/shared/contracts/metrics";
+import { reportError } from "@/common/services/error-reporting";
+import {
+  failureMessages,
+  failureReferences,
+  type FetchAdapter,
+} from "@/common/services/fetch";
 import type { RoomIdentity } from "@/common/services/identity";
 import {
   createRequestSchema,
@@ -31,6 +37,13 @@ export class RoomsApi {
     private readonly http: FetchAdapter,
     private readonly identity: RoomIdentity,
   ) {}
+
+  /**
+   * Fetch public totals without affecting identity or the admission flow.
+   */
+  metrics(signal: AbortSignal) {
+    return this.http.json(METRICS_PATH, metricsSchema, { signal });
+  }
 
   /**
    * Loads the public title for a validated invitation link.
@@ -97,8 +110,12 @@ export class RoomsApi {
         null,
         "UNAVAILABLE",
       ];
-      if (!signal?.aborted)
-        failureMessages.set(failure, FAILURE_MESSAGES.wrongRoom);
+      if (!signal?.aborted) {
+        const message = FAILURE_MESSAGES.wrongRoom;
+        failureMessages.set(failure, message);
+        const reference = reportError("join", { message });
+        if (reference) failureReferences.set(failure, reference);
+      }
       return failure;
     }
     if (admission) this.identity.admitted(admission);

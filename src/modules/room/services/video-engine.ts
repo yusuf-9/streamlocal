@@ -53,18 +53,7 @@ export function attachVideo(
   failed: (message: string) => void,
 ) {
   if (!Hls.isSupported()) {
-    failed(
-      withReference(
-        "Video playback requires a browser with Media Source Extensions.",
-        reportError("unsupported", {
-          mediaSource: typeof MediaSource !== "undefined",
-          managedMediaSource: "ManagedMediaSource" in window,
-          nativeHls: Boolean(
-            media.canPlayType("application/vnd.apple.mpegurl"),
-          ),
-        }),
-      ),
-    );
+    failed("Video playback requires a browser with Media Source Extensions.");
     return;
   }
   const prefix = new URL(path, location.origin).href;

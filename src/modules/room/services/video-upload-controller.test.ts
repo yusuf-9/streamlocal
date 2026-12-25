@@ -1,4 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
+import * as reporting from "@/common/services/error-reporting";
+import { MediaFailure } from "./media-failure";
 import type { PublicSettings } from "@/shared/config/settings";
 import type { RoomSnapshot } from "@/shared/contracts/domain";
 import type { ErrorCode, Result } from "@/shared/contracts/http";
@@ -409,6 +411,20 @@ test("disposes the processor and job and ignores a late inspection", async () =>
 
   expect(processor.terminate).toHaveBeenCalled();
   expect(latest().source).toBeNull();
+});
+
+test("does not auto-report an application media inspection failure", async () => {
+  const report = vi.spyOn(reporting, "reportError");
+  const processor = processorFake(async () => {
+    throw new MediaFailure("The file has no readable video tracks.");
+  });
+  const { controller, latest } = setup({ processors: [processor] });
+
+  await controller.inspect(new File(["x"], "corrupt.mp4"));
+
+  expect(report).not.toHaveBeenCalled();
+  expect(latest().message).toBe("The file has no readable video tracks.");
+  expect(latest().canRetryInspection).toBe(true);
 });
 
 test("logs a sanitized inspection failure and keeps the retry copy", async () => {

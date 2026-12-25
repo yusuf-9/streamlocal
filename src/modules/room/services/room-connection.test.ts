@@ -1,5 +1,6 @@
 import { roomFailureMessage, socketDetail } from "./socket-failure";
 import { afterEach, expect, test, vi } from "vitest";
+import * as reporting from "@/common/services/error-reporting";
 import { RoomConnection } from "./room-connection";
 import type { ServerMessage } from "@/shared/contracts/realtime";
 
@@ -16,7 +17,10 @@ class FixtureSocket extends EventTarget {
   }
 }
 
-function fixture(randomId: () => string = () => "request") {
+function fixture(
+  randomId: () => string = () => "request",
+  createSocket?: (url: string, protocols: string[]) => FixtureSocket,
+) {
   vi.useFakeTimers();
   vi.setSystemTime(0);
   const sockets: FixtureSocket[] = [];
@@ -41,7 +45,8 @@ function fixture(randomId: () => string = () => "request") {
       const timer = setTimeout(callback, delay);
       return () => clearTimeout(timer);
     },
-    createSocket: () => {
+    createSocket: (url, protocols) => {
+      if (createSocket) return createSocket(url, protocols);
       const socket = new FixtureSocket();
       sockets.push(socket);
       return socket;
@@ -150,14 +155,22 @@ test("only the exact Left close confirms an outstanding leave", async () => {
 });
 
 test("exhausts grace without overlapping stalled connection attempts", () => {
-  const { sockets, update } = fixture();
-  vi.advanceTimersByTime(2_999);
-  expect(sockets).toHaveLength(1);
-  expect(sockets[0].close).not.toHaveBeenCalled();
-  vi.advanceTimersByTime(1);
-  expect(sockets).toHaveLength(1);
-  expect(sockets[0].close).toHaveBeenCalledOnce();
-  expect(update).toHaveBeenLastCalledWith("unavailable");
+  const report = vi.spyOn(reporting, "reportError");
+  try {
+    const { sockets, update } = fixture();
+    vi.advanceTimersByTime(2_999);
+    expect(sockets).toHaveLength(1);
+    expect(sockets[0].close).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(sockets).toHaveLength(1);
+    expect(sockets[0].close).toHaveBeenCalledOnce();
+    expect(update).toHaveBeenLastCalledWith("unavailable");
+    expect(report).toHaveBeenCalledExactlyOnceWith("socket", {
+      name: "TimeoutError",
+    });
+  } finally {
+    report.mockRestore();
+  }
 });
 
 test("starts the first retry one second after an established connection fails", () => {
@@ -318,6 +331,100 @@ test("surfaces an uncorrelated server error as a notice and logs its code", () =
     connection.dispose();
   } finally {
     warn.mockRestore();
+  }
+});
+
+test("attaches support references to uncorrelated server errors", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const report = vi
+    .spyOn(reporting, "reportError")
+    .mockReturnValue("support-reference");
+  try {
+    const { connection, sockets, notice } = fixture();
+    sockets[0].deliver(snapshot);
+    sockets[0].deliver({
+      type: "error",
+      requestId: "unknown",
+      payload: { code: "UNAVAILABLE", message: "Try again later." },
+    });
+    expect(notice).toHaveBeenLastCalledWith({
+      type: "server-error",
+      code: "UNAVAILABLE",
+      reference: "support-reference",
+    });
+    expect(report).toHaveBeenCalledWith("socket", {
+      code: "UNAVAILABLE",
+    });
+    connection.dispose();
+  } finally {
+    warn.mockRestore();
+    report.mockRestore();
+  }
+});
+
+test("attaches a reference to an uncorrelated server error without a request id", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const report = vi
+    .spyOn(reporting, "reportError")
+    .mockReturnValue("support-reference");
+  try {
+    const { connection, sockets, notice } = fixture();
+    sockets[0].deliver(snapshot);
+    sockets[0].deliver({
+      type: "error",
+      payload: { code: "UNAVAILABLE", message: "Try again later." },
+    });
+    expect(notice).toHaveBeenLastCalledWith({
+      type: "server-error",
+      code: "UNAVAILABLE",
+      reference: "support-reference",
+    });
+    connection.dispose();
+  } finally {
+    warn.mockRestore();
+    report.mockRestore();
+  }
+});
+
+test("publishes the timeout reference when socket recovery expires", () => {
+  const report = vi
+    .spyOn(reporting, "reportError")
+    .mockReturnValue("timeout-reference");
+  try {
+    const { sockets, notice } = fixture();
+    vi.advanceTimersByTime(3_000);
+    expect(notice).toHaveBeenLastCalledWith({
+      type: "unavailable",
+      reference: "timeout-reference",
+    });
+    expect(sockets).toHaveLength(1);
+  } finally {
+    report.mockRestore();
+  }
+});
+
+test("publishes the failure reference when opening a socket throws", () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const report = vi
+    .spyOn(reporting, "reportError")
+    .mockReturnValue("open-reference");
+  const failure = new TypeError("private open failure");
+  try {
+    const { notice, update } = fixture(
+      () => "request",
+      () => {
+        throw failure;
+      },
+    );
+    expect(report).toHaveBeenCalledExactlyOnceWith("socket", failure);
+    expect(notice).toHaveBeenLastCalledWith({
+      type: "unavailable",
+      reference: "open-reference",
+    });
+    expect(update).toHaveBeenLastCalledWith("unavailable");
+  } finally {
+    error.mockRestore();
+    report.mockRestore();
   }
 });
 
@@ -497,4 +604,23 @@ test("missing room explanations still identify the operation and preserve domain
   expect(roomFailureMessage("FORBIDDEN", undefined, "upload")).toBe(
     "You do not have permission to do this.",
   );
+});
+
+test("socket retries only produce a report when the recovery deadline expires", () => {
+  const report = vi.spyOn(reporting, "reportError");
+  try {
+    const { sockets } = fixture();
+    sockets[0].deliver(snapshot);
+    sockets[0].dispatchEvent(new Event("close"));
+    vi.advanceTimersByTime(1_000);
+    sockets[1].deliver(snapshot);
+    expect(report).not.toHaveBeenCalled();
+    sockets[1].dispatchEvent(new Event("close"));
+    vi.advanceTimersByTime(3_000);
+    expect(report).toHaveBeenCalledExactlyOnceWith("socket", {
+      name: "TimeoutError",
+    });
+  } finally {
+    report.mockRestore();
+  }
 });

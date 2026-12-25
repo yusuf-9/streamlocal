@@ -11,6 +11,8 @@ import {
   publicPages,
 } from "../../../src/shared/contracts/paths";
 import { readBearer, readSocketOffer } from "../auth";
+import { getMetrics } from "./metrics";
+import { storeBugReport } from "./bug-reports";
 import { storeClientError } from "./client-errors";
 import { errorResponse, ServiceFailure, unavailable } from "./errors";
 import { readAdmission, admitParticipant } from "./admission";
@@ -56,6 +58,16 @@ export class Server {
     route: ApiRoute | null,
   ): Promise<Response> {
     if (!route) return publicResponse(request, this.dependencies.assets);
+    if (route.kind === "metrics")
+      return request.method === "GET"
+        ? getMetrics(this.dependencies.clientErrors)
+        : errorResponse("INVALID_INPUT", 405);
+    if (route.kind === "bugReport")
+      return storeBugReport(
+        request,
+        this.dependencies.clientErrors,
+        this.dependencies.clock,
+      );
     if (route.kind === "clientError")
       return storeClientError(
         request,
@@ -110,6 +122,7 @@ export class Server {
         return unavailable(roomId ? "admission" : "create");
       return errorResponse(error);
     }
+    this.dependencies.recordAdmission?.(roomId === undefined);
     return Response.json(response, {
       status: 201,
       headers: { "Cache-Control": "no-store" },

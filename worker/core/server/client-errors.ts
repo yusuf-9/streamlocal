@@ -1,5 +1,9 @@
 import { compiledAppVersion } from "../../../src/shared/config/build-settings";
-import { clientErrorSchema } from "../../../src/shared/contracts/client-errors";
+import { requestCountry } from "./diagnostics";
+import {
+  clientErrorSchema,
+  isActionableFailure,
+} from "../../../src/shared/contracts/client-errors";
 import { readBoundedJson } from "./admission";
 import { errorResponse, unavailable } from "./errors";
 
@@ -27,12 +31,25 @@ export async function storeClientError(
     "Client error",
   );
   if (!event) return errorResponse("INVALID_INPUT", status);
+  if (!isActionableFailure(event.operation, event.rawError))
+    return new Response(null, {
+      status: 204,
+      headers: { "Cache-Control": "no-store" },
+    });
   if (!db) return unavailable("clientError");
+  const { roomId, ...payload } = event;
   await db
     .prepare(
-      "INSERT INTO client_errors(id,received_at,release,payload) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",
+      "INSERT INTO client_errors(id,received_at,release,payload,room_id,country) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
     )
-    .bind(event.id, clock(), compiledAppVersion(), JSON.stringify(event))
+    .bind(
+      event.id,
+      new Date(clock()).toISOString(),
+      compiledAppVersion(),
+      JSON.stringify(payload),
+      roomId ?? null,
+      requestCountry(request),
+    )
     .run();
   return new Response(null, {
     status: 204,
@@ -46,6 +63,6 @@ export async function storeClientError(
 export async function purgeErrors(db: D1Database, now: number) {
   await db
     .prepare("DELETE FROM client_errors WHERE received_at <= ?")
-    .bind(now - 30 * 86400000)
+    .bind(new Date(now - 30 * 86400000).toISOString())
     .run();
 }

@@ -1,3 +1,4 @@
+import { reportError, withReference } from "@/common/services/error-reporting";
 import {
   ERROR_MESSAGES,
   FAILURE_MESSAGES,
@@ -6,7 +7,10 @@ import {
 } from "@/shared/contracts/http";
 import { VOICE_FAILURE_MESSAGES } from "@/shared/contracts/voice";
 
-const details = new WeakMap<object, string>();
+const details = new WeakMap<
+  object,
+  { message: string; reason?: keyof typeof local }
+>();
 const local = {
   disconnected:
     "The room is not connected. Wait for reconnection and try again.",
@@ -41,7 +45,7 @@ export function socketFailure(
   detail?: string,
 ): [null, ErrorCode] {
   const result: [null, ErrorCode] = [null, code];
-  if (detail) details.set(result, detail);
+  if (detail) details.set(result, { message: detail });
   return result;
 }
 
@@ -49,14 +53,16 @@ export function socketFailure(
  * Distinguish a closed connection from local send and deadline failures.
  */
 export function localFailure(reason: keyof typeof local): [null, ErrorCode] {
-  return socketFailure("UNAVAILABLE", local[reason]);
+  const result = socketFailure("UNAVAILABLE");
+  details.set(result, { message: local[reason], reason });
+  return result;
 }
 
 /**
  * Read the optional detail without making it part of the wire format.
  */
 export function socketDetail(result: object): string | undefined {
-  return details.get(result);
+  return details.get(result)?.message;
 }
 
 /**
@@ -73,5 +79,32 @@ export function roomFailureMessage(
     (code === "UNAVAILABLE"
       ? FAILURE_MESSAGES[operation]
       : ERROR_MESSAGES[code])
+  );
+}
+
+/**
+ * Attach one reference to a failed host or lifecycle command. Socket
+ * recovery handles disconnects separately, and queue limits stay local.
+ */
+export function commandFailureMessage(
+  result: [null, ErrorCode],
+  operation: "playback" | "leave" | "terminate",
+): string {
+  const code = result[1];
+  const detail = details.get(result);
+  const message = roomFailureMessage(code, detail?.message, operation);
+  const reason = detail?.reason;
+  if (
+    code !== "UNAVAILABLE" ||
+    (reason && reason !== "timeout" && reason !== "send")
+  )
+    return message;
+  return withReference(
+    message,
+    reportError("socket", {
+      code,
+      ...(reason === "timeout" && { name: "TimeoutError" }),
+      message: reason ? FAILURE_MESSAGES[operation] : message,
+    }),
   );
 }

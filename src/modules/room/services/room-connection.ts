@@ -60,7 +60,13 @@ export type ConnectionState =
   | "closed";
 
 export type ConnectionNotice =
-  | { type: "server-error"; code: ErrorCode; detail?: string }
+  | {
+      type: "server-error";
+      code: ErrorCode;
+      detail?: string;
+      reference?: string;
+    }
+  | { type: "unavailable"; reference?: string }
   | { type: "protocol-error" };
 
 interface Dependencies {
@@ -415,7 +421,7 @@ export class RoomConnection {
     const { admission, clock, later, origin, createSocket } = this.dependencies;
     const remaining = this.deadline - clock();
     if (remaining <= 0) {
-      this.finish("unavailable");
+      this.connectionTimedOut();
       return;
     }
 
@@ -436,7 +442,6 @@ export class RoomConnection {
     } catch (error: unknown) {
       if (error instanceof DOMException && error.name === "NetworkError") {
         if (!this.openFailureLogged) {
-          reportError("socket", error);
           console.warn("Room connection could not be opened. Retrying.");
           this.openFailureLogged = true;
         }
@@ -446,9 +451,9 @@ export class RoomConnection {
           Math.min(RETRY_DELAY_MS, remaining),
         );
       } else {
-        reportError("socket", error);
+        const reference = reportError("socket", error);
         console.error("Room connection could not be opened.");
-        this.finish("unavailable");
+        this.failUnavailable(reference);
       }
       return;
     }
@@ -464,12 +469,11 @@ export class RoomConnection {
           this.pending.get(id)?.finish([true, null]);
         this.finish("left");
       } else if (event.code === 1008) {
-        reportError("socket", event);
         console.warn("Room connection was rejected.", event.code);
         this.finish("unavailable");
       } else {
         console.warn("Room connection closed.", event.code);
-        this.lost(attempt, event);
+        this.lost(attempt);
       }
     };
     const socketError = () => console.error("Room socket error.");
@@ -522,7 +526,7 @@ export class RoomConnection {
       return;
     }
     if (frame.type === "error" && frame.requestId === undefined) {
-      reportError("socket", frame.payload);
+      const reference = reportError("socket", frame.payload);
       console.warn(
         "Room server reported an uncorrelated error.",
         frame.payload.code,
@@ -531,6 +535,7 @@ export class RoomConnection {
         type: "server-error",
         code: frame.payload.code,
         detail: socketExplanation(frame.payload.code, frame.payload.message),
+        ...(reference ? { reference } : {}),
       });
       return;
     }
@@ -613,7 +618,16 @@ export class RoomConnection {
     const voice = this.voices.get(id);
     if (!command && !chat && !upload && !voice) {
       console.warn("Room server reported an uncorrelated error.", code);
-      this.dependencies.notice?.({ type: "server-error", code, detail });
+      const reference = reportError("socket", {
+        code,
+        ...(detail ? { message: detail } : {}),
+      });
+      this.dependencies.notice?.({
+        type: "server-error",
+        code,
+        detail,
+        ...(reference ? { reference } : {}),
+      });
       return;
     }
 
@@ -639,12 +653,11 @@ export class RoomConnection {
     return true;
   }
 
-  private lost(attempt: Attempt, error?: unknown): void {
+  private lost(attempt: Attempt): void {
     if (this.active !== attempt) return;
     const { admission, clock, graceMs, later, update } = this.dependencies;
     const now = clock();
     if (!this.lossLogged) {
-      reportError("socket", error);
       console.warn(
         "Room connection lost.",
         attempt.ready ? "established connection" : "connection attempt",
@@ -655,7 +668,7 @@ export class RoomConnection {
       this.deadline = Math.min(admission.expiresAt, now + graceMs);
     this.releaseAttempt();
     if (now >= this.deadline) {
-      this.finish("unavailable");
+      this.connectionTimedOut();
       return;
     }
     update("reconnecting");
@@ -663,6 +676,22 @@ export class RoomConnection {
     const next = Math.min(this.deadline, retryAt);
     if (now >= next) this.connect();
     else this.retry = later(() => this.connect(), next - now);
+  }
+
+  private connectionTimedOut(): void {
+    const reference =
+      this.dependencies.clock() < this.dependencies.admission.expiresAt
+        ? reportError("socket", { name: "TimeoutError" })
+        : undefined;
+    this.failUnavailable(reference);
+  }
+
+  private failUnavailable(reference?: string): void {
+    this.dependencies.notice?.({
+      type: "unavailable",
+      ...(reference ? { reference } : {}),
+    });
+    this.finish("unavailable");
   }
 
   private releaseAttempt(): void {

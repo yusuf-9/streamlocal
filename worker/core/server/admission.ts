@@ -42,7 +42,7 @@ export async function readBoundedJson<T>(
   request: Request,
   limit: number,
   schema: import("zod").ZodType<T>,
-  label: "Admission" | "Client error",
+  label: "Admission" | "Client error" | "Bug report",
 ): Promise<Result<T, BodyStatus>> {
   const reader = request.body?.getReader();
   if (!reader) return [null, 400];

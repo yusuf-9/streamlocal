@@ -1,3 +1,4 @@
+import UsageTotals from "./UsageTotals";
 import movieNight from "@/assets/movie-night.svg";
 import { useState } from "react";
 import { ArrowRight, Link2, LogIn, Plus } from "lucide-react";
@@ -112,6 +113,7 @@ export default function Landing({ siteKey }: { siteKey: string | null }) {
           </form>
         </div>
       </section>
+      <UsageTotals />
     </div>
   );
 }

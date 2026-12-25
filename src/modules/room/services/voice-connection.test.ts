@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
+import * as reporting from "@/common/services/error-reporting";
 import type { PublicSettings } from "@/shared/config/settings";
 import { VoiceConnection, type VoiceView } from "./voice-connection";
 
@@ -950,6 +951,7 @@ test("releases capture, playback and the peer connection on disposal", async () 
 });
 
 test("two receiving peers isolate identical mids and recover independently of the microphone", async () => {
+  const report = vi.spyOn(reporting, "reportError");
   vi.useFakeTimers();
   const track = new FixtureTrack();
   installVoiceMedia(
@@ -999,6 +1001,7 @@ test("two receiving peers isolate identical mids and recover independently of th
   expect(second.close).not.toHaveBeenCalled();
   expect(peers[3].close).not.toHaveBeenCalled();
   expect(track.stop).not.toHaveBeenCalled();
+  expect(report).not.toHaveBeenCalled();
   voice.dispose();
   for (const peer of peers) expect(peer.close).toHaveBeenCalledOnce();
 });

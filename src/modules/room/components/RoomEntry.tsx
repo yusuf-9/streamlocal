@@ -1,3 +1,4 @@
+import ReportBug from "@/common/components/ReportBug";
 import { Link } from "react-router";
 import AdmissionForm from "@/common/components/AdmissionForm";
 import Brand from "@/common/components/Brand";
@@ -42,7 +43,10 @@ export default function RoomEntry({
     <main className="room-admission">
       <header className="room-admission-header">
         <Brand />
-        <ThemeButton />
+        <div className="flex items-center gap-1">
+          <ReportBug compact />
+          <ThemeButton />
+        </div>
       </header>
       <section className="join-card">
         <Link to="/" className="join-back">

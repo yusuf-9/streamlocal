@@ -38,7 +38,9 @@ Default source file limit 2 GB, configurable; configurable participant capacity;
 
 ## 142 — Logging
 
-Decision 142 as amended by OQ-19 permits sanitized client error reports only. Use the strict shared schema on both sides, including for original JSON fields. Never record credentials, JWTs, signed URLs, headers, stacks, arbitrary messages, identifiers of participants or rooms, or private content. Treat pre-admission submissions as untrusted. Other structured operational logging remains deferred.
+Decision 142 as amended by OQ-19 and OQ-21 permits actionable client errors, voluntary bug reports and anonymous daily counters. Only the three aggregate totals are public. Validate both report types with strict shared schemas. Treat room UUIDs and optional error references as untrusted context, never identity or authorization. Use only country from Worker request metadata. Never request browser location or retain IP addresses, coordinates, participant identifiers, credentials, signed URLs, headers, stacks or private room content in diagnostics.
+
+Only the user-submitted bug description accepts free text. Reject recognizable credentials and warn users to omit private information. Never log request bodies. Delete reports after 30 days and retain anonymous counters indefinitely. Other structured operational logging remains deferred.
 
 ## 143 — Revocation
 
