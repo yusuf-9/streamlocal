@@ -14,10 +14,15 @@ const report = {
   platform: "iOS",
   browser: "Safari",
 };
-function submit(body: unknown, source = origin, type = "application/json") {
+function submit(
+  body: unknown,
+  source = origin,
+  type = "application/json",
+  headers: Record<string, string> = {},
+) {
   return exports.default.fetch(url, {
     method: "POST",
-    headers: { Origin: source, "Content-Type": type },
+    headers: { Origin: source, "Content-Type": type, ...headers },
     body: JSON.stringify(body),
   });
 }
@@ -44,6 +49,37 @@ test("stores reports once, confirms retries, and expires them at 30 days", async
   expect((await read()).results).toHaveLength(1);
   await purgeBugReports(db, NOW + 30 * 86400000);
   expect((await read()).results).toHaveLength(0);
+});
+
+test("accepts null-Origin browser requests only when they are same-origin", async () => {
+  const report = {
+    id: crypto.randomUUID(),
+    description: "Screen froze.",
+    platform: "iOS",
+    browser: "Safari",
+  };
+  expect(
+    (
+      await submit(report, "null", "application/json", {
+        "Sec-Fetch-Site": "same-origin",
+      })
+    ).status,
+  ).toBe(204);
+  expect(
+    (await submit({ ...report, id: crypto.randomUUID() }, "null")).status,
+  ).toBe(403);
+  expect(
+    (
+      await submit(
+        { ...report, id: crypto.randomUUID() },
+        "null",
+        "application/json",
+        {
+          "Sec-Fetch-Site": "cross-site",
+        },
+      )
+    ).status,
+  ).toBe(403);
 });
 
 test("rejects unsafe submissions and reports unavailable storage", async () => {

@@ -3,6 +3,7 @@ import { bugReportSchema } from "../../../src/shared/contracts/bug-reports";
 import { readBoundedJson } from "./admission";
 import { requestCountry } from "./diagnostics";
 import { errorResponse, unavailable } from "./errors";
+import { isSameOriginRequest } from "./origin";
 
 /**
  * A report can precede admission. Treat both UUIDs referencing other records
@@ -15,8 +16,7 @@ export async function storeBugReport(
   clock: () => number,
 ): Promise<Response> {
   if (request.method !== "POST") return errorResponse("INVALID_INPUT", 405);
-  if (request.headers.get("Origin") !== new URL(request.url).origin)
-    return errorResponse("FORBIDDEN");
+  if (!isSameOriginRequest(request)) return errorResponse("FORBIDDEN");
   if (
     request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase() !==
     "application/json"
