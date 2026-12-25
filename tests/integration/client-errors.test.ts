@@ -4,10 +4,14 @@ import { applyMigrations } from "./migrations";
 import { purgeErrors } from "../../worker/core/server/client-errors";
 import { NOW } from "./worker";
 const origin = "https://fixture.invalid";
-function submit(data: unknown, source = origin) {
+function submit(
+  data: unknown,
+  source = origin,
+  headers: Record<string, string> = {},
+) {
   return exports.default.fetch(origin + "/api/client-errors", {
     method: "POST",
-    headers: { Origin: source, "Content-Type": "application/json" },
+    headers: { Origin: source, "Content-Type": "application/json", ...headers },
     body: JSON.stringify(data),
   });
 }
@@ -67,6 +71,29 @@ test("D1 stores one sanitized occurrence and deletes it after 30 days", async ()
   expect(await read()).toBeTruthy();
   await purgeErrors(db, NOW + 30 * 86400000);
   expect(await read()).toBeNull();
+});
+
+test("accepts null-Origin browser reports only when they are same-origin", async () => {
+  const event = {
+    id: crypto.randomUUID(),
+    operation: "hls",
+    platform: "iOS",
+    browser: "Safari",
+    rawError: { fatal: true, details: "manifestLoadError" },
+  };
+  expect(
+    (await submit(event, "null", { "Sec-Fetch-Site": "same-origin" })).status,
+  ).toBe(204);
+  expect(
+    (await submit({ ...event, id: crypto.randomUUID() }, "null")).status,
+  ).toBe(403);
+  expect(
+    (
+      await submit({ ...event, id: crypto.randomUUID() }, "null", {
+        "Sec-Fetch-Site": "cross-site",
+      })
+    ).status,
+  ).toBe(403);
 });
 
 test("rejects malformed requests and isolates a missing table", async () => {
