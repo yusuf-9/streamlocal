@@ -157,3 +157,7 @@ Persist tasks before external deletion. Link each discard task to its video and 
 ## Deferred details
 
 Exact SQL migration implementation, numerical limits, retry timings, R2 verification protocol and media authorization contracts are not yet specified. This document records logical schemas, not executable DDL.
+
+## Shared D1 diagnostics (OQ-21)
+
+The environment's D1 database is separate from Room SQLite. `daily_metrics` stores only a UTC date and three cumulative daily counters. `client_errors` and `bug_reports` use UUID primary keys and indexed UTC receipt times in fixed-width ISO 8601 text with milliseconds and Z. The hourly task deletes both kinds at 30 days. Room termination does not remove reports. [Migration 0002](../../migrations/0002_diagnostics.sql) converts historical milliseconds and leaves unknown context null. Its create, copy, drop, rename and index statements are not one guaranteed transaction in D1, so an interrupted cutover can leave intermediate tables; stop writes, verify `client_errors` and `client_errors_utc` before retrying, and export existing reports first when they matter.

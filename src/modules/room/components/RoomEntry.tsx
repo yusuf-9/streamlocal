@@ -1,5 +1,6 @@
 import { LoaderCircle } from "lucide-react";
 import { Link } from "react-router";
+import ReportBug from "@/common/components/ReportBug";
 import AdmissionForm from "@/common/components/AdmissionForm";
 import Brand from "@/common/components/Brand";
 import type { PublicSettings } from "@/shared/config/settings";
@@ -56,7 +57,10 @@ export default function RoomEntry({
     <main className="room-admission">
       <header className="room-admission-header">
         <Brand />
-        <ThemeButton />
+        <div className="flex items-center gap-1">
+          <ReportBug compact />
+          <ThemeButton />
+        </div>
       </header>
       <section className="join-card">
         <Link to="/" className="join-back">

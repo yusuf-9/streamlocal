@@ -1,3 +1,4 @@
+import ReportBug from "@/common/components/ReportBug";
 import { Link, Outlet } from "react-router";
 import Brand from "@/common/components/Brand";
 import ThemeButton from "@/modules/theme/ThemeButton";
@@ -31,6 +32,7 @@ export default function PublicLayout() {
           <Link to="/about">About</Link>
           <Link to="/privacy">Privacy</Link>
           <Link to="/terms">Terms</Link>
+          <ReportBug />
           <a href={REPOSITORY_URL}>GitHub</a>
         </div>
       </footer>

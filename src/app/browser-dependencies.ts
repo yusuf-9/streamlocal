@@ -1,3 +1,4 @@
+import { submitBugReport } from "@/common/services/bug-reports";
 import { RoomsApi } from "@/common/api/rooms";
 import { FetchAdapter } from "@/common/services/fetch";
 import { createRoomIdentity } from "@/common/services/identity";
@@ -34,6 +35,12 @@ export function createBrowserDependencies(
   const identity = createRoomIdentity(roomStorage(browser));
 
   return {
+    submitBugReport: (draft) =>
+      submitBugReport(
+        browser.fetch.bind(browser),
+        browser.navigator.userAgent,
+        draft,
+      ),
     roomsApi: new RoomsApi(http, identity),
     identity,
     turnstile: new TurnstileService(browser),

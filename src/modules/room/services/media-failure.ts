@@ -17,6 +17,20 @@ export class MediaFailure extends Error {
 }
 
 /**
+ * Keep the browser error name available for filtering after mediaStep
+ * replaces private details with an application-owned explanation. A
+ * user-facing media failure without a browser exception is expected input
+ * and has no automatic diagnostic to report.
+ */
+export function mediaDiagnostic(error: unknown): unknown {
+  if (error instanceof MediaFailure) {
+    if (error.cause instanceof DOMException) return { name: error.cause.name };
+    return undefined;
+  }
+  return error;
+}
+
+/**
  * Describe a browser failure without revealing the private resource in
  * its message. Unknown values retain the operation-specific fallback.
  */

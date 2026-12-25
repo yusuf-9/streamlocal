@@ -1,3 +1,4 @@
+import { recordMetric } from "./services/metrics";
 import { developmentAssetFallback } from "../src/shared/config/build-settings";
 import { SessionService } from "./core/auth";
 import Config from "./core/config";
@@ -27,12 +28,16 @@ type WorkerOptions = Partial<
  */
 export function createWorker(options: WorkerOptions = {}) {
   return {
-    async fetch(request: Request, env: RequestBindings): Promise<Response> {
+    async fetch(
+      request: Request,
+      env: RequestBindings,
+      context?: ExecutionContext,
+    ): Promise<Response> {
       const route = apiRoute(new URL(request.url).pathname);
       if (!route)
         return publicResponse(request, env.ASSETS, developmentAssetFallback());
       try {
-        return createServer(env, options).fetch(request, route);
+        return createServer(env, options, context).fetch(request, route);
       } catch (error: unknown) {
         if (!(error instanceof Error))
           console.error("Unexpected Worker configuration failure.");
@@ -42,11 +47,24 @@ export function createWorker(options: WorkerOptions = {}) {
   };
 }
 
-function createServer(env: RequestBindings, options: WorkerOptions): Server {
+function createServer(
+  env: RequestBindings,
+  options: WorkerOptions,
+  context?: ExecutionContext,
+): Server {
   const clock = options.clock ?? Date.now;
   const config = new Config(env);
   return new Server({
     clientErrors: env.CLIENT_ERRORS,
+    recordAdmission: (created) => {
+      if (context)
+        recordMetric(
+          context,
+          env.CLIENT_ERRORS,
+          created ? "create" : "join",
+          clock(),
+        );
+    },
     assets: env.ASSETS,
     sessions: new SessionService(config.jwt.secret, clock),
     rooms: roomTransport(env.ROOMS),

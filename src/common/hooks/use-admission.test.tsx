@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import * as reporting from "@/common/services/error-reporting";
 import { DependencyContext } from "@/app/contexts/dependency.context";
 import AdmissionForm from "@/common/components/AdmissionForm";
 import { AdmissionChallengeError } from "@/common/services/turnstile";
@@ -32,6 +33,7 @@ function dependencies(
   roomsApi: Partial<AppDependencies["roomsApi"]> = {},
 ): AppDependencies {
   return {
+    submitBugReport: async () => "saved",
     roomsApi: {
       create: vi.fn(async () => [admission, null]),
       join: vi.fn(async () => [{ ...admission, isHost: false }, null]),
@@ -223,6 +225,37 @@ test("aborts an in-flight admission when the form unmounts", async () => {
   settle("challenge-token");
   await Promise.resolve();
   expect(admitted).not.toHaveBeenCalled();
+});
+
+test("announces an admission reference and exposes a distinct report trigger", async () => {
+  const report = vi
+    .spyOn(reporting, "reportError")
+    .mockReturnValue("admission-reference");
+  try {
+    renderForm(async () => "challenge-token", {
+      roomId: admission.roomId,
+      roomsApi: {
+        join: vi.fn(async () => {
+          throw new TypeError("offline");
+        }),
+      },
+    });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "The room could not confirm your entry. Try again.",
+    );
+    expect(screen.getByRole("status").textContent).toBe(
+      "Error code: admission-reference",
+    );
+    expect(
+      screen.getByRole("button", { name: "Report a bug with error code" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByPlaceholderText("Your name").getAttribute("aria-describedby"),
+    ).toContain(screen.getByRole("status").id);
+  } finally {
+    report.mockRestore();
+  }
 });
 
 test("a missing widget key explains the configuration failure before a challenge", async () => {

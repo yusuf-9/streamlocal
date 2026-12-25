@@ -149,7 +149,10 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
     ).toBeVisible();
 
     let admissions = 0;
+    const reports: string[] = [];
     viewer.on("request", (request) => {
+      if (request.url().endsWith("/api/client-errors"))
+        reports.push(request.postDataJSON().operation);
       if (request.method() === "POST" && request.url().endsWith("/join"))
         admissions++;
     });
@@ -168,23 +171,12 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
       };
     });
     await viewer.goto(invitation);
-    const delivery = viewer.waitForResponse(
-      (response) =>
-        response.url().endsWith("/api/client-errors") &&
-        response.request().postDataJSON().operation === "join",
-    );
     await admit(viewer, "ADA", "Join room");
-    const response = await delivery;
-    expect(response.status()).toBe(204);
-    const report = response.request().postDataJSON();
-    expect(report.rawError).toEqual({
-      code: "NAME_TAKEN",
-      message: "This display name is already in use.",
-    });
-    await expect(viewer.getByText("Error code: " + report.id)).toBeVisible();
     await expect(viewer.getByRole("alert")).toHaveText(
       "This display name is already in use.",
     );
+    await expect(viewer.getByText(/Error code:/)).toHaveCount(0);
+    expect(reports).not.toContain("join");
     const alertColor = await viewer.getByRole("alert").evaluate((element) => {
       const channels = getComputedStyle(element)
         .color.match(/\d+(\.\d+)?/g)
@@ -222,6 +214,8 @@ test("creates and shares a room, recovers connection, transfers ownership and cl
     ).toBeEnabled();
     expect(admissions).toBe(2);
 
+    expect(reports).not.toContain("join");
+    expect(reports).not.toContain("socket");
     let freshAdmissions = 0;
     fresh.on("request", (request) => {
       if (request.method() === "POST" && request.url().endsWith("/join"))
@@ -367,7 +361,16 @@ test("shows the verified join failure and keeps unknown response text private", 
   await expect(page.getByRole("alert")).toHaveText(timeout);
   const report = await delivery;
   expect(report.status()).toBe(204);
-  expect(report.request().postDataJSON().rawError.message).toBe(timeout);
+  const event = report.request().postDataJSON();
+  expect(event.rawError.message).toBe(timeout);
+  expect(event.roomId).toBe("9d6f7281-8ad3-4ecd-a2b5-8a01a73eab41");
+  await expect(page.getByText("Error code: " + event.id)).toBeVisible();
+  await page
+    .locator(".join-card")
+    .getByRole("button", { name: "Report a bug with error code" })
+    .click();
+  await expect(page.getByLabel("Error reference")).toHaveValue(event.id);
+  await page.keyboard.press("Escape");
   message = "private provider detail";
   await admit(page, "Lin", "Join room");
   await expect(page.getByRole("alert")).not.toHaveText(timeout);

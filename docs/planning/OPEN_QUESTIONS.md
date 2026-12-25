@@ -134,3 +134,7 @@ Resolved by owner approval on 2026-12-20. Use separate Cloudflare D1 databases w
 Resolved by owner approval on 2026-12-21. [ADR 0008](../adr/0008-terraform-provisioning.md) allows Terraform provisioning. Wrangler deployment remains manual.
 
 Owner amendment to OQ-20 on 2026-12-21. Reuse the Cloudflare user token for Terraform state instead of creating a separate bucket-scoped token. Derive R2 credentials in memory. This grants the backend the same account-wide R2 permissions as the provider.
+
+## OQ-21 — First-party totals, actionable failures and voluntary reports — 2026-12-23
+
+Resolved by owner approval. Extend decision 142 to allow public usage totals, optional room UUID and country on diagnostic reports, and short voluntary descriptions. Keep anonymous daily counts indefinitely and reports for 30 days. See [the amendment](DECISIONS.md#diagnostics-and-public-totals--2026-12-23).

@@ -539,24 +539,20 @@ test("a denied-microphone listener subscribes when another participant publishes
       });
     });
 
-    const microphoneReport = host.waitForResponse(
-      (response) =>
-        response.url().endsWith("/api/client-errors") &&
-        response.request().postDataJSON().operation === "microphone",
-    );
+    const reports: string[] = [];
+    host.on("request", (request) => {
+      if (request.url().endsWith("/api/client-errors"))
+        reports.push(request.postDataJSON().operation);
+    });
     await host.goto("/");
     await host.getByRole("textbox", { name: "Display name" }).fill("Host");
     await host.getByLabel("Room name").fill("Movie night");
     await host.getByRole("button", { name: "Create room" }).click();
     await expect(host.getByText(/Microphone access was denied/)).toBeVisible();
-    const response = await microphoneReport;
-    expect(response.status()).toBe(204);
-    const event = response.request().postDataJSON();
-    expect(event.rawError.name).toBe("NotAllowedError");
-    expect(JSON.stringify(event)).not.toContain("Fixture microphone denied");
-    await expect(host.getByText(/Microphone access was denied/)).toContainText(
-      "Error code: " + event.id,
-    );
+    expect(reports).not.toContain("microphone");
+    await expect(
+      host.getByText(/Microphone access was denied/),
+    ).not.toContainText("Error code:");
     await expect(
       host.getByRole("button", { name: "Enable microphone" }),
     ).toBeVisible();

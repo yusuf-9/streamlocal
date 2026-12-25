@@ -342,11 +342,6 @@ export class VoiceReceivers {
       error instanceof VoiceSignalingError && error.code === "NOT_FOUND";
     this.close(stream, !denied && !rejected);
     logVoiceFailure("Voice subscription failed.", error);
-    if (!stream.failures)
-      stream.message = withReference(
-        voiceFailure(error),
-        reportError("subscription", error),
-      );
     if (denied) {
       stream.failures = this.dependencies.settings.maxVoiceRecoveryAttempts + 1;
     } else if (
@@ -358,6 +353,11 @@ export class VoiceReceivers {
         this.start(stream);
       }, this.dependencies.settings.voiceRecoveryIntervalMs);
     }
+    if (stream.failures > this.dependencies.settings.maxVoiceRecoveryAttempts)
+      stream.message = withReference(
+        voiceFailure(error),
+        reportError("subscription", error),
+      );
     this.dependencies.changed();
   }
 

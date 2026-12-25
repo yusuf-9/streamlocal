@@ -1,6 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { test, expect } from "vitest";
-import migration from "../../migrations/0001_client_errors.sql?raw";
+import { applyMigrations } from "./migrations";
 import { purgeErrors } from "../../worker/core/server/client-errors";
 import { NOW } from "./worker";
 const origin = "https://fixture.invalid";
@@ -13,7 +13,7 @@ function submit(data: unknown, source = origin) {
 }
 test("D1 stores one sanitized occurrence and deletes it after 30 days", async () => {
   const db = env.CLIENT_ERRORS;
-  await db.exec(migration.replace(/\s+/g, " ").replaceAll(";", ";\n").trim());
+  await applyMigrations();
   const event = {
     id: crypto.randomUUID(),
     operation: "hls",
@@ -34,7 +34,28 @@ test("D1 stores one sanitized occurrence and deletes it after 30 days", async ()
       .status,
   ).toBe(400);
   expect((await submit("x".repeat(5000))).status).toBe(413);
-  expect((await submit(event)).status).toBe(204);
+  const roomId = crypto.randomUUID();
+  expect((await submit({ ...event, roomId: "invalid" })).status).toBe(400);
+  expect((await submit({ ...event, country: "IN" })).status).toBe(400);
+  for (const legacy of [
+    { operation: "join", rawError: { code: "NAME_TAKEN" } },
+    { operation: "socket", rawError: { code: 1008 } },
+    { operation: "rejection", rawError: { name: "NotAllowedError" } },
+    { operation: "rejection", rawError: { name: "SecurityError" } },
+  ]) {
+    expect((await submit({ ...event, ...legacy })).status).toBe(204);
+  }
+  expect(await db.prepare("SELECT id FROM client_errors").first()).toBeNull();
+  expect((await submit({ ...event, roomId })).status).toBe(204);
+  expect(
+    await db
+      .prepare("SELECT room_id, received_at FROM client_errors WHERE id=?")
+      .bind(event.id)
+      .first(),
+  ).toEqual({
+    room_id: roomId,
+    received_at: new Date(NOW).toISOString(),
+  });
   expect((await submit({ ...event, operation: "voice" })).status).toBe(204);
   const read = () =>
     db

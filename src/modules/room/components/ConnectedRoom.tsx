@@ -1,3 +1,4 @@
+import ReportBug from "@/common/components/ReportBug";
 import VideoPlayer from "./VideoPlayer";
 import VideoUpload from "./VideoUpload";
 import { useEffect, useState } from "react";
@@ -69,7 +70,12 @@ export default function ConnectedRoom({
 
   if (terminal) {
     return (
-      <RoomTerminal state={state} reason={controller.reason} host={host} />
+      <RoomTerminal
+        state={state}
+        reason={controller.reason}
+        host={host}
+        reference={controller.reference}
+      />
     );
   }
 
@@ -92,6 +98,7 @@ export default function ConnectedRoom({
             </div>
           </dl>
         </div>
+        <ReportBug compact />
         <ThemeButton />
         <div className="room-actions">
           <Button

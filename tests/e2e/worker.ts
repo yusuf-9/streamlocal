@@ -26,10 +26,18 @@ const worker = createWorker({
 });
 
 export default {
-  fetch(request: Request, env: WorkerBindings): Promise<Response> {
-    return worker.fetch(request, {
-      ...env,
-      JWT_SECRET: "browser-fixture-only-local-signing-key",
-    });
+  fetch(
+    request: Request,
+    env: WorkerBindings,
+    context: ExecutionContext,
+  ): Promise<Response> {
+    return worker.fetch(
+      request,
+      {
+        ...env,
+        JWT_SECRET: "browser-fixture-only-local-signing-key",
+      },
+      context,
+    );
   },
 };

@@ -234,7 +234,7 @@ type Result<T, E> = [T, null] | [null, E];
 - No external error-handling library is required.
 
 - Normalize adapter failures into application error codes at the boundary; domain errors must not depend on HTTP status or third-party exception types. Keep existing wire error contracts unchanged.
-- Ensure pending UI operations settle on success, failure or cancellation. Provide feature-local recovery instead of leaving a permanent spinner. Keep diagnostics sanitized; only the client error reporting exception under OQ-19 is approved.
+- Ensure pending UI operations settle on success, failure or cancellation. Provide feature-local recovery instead of leaving a permanent spinner. Keep diagnostics sanitized; follow the reporting exceptions under OQ-19 and OQ-21.
 
 ### Handling caught errors
 

@@ -570,12 +570,14 @@ export class VoiceConnection {
     this.patch({
       status: "RECONNECTING",
       voiceMessage: this.view.voiceMessage ?? voiceFailure(error),
-      voiceReference: this.view.voiceReference ?? reportError("voice", error),
     });
     this.failurePending = true;
     this.enqueue();
     if (this.retries >= this.dependencies.settings.maxVoiceRecoveryAttempts) {
-      this.patch({ status: "FAILED" });
+      this.patch({
+        status: "FAILED",
+        voiceReference: this.view.voiceReference ?? reportError("voice", error),
+      });
       return;
     }
     if (!this.available) return;

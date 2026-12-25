@@ -166,6 +166,13 @@ export class AdmissionService {
           kind: "timed-out",
           reference: reportError("api", deadline.reason),
         };
+      if (
+        error instanceof AdmissionChallengeError &&
+        (error.kind === "expired" ||
+          error.kind === "rejected" ||
+          error.kind === "clock")
+      )
+        return { kind: "failed", message: error.message };
       const reference = reportError(
         deadline ? (input.roomId ? "join" : "create") : "challenge",
         error,

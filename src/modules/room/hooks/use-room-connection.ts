@@ -1,4 +1,7 @@
-import { socketDetail, roomFailureMessage } from "../services/socket-failure";
+import {
+  commandFailureMessage,
+  roomFailureMessage,
+} from "../services/socket-failure";
 import { withReference } from "@/common/services/error-reporting";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -23,6 +26,7 @@ interface Controller {
   state: ConnectionState;
   pending: boolean;
   reason: "EXPIRED" | "TERMINATED" | null;
+  reference?: string;
   request: (command: Command) => Promise<void>;
   sendPlayback: (input: PlaybackInput) => void;
   sendUpload: RoomConnection["sendUpload"];
@@ -47,10 +51,12 @@ export function useRoomConnection(
   const active = useRef<RoomSession | null>(null);
   const [state, setState] = useState<ConnectionState>("connecting");
   const [reason, setReason] = useState<Controller["reason"]>(null);
+  const [reference, setReference] = useState<string>();
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
     let previous: ConnectionState = "connecting";
+    let terminalReference: string | undefined;
     const session = new RoomSession({
       ...browser,
       admission,
@@ -60,13 +66,24 @@ export function useRoomConnection(
       chatMaxLength: settings.chatMaxLength,
       clearIdentity: identity.clear,
       onState(next) {
-        presentConnectionChange(previous, next);
+        const unavailableReference =
+          next === "unavailable" ? terminalReference : undefined;
+        presentConnectionChange(previous, next, unavailableReference);
+        terminalReference = undefined;
+        setReference(unavailableReference);
         previous = next;
         setState(next);
         if (next === "left") void navigate("/", { replace: true });
       },
       onTerminal: setReason,
-      onNotice: presentRoomNotice,
+      onNotice(notice) {
+        if (notice.type === "unavailable") {
+          terminalReference = notice.reference;
+          setReference(notice.reference);
+          return;
+        }
+        presentRoomNotice(notice);
+      },
       onChatNotice: presentChatNotice,
     });
     active.current = session;
@@ -91,15 +108,13 @@ export function useRoomConnection(
     if (!session || pending) return;
     setPending(true);
     const result = await session.request(command);
-    const [, error] = result;
     if (active.current !== session) return;
     setPending(false);
-    if (error) {
-      console.warn("Room command failed.", error);
+    if (result[1] !== null) {
+      console.warn("Room command failed.", result[1]);
       toast.error(
-        roomFailureMessage(
-          error,
-          socketDetail(result),
+        commandFailureMessage(
+          result,
           command === "room.leave" ? "leave" : "terminate",
         ),
       );
@@ -144,13 +159,10 @@ export function useRoomConnection(
     const session = active.current;
     if (!session) return;
     void session.sendPlayback(input).then((result) => {
-      const [, error] = result;
-      if (!error || active.current !== session) return;
-      console.warn("Playback command failed.", error);
+      if (result[1] === null || active.current !== session) return;
+      console.warn("Playback command failed.", result[1]);
       if (input.type !== "playback.position")
-        toast.error(
-          roomFailureMessage(error, socketDetail(result), "playback"),
-        );
+        toast.error(commandFailureMessage(result, "playback"));
     });
   }, []);
   const sendUpload = useCallback<Controller["sendUpload"]>(
@@ -169,6 +181,7 @@ export function useRoomConnection(
     state,
     pending,
     reason,
+    reference,
     request,
     sendChat,
     sendUpload,
@@ -185,6 +198,7 @@ export function useRoomConnection(
 function presentConnectionChange(
   previous: ConnectionState,
   next: ConnectionState,
+  reference?: string,
 ): void {
   if (next === "reconnecting" && previous !== "reconnecting") {
     toast.error(
@@ -195,7 +209,9 @@ function presentConnectionChange(
   } else if (next === "connected" && previous === "reconnecting") {
     toast.success("Room connection restored.");
   } else if (next === "unavailable" && previous !== "unavailable") {
-    toast.error("Room connection could not be restored.");
+    toast.error(
+      withReference("Room connection could not be restored.", reference),
+    );
   }
 }
 
@@ -243,7 +259,14 @@ function playAlert(sound: "positive" | "negative") {
 function presentRoomNotice(notice: RoomSessionNotice): void {
   switch (notice.type) {
     case "server-error":
-      toast.error(roomFailureMessage(notice.code, notice.detail, "command"));
+      toast.error(
+        withReference(
+          roomFailureMessage(notice.code, notice.detail, "command"),
+          notice.reference,
+        ),
+      );
+      return;
+    case "unavailable":
       return;
     case "protocol-error":
       toast.error("The room sent an invalid message. Reconnecting…");

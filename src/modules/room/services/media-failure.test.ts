@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   mediaResponseDetail,
   mediaFailure,
+  mediaDiagnostic,
   MediaFailure,
   hlsFailure,
 } from "./media-failure";
@@ -36,4 +37,24 @@ test("retains a media signing explanation and rejects arbitrary response text", 
     "x".repeat(3000),
   ])
     expect(mediaResponseDetail(body)).toBeUndefined();
+});
+
+test("wrapped media permission denials expose only the exception name to the classifier", () => {
+  const cause = new DOMException("private", "SecurityError");
+  expect(mediaDiagnostic(new MediaFailure("Cannot load.", { cause }))).toEqual({
+    name: "SecurityError",
+  });
+});
+
+test("application media failures without a browser cause have no diagnostic", () => {
+  expect(
+    mediaDiagnostic(new MediaFailure("Select supported tracks.")),
+  ).toBeUndefined();
+  expect(
+    mediaDiagnostic(
+      new MediaFailure("Private detail.", { cause: new Error("x") }),
+    ),
+  ).toBeUndefined();
+  const browser = new DOMException("private", "NotSupportedError");
+  expect(mediaDiagnostic(browser)).toBe(browser);
 });

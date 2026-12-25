@@ -42,7 +42,10 @@ function challengeReason(code: unknown): keyof typeof challengeMessages {
  * Unexpected provider errors propagate to the admission error boundary.
  */
 export class AdmissionChallengeError extends Error {
-  constructor(kind: keyof typeof challengeMessages, options?: ErrorOptions) {
+  constructor(
+    readonly kind: keyof typeof challengeMessages,
+    options?: ErrorOptions,
+  ) {
     super(challengeMessages[kind], options);
     this.name = "AdmissionChallengeError";
   }

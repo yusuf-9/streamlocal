@@ -1,4 +1,4 @@
-import { mediaFailure, mediaStep } from "./media-failure";
+import { mediaDiagnostic, mediaFailure, mediaStep } from "./media-failure";
 import { socketDetail, roomFailureMessage } from "./socket-failure";
 import { reportError, withReference } from "@/common/services/error-reporting";
 import type { PublicSettings } from "@/shared/config/settings";
@@ -211,6 +211,7 @@ export class VideoUploadController {
       });
     } catch (error: unknown) {
       this.logInspectionFailure(error);
+      const diagnostic = mediaDiagnostic(error);
       if (this.isCurrentInspection(generation, worker)) {
         this.retryFile = file;
         this.patchView({
@@ -218,7 +219,9 @@ export class VideoUploadController {
           source: null,
           message: withReference(
             mediaFailure(error, INSPECT_FAILURE),
-            reportError("inspection", error),
+            diagnostic === undefined
+              ? undefined
+              : reportError("inspection", diagnostic),
           ),
         });
       }
@@ -295,10 +298,13 @@ export class VideoUploadController {
       this.job.resume();
     } catch (error: unknown) {
       this.logStartFailure(error);
+      const diagnostic = mediaDiagnostic(error);
       this.patchView({
         message: withReference(
           mediaFailure(error, "Choose a supported file."),
-          reportError("upload", error),
+          diagnostic === undefined
+            ? undefined
+            : reportError("upload", diagnostic),
         ),
       });
     }

@@ -3,6 +3,7 @@ import {
   clientErrorSchema,
   type ClientError,
 } from "@/shared/contracts/client-errors";
+import { METRICS_PATH } from "@/shared/contracts/metrics";
 import { reportError } from "./error-reporting";
 import { CREATE_AND_JOIN_PATH } from "@/shared/contracts/paths";
 
@@ -74,6 +75,10 @@ export class FetchAdapter {
     )
       return [null, "INVALID_INPUT"];
 
+    const publicMetrics =
+      url.pathname === METRICS_PATH &&
+      options.body === undefined &&
+      !options.token;
     let status: number | undefined;
     const fail = (
       code: ErrorCode,
@@ -83,8 +88,9 @@ export class FetchAdapter {
       const result: Result<T, ErrorCode> = [null, code];
       if (message) failureMessages.set(result, message);
       if (
-        !options.signal?.aborted ||
-        options.signal.reason?.name === "TimeoutError"
+        !publicMetrics &&
+        (!options.signal?.aborted ||
+          options.signal.reason?.name === "TimeoutError")
       ) {
         const operation =
           path === CREATE_AND_JOIN_PATH
@@ -113,14 +119,14 @@ export class FetchAdapter {
         signal: options.signal,
         credentials: "omit",
         redirect: "error",
-        cache: "no-store",
+        cache: publicMetrics ? "default" : "no-store",
       });
       status = response.status;
       const data: unknown = await response.json();
       if (!response.ok) {
         const error = httpErrorSchema.safeParse(data);
         if (!error.success)
-          return fail("UNAVAILABLE", data, FAILURE_MESSAGES.invalidResponse);
+          return fail("UNAVAILABLE", {}, FAILURE_MESSAGES.invalidResponse);
         return fail(
           error.data.code,
           data,

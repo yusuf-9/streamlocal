@@ -1,3 +1,4 @@
+import { recordMetric } from "../../services/metrics";
 import { CleanupRepository } from "./cleanup-repository";
 import { CleanupProviders } from "./cleanup-providers";
 import { UploadRepository } from "./upload-repository";
@@ -37,7 +38,9 @@ export interface RoomOptions {
  */
 export function createRoomServices(
   context: DurableObjectState,
-  env: Pick<WorkerBindings, "MEDIA" | "JWT_SECRET"> & Record<string, unknown>,
+  env: Pick<WorkerBindings, "MEDIA" | "JWT_SECRET"> &
+    Partial<Pick<WorkerBindings, "CLIENT_ERRORS">> &
+    Record<string, unknown>,
   {
     clock = Date.now,
     randomId = () => crypto.randomUUID(),
@@ -111,6 +114,8 @@ export function createRoomServices(
   );
   const commands = new RoomCommands({
     clock,
+    recordPlaybackStart: (now) =>
+      recordMetric(context, env.CLIENT_ERRORS, "playback.started", now),
     signUpload: (plan) => signUploadWindow(plan, signerConfig()),
     chat,
     repository,

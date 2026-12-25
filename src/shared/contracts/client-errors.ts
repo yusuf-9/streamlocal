@@ -133,6 +133,7 @@ export const rawErrorSchema = z.strictObject({
 
 export const clientErrorSchema = z.strictObject({
   id: z.uuidv4(),
+  roomId: z.uuidv4().optional(),
   operation: z.enum([
     "create",
     "join",
@@ -163,3 +164,42 @@ export const clientErrorSchema = z.strictObject({
   rawError: rawErrorSchema,
 });
 export type ClientError = z.infer<typeof clientErrorSchema>;
+
+/**
+ * Apply the same policy before allocating a reference and at ingestion for
+ * older clients. Feature services decide when automatic recovery is exhausted.
+ * Membership checks yield to socket recovery, which owns the terminal report.
+ */
+export function isActionableFailure(
+  operation: ClientError["operation"],
+  error: ClientError["rawError"],
+): boolean {
+  if (
+    error.name === "AbortError" ||
+    error.name === "NotAllowedError" ||
+    error.name === "SecurityError"
+  )
+    return false;
+  if (
+    operation === "microphone" &&
+    (error.name === "NotFoundError" || error.name === "NotReadableError")
+  )
+    return false;
+  if (operation === "socket" && error.code === 1008) return false;
+  switch (operation) {
+    case "unsupported":
+    case "membership":
+      return false;
+    case "hls":
+      return error.fatal !== false;
+    case "react":
+    case "runtime":
+    case "rejection":
+      return true;
+    case "inspection":
+    case "upload":
+      if (error.name === "NotSupportedError") return false;
+      break;
+  }
+  return typeof error.code !== "string" || error.code === "UNAVAILABLE";
+}

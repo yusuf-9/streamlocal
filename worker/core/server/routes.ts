@@ -8,7 +8,12 @@ import {
 } from "../../../src/shared/contracts/paths";
 
 import { CLIENT_ERRORS_PATH } from "../../../src/shared/contracts/client-errors";
+import { METRICS_PATH } from "../../../src/shared/contracts/metrics";
+import { BUG_REPORTS_PATH } from "../../../src/shared/contracts/bug-reports";
+
 export type ApiRoute =
+  | { kind: "metrics" }
+  | { kind: "bugReport" }
   | { kind: "clientError" }
   | { kind: "invitation"; roomId: string }
   | { kind: "socket"; roomId: string }
@@ -21,6 +26,8 @@ export type ApiRoute =
  * Malformed identifiers still reach the edge for canonical validation errors.
  */
 export function apiRoute(path: string): ApiRoute | null {
+  if (path === METRICS_PATH) return { kind: "metrics" };
+  if (path === BUG_REPORTS_PATH) return { kind: "bugReport" };
   if (path === CLIENT_ERRORS_PATH) return { kind: "clientError" };
   if (path === CREATE_AND_JOIN_PATH) return { kind: "admission" };
   const invitation = INVITATION_PATH_PATTERN.exec(path);

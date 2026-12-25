@@ -26,7 +26,7 @@ Streamlocal runs entirely on Cloudflare. A stateless Worker handles entry points
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
 | Client (`src/`)                            | Browser app: public pages, room UI, chat, voice, FFmpeg processing, upload scheduling and playback                            |
 | Shared contracts (`src/shared/`)           | Runtime-independent Zod schemas, configuration and media helpers used by both client and Worker                               |
-| Worker (`worker/core/server/`)             | HTTP routing, Turnstile verification, admission JWTs, media authorization and client error reporting                          |
+| Worker (`worker/core/server/`)             | HTTP routing, Turnstile verification, admission JWTs, media authorization, usage totals and diagnostic reports                |
 | Room Durable Object (`worker/core/rooms/`) | One per room: admission, membership, host succession, WebSockets, chat, playback history, upload lifecycle, alarms and SQLite |
 | Provider adapters (`worker/services/`)     | R2 signing and storage, Cloudflare Realtime SFU, TURN and Turnstile integrations                                              |
 
@@ -39,7 +39,7 @@ Streamlocal runs entirely on Cloudflare. A stateless Worker handles entry points
 | Playback             | HLS.js with Media Source Extensions                                    |
 | Realtime             | Authenticated WebSockets, Cloudflare Durable Objects with SQLite       |
 | Voice                | WebRTC via Cloudflare Realtime SFU and TURN                            |
-| Storage              | Private Cloudflare R2 for media, D1 for sanitized client error reports |
+| Storage              | Private Cloudflare R2 for media, D1 for totals, errors and bug reports |
 | Security             | Cloudflare Turnstile, per-room admission JWTs, Zod boundary validation |
 | Testing              | Vitest (unit and local Workerd integration), Playwright (Chromium E2E) |
 | Infrastructure       | Terraform, Cloudflare provider, private R2 state                       |
@@ -174,7 +174,7 @@ Use [automated infrastructure](#automated-infrastructure) or follow the manual s
 
 5. **R2 lifecycle rule:** expire the `rooms/` prefix after **longer than the maximum room lifetime** (for example two days for the one-day default). A signed PUT can recreate an object after immediate deletion and the delayed sweep; the lifecycle rule covers late writes. Verify the deployed rule.
 6. **JWT secret:** for manual setup, generate a separate random `JWT_SECRET` with at least 256 bits of entropy for each environment. Changing it invalidates active credentials. Keep secrets out of logs, source control and client configuration.
-7. **Client error database:** create one D1 database per environment with `npx wrangler d1 create <name>` and set the `CLIENT_ERRORS` bindings in `wrangler.jsonc`, including the default development binding. Apply migrations before starting or deploying:
+7. **Diagnostics database:** create one D1 database per environment with `npx wrangler d1 create <name>` and set the `CLIENT_ERRORS` bindings in `wrangler.jsonc`, including the default development binding. Apply migrations before starting or deploying:
 
    ```bash
    npx wrangler d1 migrations apply CLIENT_ERRORS --env development --local
@@ -237,12 +237,33 @@ Client errors are stored in D1 as sanitized JSON. Delivery is best effort, and t
 To investigate a report, open the correct D1 database in the Cloudflare dashboard and replace the sample UUID with the complete code from the participant:
 
 ```sql
-SELECT datetime(received_at / 1000, 'unixepoch') AS received_utc,
+SELECT received_at, room_id, country,
        release, json_extract(payload, '$.operation') AS operation,
        json_extract(payload, '$.rawError') AS raw_error, payload
 FROM client_errors
 WHERE id = '00000000-0000-4000-8000-000000000000';
 ```
+
+### Bug reports and public usage
+
+Apply migration 0002 immediately before deploying the matching Worker in each environment. It preserves existing error IDs and converts millisecond timestamps to UTC text. Older Workers cannot write the new timestamp format during the cutover. The migration contains several DDL and copy statements that D1 does not apply as one guaranteed transaction, so stop writes and take an export first if existing reports matter. If the cutover is interrupted, inspect whether `client_errors` and `client_errors_utc` remain before retrying; do not assume a partial run rolled back. Verify a local upgrade first. Check that reports still resolve by ID and that the hourly trigger deletes both report types after 30 days.
+
+Treat voluntary descriptions as private, untrusted text. Neither a room ID nor an error reference proves membership. Country is approximate and can be missing. Query reports only in the appropriate operator database.
+
+```sql
+SELECT id, received_at, description, error_id, room_id, country, browser, platform, release
+FROM bug_reports
+WHERE id = '00000000-0000-4000-8000-000000000000';
+
+SELECT * FROM daily_metrics ORDER BY day DESC LIMIT 30;
+
+SELECT COALESCE(SUM(rooms_created), 0) AS rooms_created,
+       COALESCE(SUM(videos_played), 0) AS videos_played,
+       COALESCE(SUM(users_joined), 0) AS users_joined
+FROM daily_metrics;
+```
+
+The landing page shows best-effort totals since rollout, cached for five minutes. Each successful new admission counts once, including the host. Reconnects are excluded. Each video counts once when room playback starts, regardless of viewer count. Daily UTC totals have no expiry. Monitor Worker warnings for missed increments during D1 outages.
 
 ### Manual acceptance checklist
 

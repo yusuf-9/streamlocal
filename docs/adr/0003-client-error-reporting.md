@@ -23,3 +23,11 @@ Use one D1 database per environment with a unique reference, indexed receipt tim
 ## Acceptance
 
 Test unique IDs, propagation without duplicates, malformed and sensitive input rejection, offline and reporting failures, and lookup by ID. Exercise pre-admission, HLS and voice failures in isolated browser tests. Verify iOS playback failure reporting on a real device.
+
+## Amendment approved under OQ-21 — 2026-12-23
+
+Reuse each environment's D1 binding for actionable errors, voluntary reports and anonymous counters. This supersedes the original room identifier exclusion, dedicated error-only storage and reporting of expected outcomes. Apply the shared policy before generating a reference and again on the Worker. Feature services suppress cancellations, expected user or permission rejections and transient retries. Preserve unexpected failures and exhausted recovery.
+
+The server increments counters on successful admission and committed initial playback. The Room DO schedules the latter directly without changing its schema, protocol or authoritative state. D1 writes can be lost during outages. Never retry an ambiguous increment. No durable event log or visitor identifier is needed.
+
+Only a voluntary report accepts a short description. Reject recognizable secrets, warn about private content, and never log report bodies. Origin checks cannot prevent fabricated submissions. Explicit submissions require confirmation and reuse the same UUID when retrying an unchanged draft. See [security requirements](../engineering/SECURITY.md#142--logging).

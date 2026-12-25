@@ -40,6 +40,7 @@ interface CommandServices {
   authorization: RoomAuthorization;
   membership: RoomMembership;
   playback: Playback;
+  recordPlaybackStart: (now: number) => void;
   upload: RoomUpload;
   signUpload: (plan: SigningPlan) => Promise<Grants>;
   chat: RoomChat;
@@ -296,9 +297,13 @@ export class RoomCommands {
       }
       if (outcome.events.some((event) => event.type === "video.discarded"))
         this.services.playback.resetReports();
+      const playbackStarted = outcome.events.some(
+        (event) => event.type === "playback.started",
+      );
       this.services.sockets.broadcast(outcome.events);
       if ("reply" in outcome) {
         this.services.sockets.send(socket, outcome.reply);
+        if (playbackStarted) this.services.recordPlaybackStart(now);
         return;
       }
       stage = "uploadSigning";
@@ -314,6 +319,7 @@ export class RoomCommands {
         requestId,
         payload: grant,
       });
+      if (playbackStarted) this.services.recordPlaybackStart(now);
     } catch (error: unknown) {
       if (this.currentSocket(socket, identity))
         this.replyError(

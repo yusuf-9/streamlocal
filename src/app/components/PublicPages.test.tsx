@@ -62,6 +62,9 @@ test("privacy explains visibility, Cloudflare processing, retention and storage"
     screen.getByText(/not saved to localStorage or cookies/i),
   ).toBeTruthy();
   expect(screen.getByText(/streamlocal\.theme/)).toBeTruthy();
+  expect(screen.getByText(/anonymous daily totals/i)).toBeTruthy();
+  expect(screen.getByText(/room ID and country/i)).toBeTruthy();
+  expect(screen.getByText(/30 days/i)).toBeTruthy();
   expect(screen.getByText(/not recorded/i)).toBeTruthy();
 });
 

@@ -1,4 +1,4 @@
-import { mediaFailure, mediaStep } from "./media-failure";
+import { mediaDiagnostic, mediaFailure, mediaStep } from "./media-failure";
 import { socketDetail, roomFailureMessage } from "./socket-failure";
 import { reportError, withReference } from "@/common/services/error-reporting";
 import type { RoomSnapshot } from "@/shared/contracts/domain";
@@ -105,6 +105,7 @@ export class UploadSession {
           }
         }
         if (controller.signal.aborted) return;
+        const diagnostic = mediaDiagnostic(error);
         failed(
           withReference(
             error instanceof UploadRequestError
@@ -115,7 +116,9 @@ export class UploadSession {
                     ? "Upload interrupted. Retry or discard this video."
                     : "Video preparation failed. Try again.",
                 ),
-            reportError("upload", error),
+            diagnostic === undefined
+              ? undefined
+              : reportError("upload", diagnostic),
           ),
         );
       })
