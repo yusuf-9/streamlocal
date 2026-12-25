@@ -38,3 +38,57 @@ test("landing totals show real zeroes and disappear on failure", async ({
   await expect(stats).toBeHidden();
   await expect(page.getByRole("button", { name: "New room" })).toBeVisible();
 });
+
+test("landing content stays fixed while totals load", async ({
+  page,
+  baseURL,
+}) => {
+  await page.route("**/*", (route) =>
+    route
+      .request()
+      .url()
+      .startsWith(baseURL + "/")
+      ? route.continue()
+      : route.abort(),
+  );
+  let requested!: () => void;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    requested = resolve;
+  });
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/metrics", async (route) => {
+    requested();
+    await hold;
+    await route.fulfill({
+      json: { roomsCreated: 43, videosPlayed: 19, usersJoined: 65 },
+    });
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await pending;
+  await page.evaluate(() => document.fonts.ready);
+
+  const targets = [
+    page.locator(".landing-story"),
+    page.locator(".landing-entry"),
+    page.locator(".public-footer"),
+  ];
+  const before = await Promise.all(
+    targets.map((target) => target.boundingBox()),
+  );
+  release();
+  await expect(
+    page.getByRole("region", { name: "Streamlocal totals" }),
+  ).toBeVisible();
+  const after = await Promise.all(
+    targets.map((target) => target.boundingBox()),
+  );
+  for (const [index, box] of after.entries()) {
+    expect(box).not.toBeNull();
+    expect(before[index]).not.toBeNull();
+    expect(Math.abs(box!.y - before[index]!.y)).toBeLessThan(1);
+  }
+});

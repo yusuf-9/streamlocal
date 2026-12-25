@@ -113,7 +113,9 @@ export default function Landing({ siteKey }: { siteKey: string | null }) {
           </form>
         </div>
       </section>
-      <UsageTotals />
+      <div className="landing-totals-slot">
+        <UsageTotals />
+      </div>
     </div>
   );
 }

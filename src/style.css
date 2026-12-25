@@ -347,10 +347,11 @@ html [data-sonner-toaster][data-sonner-theme] {
   margin: 20px auto 0;
 }
 
-.landing-totals {
+.landing-totals-slot {
   grid-column: 1 / -1;
   width: min(100%, 680px);
   justify-self: center;
+  min-height: 4.25rem;
 }
 
 .landing-totals dl {
@@ -374,6 +375,7 @@ html [data-sonner-toaster][data-sonner-theme] {
 .landing-totals dt {
   color: var(--muted);
   font-size: clamp(12px, 2vw, 15px);
+  line-height: 1.25;
 }
 
 .landing-totals dd {
@@ -381,6 +383,7 @@ html [data-sonner-toaster][data-sonner-theme] {
   font-family: "Bricolage Grotesque", system-ui, sans-serif;
   font-weight: 700;
   font-size: clamp(22px, 4vw, 36px);
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
